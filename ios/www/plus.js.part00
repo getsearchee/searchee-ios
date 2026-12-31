@@ -1,0 +1,1480 @@
+/* Searchee 4.8.7 — retrait/changement de clé pour tout le monde
+   (Plus, Plus Famille, admin) sans désinstaller. Galaxy Store gratuit, application payante
+   0,99 € une fois à la première ouverture (paywall ci-dessous,
+   déblocage par Stripe vérifié serveur ou clé admin secrète
+   uniquement). Searchee Plus 0,99 €/mois
+   après 7 jours d'essai gratuit (0 €, débit auto si non annulé).
+   L'application elle-même (0,99 € une fois) n'a pas d'essai gratuit.
+   Achat uniquement dans l'app mobile : magasin du téléphone si
+   l'app vient d'un magasin (Galaxy Store / Play), sinon paiement
+   Stripe ouvert depuis l'app (téléchargement direct). Jamais sur
+   le site. L'extension affiche « acheter sur mobile » + la clé.
+   Aucun abonnement n'est créé localement par un achat : l'état Plus
+   vient du reçu du magasin (source 'magasin'), du serveur
+   (source 'serveur'), d'une clé valide ou de l'admin. Les boutons
+   S'abonner / Passer à Plus Famille / Revenir à Plus appellent
+   acheterAbonnement (magasin ou Stripe selon l'installation).
+   ItZzz (créateur) a l'accès complet gratuit par sa clé admin. */
+(() => {
+  'use strict';
+  const VERSION = '4.9.17';
+  const CLE = 'searchee-plus';
+  const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const PRIX_ADMIN = lire('searchee-prix-admin', {});
+  const PRIX = PRIX_ADMIN.plus || '0,99 €';
+  const PRIX_FAMILLE = PRIX_ADMIN.famille || '4,99 €';
+  // Règle de passage fixée par ItZzz (4.1.1) :
+  // Plus -> Plus Famille : 3,99 € le mois du passage, puis 4,99 €/mois.
+  // Plus Famille -> Plus : 0,01 € le premier mois, puis 0,99 €/mois.
+  const PRIX_PASSAGE_PLUS_FAMILLE = PRIX_ADMIN.passage || '3,99 €';
+  const PRIX_RETOUR_PLUS = PRIX_ADMIN.retour || '0,01 €';
+  const ESSAI_JOURS = 7;
+  /* Version finale : aucun chemin local ne crée un abonnement payant.
+     Migration au chargement : un état Plus / Plus Famille / essai dont
+     la source n'est pas réelle (reçu magasin, serveur, ou l'essai
+     Plus Famille 3 jours activé par l'admin en promotion) est retiré
+     et repasse en gratuit — un ancien état simulé ne survit pas à la
+     mise à jour. Clé valide (statut 'cle'), admin, ban et gratuit
+     sont inchangés ; l'admin libre reste libre. Les compteurs promo
+     sont réduits aux vues/clics réels et l'historique promo aux codes
+     appliqués. */
+  const SOURCES_ABONNEMENT_REELLES = ['magasin', 'serveur', 'essai-plus-famille-3j'];
+  function nettoyerAnciensEtats() {
+    try {
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith('searchee-build-')) localStorage.removeItem(k);
+    } catch {}
+    const e = lire(CLE, null);
+    if (e && ['plus', 'famille', 'essai'].includes(e.statut) && !e.admin
+        && !SOURCES_ABONNEMENT_REELLES.includes(e.source))
+      ecrire(CLE, { statut: 'gratuit' });
+    const stats = lire('searchee-promo-stats', null);
+    if (stats && typeof stats === 'object')
+      ecrire('searchee-promo-stats',
+        { vues: Number(stats.vues) || 0, clics: Number(stats.clics) || 0 });
+    const histo = lire('searchee-promo-historique', null);
+    if (Array.isArray(histo))
+      ecrire('searchee-promo-historique',
+        histo.filter((x) => x && x.etape === 'code-applique'));
+  }
+  nettoyerAnciensEtats();
+  const PRODUITS_MAGASIN = { plus: 'searchee_plus_mensuel', famille: 'searchee_plus_famille_mensuel' };
+  function acheterMagasin(cible) {
+    const produit = PRODUITS_MAGASIN[cible] || PRODUITS_MAGASIN.plus;
+    if (window.SearcheeAndroid?.acheterAbonnement) {
+      window.SearcheeAndroid.acheterAbonnement(produit); return true;
+    }
+    toast('Abonnez-vous dans l’application mobile Searchee. Aucun paiement dans l’extension ni sur le site.');
+    return false;
+  }
+  /* Installation depuis un magasin ? Google Play garde son
+     paiement ; le Galaxy Store (application gratuite au
+     téléchargement, payante à la première ouverture) et le
+     téléchargement direct passent par Stripe, ouvert depuis
+     l'app (jamais vendu sur le site). */
+  function vientDuMagasin() {
+    try {
+      const src = String(window.SearcheeAndroid?.sourceInstallation?.() || '');
+      return /samsungapps|android\.vending/.test(src);
+    } catch { return false; }
+  }
+  async function acheterStripe(cible) {
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) { toast('Serveur injoignable : réessayez dans un instant.'); return false; }
+    /* Changement de formule d'un abonnement Stripe déjà pris ici. */
+    const abo = lire('searchee-abo-stripe', null);
+    if (abo?.session_id && abo?.jeton_gestion && abo.formule
+        && abo.formule !== cible && estPlus()) {
+      toast('Changement de formule en cours…');
+      try {
+        const r = await fetch(base + '/api/vente/abonnement/changer', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ session_id: abo.session_id,
+            jeton_gestion: abo.jeton_gestion, cible }) });
+        const d = await r.json().catch(() => null);
+        if (d?.ok) {
+          ecrire('searchee-abo-stripe', { ...abo, formule: cible });
+          toast(d.message || 'Formule changée.'); ouvrirPlus(); return true;
+        }
+        toast(d?.message || 'Changement impossible pour le moment.');
+        return false;
+      } catch { toast('Serveur injoignable : réessayez dans un instant.'); return false; }
+    }
+    toast('Ouverture du paiement sécurisé Stripe…');
+    try {
+      const email = lire('searchee-abonne', {}).email || '';
+      const r = await fetch(base + '/api/vente/abonnement/checkout', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ formule: cible, source: 'app', email }) });
+      const d = await r.json().catch(() => null);
+      if (!d?.ok || !d.url) {
+        toast('Le paiement n’a pas pu démarrer. Réessayez dans un instant ; rien n’a été débité.');
+        return false;
+      }
+      if (d.session_id) ecrire('searchee-abo-stripe-attente',
+        { session_id: d.session_id, formule: cible, date: Date.now() });
+      if (window.SearcheeAndroid?.ouvrirNavigateur)
+        window.SearcheeAndroid.ouvrirNavigateur(d.url);
+      else window.open(d.url, '_blank');
+      toast('Payez sur la page Stripe, puis revenez dans Searchee : votre abonnement s’activera automatiquement.');
+      return true;
+    } catch { toast('Serveur injoignable : réessayez dans un instant.'); return false; }
+  }
+  /* Au retour du navigateur : relire la session Stripe et appliquer
+     la clé automatiquement, sans copier-coller. */
+  async function verifierAbonnementStripe() {
+    let attente = lire('searchee-abo-stripe-attente', null);
+    if (!attente?.session_id) {
+      /* Renouvellement : relire l'abonnement déjà actif pour recevoir
+         la clé prolongée après chaque facture payée. */
+      const abo = lire('searchee-abo-stripe', null);
+      if (!abo?.session_id) return false;
+      if (Date.now() - (abo.derniereVerification || 0) < 6 * 3600000) return false;
+      ecrire('searchee-abo-stripe', { ...abo, derniereVerification: Date.now() });
+      attente = { session_id: abo.session_id, formule: abo.formule, renouvellement: true };
+    } else if (Date.now() - (attente.date || 0) > 2 * 3600000) {
+      ecrire('searchee-abo-stripe-attente', null); return false;
+    }
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) return false;
+    try {
+      const r = await fetch(base + '/api/vente/abonnement/statut?session_id='
+        + encodeURIComponent(attente.session_id));
+      const d = await r.json().catch(() => null);
+      if (!d?.ok || !d.pret || !d.cle) return false;
+      const perso = appliquerClePersonnelle(d.cle);
+      if (!perso.ok) return false;
+      ecrire('searchee-abo-stripe', { session_id: attente.session_id,
+        jeton_gestion: d.jeton_gestion || '', formule: d.formule || attente.formule });
+      ecrire('searchee-abo-stripe-attente', null);
+      synchroniserEtatExtension(); majBouton();
+      if (!attente.renouvellement) {
+        toast('Searchee Plus est actif : essai gratuit de 7 jours, puis paiement automatique si vous n’annulez pas avant.');
+        ouvrirPlus();
+      }
+      return true;
+    } catch { return false; }
+  }
+  function acheterAbonnement(cible) {
+    if (!surMobile()) return acheterMagasin(cible);
+    const src = (() => { try {
+      return String(window.SearcheeAndroid?.sourceInstallation?.() || '');
+    } catch { return ''; } })();
+    return /android\.vending/.test(src) ? acheterMagasin(cible) : acheterStripe(cible);
+  }
+
+  /* ---------- 4.8.6 : Galaxy Store gratuit, application payante ----------
+     Sur le Galaxy Store, le téléchargement est gratuit (vendeur
+     particulier : pas de vente Android payante possible), mais
+     l'application coûte 0,99 € UNE FOIS, à la première ouverture :
+     sans paiement, elle reste verrouillée. Déblocage uniquement par
+     (1) le paiement Stripe de 0,99 € ouvert depuis l'application,
+     vérifié côté serveur, ou (2) la clé admin secrète de ItZzz,
+     dans le petit champ en bas. Aucun autre code ne débloque :
+     ni clé Plus / Plus Famille, ni sous-clé d'invitation, ni code
+     promo, ni clé admin générée. Le téléchargement direct (site)
+     et les installations hors Galaxy ne repassent pas par ce
+     paywall : l'application y est déjà payée avant téléchargement.
+     Restauration : référence d'achat (session Stripe ou lien
+     personnel de téléchargement), vérifiée côté serveur — l'email
+     seul ne suffit jamais, sinon n'importe qui pourrait utiliser
+     l'email d'un acheteur. */
+  const PRIX_APP = '0,99 €';
+  const ACCES_APP = 'searchee-acces-application';
+  function vientDuGalaxy() {
+    try {
+      const src = String(window.SearcheeAndroid?.sourceInstallation?.() || '');
+      return /samsungapps/.test(src);
+    } catch { return false; }
+  }
+  function accesApplication() { return lire(ACCES_APP, null); }
+  function applicationPayee() {
+    const a = accesApplication();
+    return !!(a && a.statut === 'paye'
+      && /^cs_[A-Za-z0-9_]+$/.test(String(a.session_id || ''))
+      && /^[0-9a-f]{64}$/.test(String(a.preuve || '')));
+  }
+  function applicationDebloquee() {
+    return adminActif() || applicationPayee();
+  }
+  /* Le paywall ne concerne que l'installation Galaxy Store, sur
+     mobile, tant que l'application n'est ni payée ni en admin. */
+  function paywallRequis() {
+    return surMobile() && vientDuGalaxy() && !applicationDebloquee()
+      && etat().statut !== 'banni';
+  }
+  function appliquerAccesPaye(sessionId, preuve) {
+    if (!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId || ''))
+        || !/^[0-9a-f]{64}$/.test(String(preuve || ''))) return false;
+    ecrire(ACCES_APP, { statut: 'paye', session_id: sessionId,
+      preuve, date: Date.now(), derniereVerification: Date.now() });
+    ecrire('searchee-acces-application-attente', null);
+    return true;
+  }
+  /* Vérification serveur de l'accès déjà payé (remboursement =
+     reverrouillage). Hors connexion ou serveur muet : on garde
+     l'accès et on réessaiera — un acheteur ne doit pas être puni
+     pour un tunnel. Seul un refus explicite du serveur reverrouille. */
+  async function verifierAccesApplication() {
+    if (!surMobile() || adminActif() || !applicationPayee()) return false;
+    const a = accesApplication();
+    if (Date.now() - (a.derniereVerification || 0) < 6 * 3600000) return true;
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) return true;
+    try {
+      const r = await fetch(base + '/api/vente/app/verifier', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session_id: a.session_id, preuve: a.preuve }) });
+      const d = await r.json().catch(() => null);
+      if (d?.ok && d.valide) {
+        ecrire(ACCES_APP, { ...a, derniereVerification: Date.now() });
+        return true;
+      }
+      if (d?.ok && d.valide === false) {
+        ecrire(ACCES_APP, null);
+        journalSecurite('acces-application-revoque', d.raison || '');
+        if (vientDuGalaxy()) ouvrirPaywallApplication(
+          'Votre paiement de l’application a été remboursé ou annulé : '
+          + 'Searchee est de nouveau verrouillée. Vous pouvez la racheter '
+          + 'pour ' + PRIX_APP + ', une seule fois.');
+        return false;
+      }
+      return true; // réponse illisible : on ne reverrouille pas à l'aveugle
+    } catch { return true; }
+  }
+  async function payerApplication() {
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) { toast('Serveur injoignable : réessayez dans un instant. Rien n’a été débité.'); return false; }
+    toast('Ouverture du paiement sécurisé Stripe…');
+    try {
+      const email = lire('searchee-abonne', {}).email || '';
+      const r = await fetch(base + '/api/vente/app/checkout', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ consentement: true, source: 'app', email }) });
+      const d = await r.json().catch(() => null);
+      if (!d?.ok || !d.url || !d.session_id) {
+        toast('Le paiement n’a pas pu démarrer. Réessayez dans un instant ; rien n’a été débité.');
+        return false;
+      }
+      ecrire('searchee-acces-application-attente',
+        { session_id: d.session_id, date: Date.now() });
+      if (window.SearcheeAndroid?.ouvrirNavigateur)
+        window.SearcheeAndroid.ouvrirNavigateur(d.url);
+      else window.open(d.url, '_blank');
+      toast('Payez ' + PRIX_APP + ' sur la page Stripe, puis revenez dans Searchee : elle se débloquera automatiquement.');
+      return true;
+    } catch { toast('Serveur injoignable : réessayez dans un instant. Rien n’a été débité.'); return false; }
+  }
+  /* Au retour du navigateur : relire la session côté serveur et
+     débloquer automatiquement, sans copier-coller. */
+  async function verifierPaiementApplication() {
+    const attente = lire('searchee-acces-application-attente', null);
+    if (!attente?.session_id) return false;
+    if (Date.now() - (attente.date || 0) > 2 * 3600000) {
+      ecrire('searchee-acces-application-attente', null); return false;
+    }
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) return false;
+    try {
+      const r = await fetch(base + '/api/vente/app/statut?session_id='
+        + encodeURIComponent(attente.session_id));
+      const d = await r.json().catch(() => null);
+      if (!d?.ok || !d.pret || !appliquerAccesPaye(d.session_id, d.preuve))
+        return false;
+      fermerPaywallApplication();
+      toast('Merci ! Searchee est débloquée. Conservez votre référence d’achat '
+        + '(Menu → Mon abonnement) pour restaurer après une réinstallation.');
+      if (!ouvrirReglement() && !ouvrirPanneauBanni()) ouvrirPanneauCleExtension();
+      return true;
+    } catch { return false; }
+  }
+  async function restaurerApplication(reference) {
+    const ref = String(reference || '').trim();
+    if (!ref) return { ok: false, message: 'Saisissez votre référence d’achat.' };
+    const base = window.SearcheeServeur?.base?.();
+    if (!base) return { ok: false, message: 'Serveur injoignable : réessayez dans un instant.' };
+    try {
+      const r = await fetch(base + '/api/vente/app/restaurer', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reference: ref }) });
+      const d = await r.json().catch(() => null);
+      if (d?.ok && appliquerAccesPaye(d.session_id, d.preuve)) return { ok: true };
+      return { ok: false, message: d?.message
+        || 'Achat introuvable avec cette référence. Vérifiez-la et réessayez.' };
+    } catch { return { ok: false, message: 'Serveur injoignable : réessayez dans un instant.' }; }
+  }
+  function fermerPaywallApplication() {
+    document.querySelector('.plus-panneau-paywall')?.remove();
+    if (!document.querySelector('.plus-panneau'))
+      document.documentElement.classList.remove('plus-extension-bloquee');
+  }
+  /* Écran obligatoire de première ouverture (Galaxy Store) : pas de
+     croix, pas de « Plus tard », Échap ne ferme rien. Le prix et le
+     verrouillage sont écrits en toutes lettres avant tout paiement. */
+  function ouvrirPaywallApplication(messageInitial) {
+    if (!paywallRequis() && !messageInitial) return false;
+    if (document.querySelector('.plus-panneau-paywall')) return true;
+    const p = document.createElement('div');
+    p.className = 'plus-panneau plus-panneau-cle-obligatoire plus-panneau-paywall';
+    p.innerHTML = `<div class="plus-boite plus-boite-cle" role="dialog" aria-modal="true" aria-labelledby="plus-paywall-titre">
+      <div class="plus-cle-logo" aria-hidden="true">S</div>
+      <h2 id="plus-paywall-titre">Searchee coûte ${PRIX_APP}, <em>une seule fois</em></h2>
+      <p><strong>Le téléchargement sur le Galaxy Store est gratuit, mais l’application est payante :</strong> à la première ouverture, elle coûte <strong>${PRIX_APP}, une seule fois</strong>. Sans ce paiement, elle reste verrouillée et inutilisable.</p>
+      <p>Après le paiement : <strong>recherches illimitées</strong>, sans publicité, sans abonnement obligatoire. Il n’y a <strong>pas d’essai gratuit pour l’application</strong>. Searchee Plus (${PRIX}/mois après 7 jours gratuits) reste un abonnement <em>optionnel</em>, proposé ensuite dans l’application.</p>
+      <p class="plus-cle-message" data-plus-paywall-message aria-live="polite">${messageInitial || ''}</p>
+      <div class="plus-cle-ligne">
+        <button type="button" class="plus-principal" data-plus-paywall-payer>Payer ${PRIX_APP} et débloquer Searchee</button>
+        <button type="button" data-plus-paywall-verifier>J’ai payé, vérifier mon paiement</button>
+      </div>
+      <details class="plus-cle-aide">
+        <summary>J’ai déjà payé — restaurer mon achat</summary>
+        <p>Saisissez votre <strong>référence d’achat</strong> : elle est affichée dans l’application après le paiement (Menu → Mon abonnement) et dans le lien de confirmation reçu par e-mail. Votre adresse e-mail seule ne suffit pas, pour que personne ne puisse utiliser l’achat d’un autre.</p>
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-paywall-reference">Référence d’achat</label>
+          <input id="plus-paywall-reference" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="cs_… ou lien personnel" data-plus-paywall-reference>
+          <button type="button" data-plus-paywall-restaurer>Restaurer mon achat</button>
+        </div>
+      </details>
+      <details class="plus-cle-aide plus-paywall-code">
+        <summary>J’ai un code d’accès</summary>
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-paywall-code">Code d’accès</label>
+          <input id="plus-paywall-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Votre code d’accès" data-plus-paywall-code>
+          <button type="button" data-plus-paywall-code-valider>Valider le code</button>
+        </div>
+      </details>
+      <p class="plus-note">Paiement par carte via Stripe, ouvert depuis l’application : aucune donnée de carte ne passe par Searchee. En payant, vous demandez la livraison immédiate de l’application et vous renoncez à votre droit de rétractation de 14 jours pour ce contenu numérique (voir le règlement, consultable ensuite dans les Paramètres).</p>
+    </div>`;
+    document.body.appendChild(p);
+    document.documentElement.classList.add('plus-extension-bloquee');
+    const message = p.querySelector('[data-plus-paywall-message]');
+    const dire = (texte, erreur) => {
+      if (!message) return;
+      message.textContent = texte;
+      message.classList.toggle('plus-cle-erreur', !!erreur);
+      message.classList.toggle('plus-cle-succes', !erreur);
+    };
+    if (messageInitial) dire(messageInitial, true);
+    const apresDeblocage = (texte) => {
+      fermerPaywallApplication();
+      majBouton();
+      toast(texte);
+      if (!ouvrirReglement() && !ouvrirPanneauBanni()) ouvrirPanneauCleExtension();
+    };
+    p.querySelector('[data-plus-paywall-payer]')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      const ok = await payerApplication();
+      e.target.disabled = false;
+      if (ok) dire('Payez sur la page Stripe, puis revenez ici : Searchee se débloquera automatiquement. Si rien ne se passe, sélectionnez « J’ai payé, vérifier mon paiement ».');
+    });
+    p.querySelector('[data-plus-paywall-verifier]')?.addEventListener('click', async () => {
+      dire('Vérification du paiement auprès du serveur…');
+      if (!(await verifierPaiementApplication()))
+        dire('Paiement pas encore confirmé. Si vous venez de payer, attendez une minute puis réessayez ; rien ne sera débité deux fois.', true);
+    });
+    p.querySelector('[data-plus-paywall-restaurer]')?.addEventListener('click', async () => {
+      const ref = p.querySelector('[data-plus-paywall-reference]')?.value;
+      dire('Vérification de votre achat auprès du serveur…');
+      const r = await restaurerApplication(ref);
+      if (r.ok) apresDeblocage('Achat restauré : Searchee est débloquée.');
+      else dire(r.message, true);
+    });
+    /* Petit code en bas : SEULE la clé admin secrète débloque
+       gratuitement. Une clé Plus, une sous-clé Plus Famille, un code
+       promo ou une clé admin générée sont refusés ici, même valides
+       pour l'abonnement. */
+    const validerCode = () => {
+      const champ = p.querySelector('[data-plus-paywall-code]');
+      const valeur = champ?.value || '';
+      if (verifierCodeAdmin(valeur)) {
+        marquerAdminLibre(valeur);
+        ecrire(CLE, { statut: 'cle', debut: Date.now(), source: 'cle-acces' });
+        apresDeblocage('Code accepté : Searchee est débloquée.');
+      } else {
+        journalSecurite('code-paywall-refuse', 'galaxy');
+        if (champ) { champ.value = ''; champ.focus();
+          champ.classList.add('plus-cle-secoue');
+          setTimeout(() => champ.classList.remove('plus-cle-secoue'), 450); }
+        dire('Ce code ne débloque pas l’application. Seul le paiement de '
+          + PRIX_APP + ' — ou le code du créateur — ouvre Searchee.', true);
+      }
+    };
+    p.querySelector('[data-plus-paywall-code-valider]')?.addEventListener('click', validerCode);
+    p.querySelector('[data-plus-paywall-code]')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); validerCode(); }
+    });
+    p.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); return; }
+      if (e.key !== 'Tab') return;
+      const focusables = [...p.querySelectorAll('input, button, summary')]
+        .filter((el) => !el.disabled);
+      if (!focusables.length) return;
+      const premier = focusables[0], dernier = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === premier) { e.preventDefault(); dernier.focus(); }
+      else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); premier.focus(); }
+    });
+    return true;
+  }
+
+  /* Clé d'accès entourage : seule son empreinte SHA-256 est intégrée,
+     jamais la clé en clair. */
+  const EMPREINTE_CLE = 'c33dd8b8c6b2cd7a86f90a8fd5b06d7798422037b562c697b426ca1d0713349f';
+  function sha256Hex(texte) {
+    const octets = new TextEncoder().encode(String(texte));
+    const primes = []; for (let n = 2; primes.length < 64; n++) { if (primes.every((q) => n % q)) primes.push(n); }
+    const K = primes.map((q) => Math.floor((Math.cbrt(q) % 1) * 4294967296));
+    let h = primes.slice(0, 8).map((q) => Math.floor((Math.sqrt(q) % 1) * 4294967296));
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    const msg = [...octets, 0x80];
+    while (msg.length % 64 !== 56) msg.push(0);
+    const bits = octets.length * 8;
+    for (let i = 7; i >= 0; i--) msg.push(Math.floor(bits / 2 ** (8 * i)) & 255);
+    for (let bloc = 0; bloc < msg.length; bloc += 64) {
+      const w = new Array(64);
+      for (let i = 0; i < 16; i++) w[i] = (msg[bloc + 4*i] << 24) | (msg[bloc + 4*i+1] << 16) | (msg[bloc + 4*i+2] << 8) | msg[bloc + 4*i+3];
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i-15], 7) ^ rotr(w[i-15], 18) ^ (w[i-15] >>> 3);
+        const s1 = rotr(w[i-2], 17) ^ rotr(w[i-2], 19) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) | 0;
+      }
+      let [a,b,c,d,e,f,g,hh] = h;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (hh + S1 + ch + K[i] + w[i]) | 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) | 0;
+        hh=g; g=f; f=e; e=(d+t1)|0; d=c; c=b; b=a; a=(t1+t2)|0;
+      }
+      h = h.map((v, i) => (v + [a,b,c,d,e,f,g,hh][i]) | 0);
+    }
+    return h.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  /* Achat Plus : app mobile uniquement (pont natif présent).
+     Extension/web : aucun bouton d'achat, seulement la clé. */
+  function surMobile() { return typeof window !== 'undefined' && !!window.SearcheeAndroid; }
+  /* Clé personnelle générée dans l'app mobile après l'achat, à entrer
+     dans l'extension. Contrôle local par somme de contrôle, plus
+     vérification par le magasin/serveur quand ils sont reliés. */
+  function sommeCle(corps) { return sha256Hex(corps + EMPREINTE_CLE).slice(0, 4).toUpperCase(); }
+  /* 3.9.3 : clé personnelle = abonnement + prénom/profil + TOUS les
+     paramètres du téléphone (réglages, personnalisation logo/thème,
+     clair/sombre, centres d'intérêt), encodés et signés. L'extension
+     la décode et récupère tout. Régénérée à chaque affichage, donc
+     toujours à jour après un changement de paramètres. Lisible par
+     qui la possède : ne pas la partager. À la publication, le serveur
+     du magasin vérifiera l'abonnement en plus de la signature. */
+  const b64url = (texte) => {
+    const octets = new TextEncoder().encode(texte); let bin = '';
+    for (let i = 0; i < octets.length; i += 0x8000)
+      bin += String.fromCharCode(...octets.subarray(i, i + 0x8000));
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const deB64url = (s) => {
+    const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+    const octets = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(octets);
+  };
+  const signatureCle = (corps) => sha256Hex(corps + '.' + EMPREINTE_CLE).slice(0, 16);
+  function identifiantUnique(prefixe) {
+    try { return prefixe + '-' + crypto.randomUUID(); } catch {
+      return prefixe + '-' + Math.random().toString(36).slice(2, 12)
+        + Date.now().toString(36); }
+  }
+  /* Identité stable et unique par abonnement (pas seulement le prénom :
+     deux personnes du même prénom ne partagent ni ban ni synchro). */
+  function identiteAbonnement() {
+    let id = null;
+    try { id = localStorage.getItem('searchee-identite-abonnement'); } catch {}
+    if (!id) { id = identifiantUnique('abo');
+      try { localStorage.setItem('searchee-identite-abonnement', id); } catch {} }
+    return id;
+  }
+  function genererCleExtension(abo, options = {}) {
+    /* 4.8.9 : générer une clé Admin exige d'être admin actif. */
+    if ((options.statut === 'admin' || abo?.statut === 'admin')
+        && !adminActif()) return '';
+    const e = abo || etat();
+    const statut = ['plus', 'famille', 'essai', 'admin'].includes(options.statut)
+      ? options.statut : (e.statut || 'plus');
+    const fin = options.finPrecise ? Number(options.finPrecise)
+      : options.dureeJours != null
+      ? (Number(options.dureeJours) > 0 ? Date.now() + Number(options.dureeJours) * 86400000 : null)
+      : (e.fin || null);
+    // 4.0.0 : clés illimitées — 0 appareil = appareils illimités,
+    // aucun plafond sur le nombre d'appareils ni de clés générées.
+    // Clé Admin : appareils illimités, toujours (0), quoi que dise
+    // le formulaire. Seul l'abus (rafale de nouvelles connexions)
+    // est limité côté serveur, avec alerte à chaque nouvel appareil.
+    const appareils = statut === 'admin' ? 0
+      : options.appareils != null && options.appareils !== ''
+      ? Math.max(0, Number(options.appareils) || 0)
+      : (e.appareils ?? (statut === 'famille' ? 4 : 1));
+    const reglages = { ...lire('searchee-reglages', {}) };
+    if (options.prenom) reglages.nom = String(options.prenom).slice(0, 40);
+    const avecParametres = options.inclureParametres !== false;
+    const charge = {
+      v: 2, emis: Date.now(),
+      abo: { statut, fin, appareils,
+        // 4.1.1 règlement anti-spam : une clé ne s'active qu'une fois
+        // toutes les 48 h (réglable par l'admin à la génération).
+        cooldownH: statut === 'admin' ? 0
+          : options.cooldownH != null ? Math.max(0, Number(options.cooldownH) || 0) : 48,
+        maxUtilisations: statut === 'admin' ? null
+          : options.maxUtilisations ? Math.max(1, Number(options.maxUtilisations)) : null },
+      // Clé générée par l'admin : identifiant unique (chaque clé du lot
+      // est distincte). Clé personnelle régénérée : identité = titulaire.
+      ...(options.sousCleFamille ? { sousCleFamille: true } : {}),
+      ...(options.adminGeneree ? { id: identifiantUnique('adm'), admin: true }
+        : options.sousCleFamille ? { id: identifiantUnique('fam') }
+        : { id: identiteAbonnement() }),
+      profil: avecParametres ? {
+        reglages,
+        extras: lire('searchee-extras', {}),
+        theme: (() => { try { return localStorage.getItem('searchee-theme') || ''; } catch { return ''; } })(),
+        interets: lire('searchee-interets', []),
+        messagerie: options.inclureMessagerie === false ? {} : lire('searchee-messagerie', {}),
+        // 4.1.1 : vraiment tout ce qui est enregistré pour la personne.
+        mode: (() => { try { return localStorage.getItem('searchee-mode') || ''; } catch { return ''; } })(),
+        favoris: lire('searchee-favoris', []),
+        panier: lire('searchee-panier', []),
+        listeAchat: lire('searchee-liste-achat', lire('searchee-vide-grenier', [])),
+        alertes: lire('searchee-alertes', []),
+        recentes: lire('searchee-recentes', []),
+      } : { reglages: options.prenom ? { nom: reglages.nom } : {} },
+    };
+    const corps = b64url(JSON.stringify(charge));
+    return 'SEAR2.' + corps + '.' + signatureCle(corps);
+  }
+  /* Texte libre devant la clé (ex. CLE-DE-MAMAN.SEAR2.…), choisi par
+     l'admin : il change l'apparence, jamais les droits ni l'identité. */
+  function texteClePropre(texte) {
+    return String(texte || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  }
+  function modifierTexteCle(cle, texte) {
+    const base = String(cle || '').trim().replace(/^[A-Za-z0-9][A-Za-z0-9-]{0,39}\.(?=SEAR2\.)/, '');
+    if (!decoderCle(base)) return '';
+    const prefixe = texteClePropre(texte);
+    return prefixe ? prefixe + '.' + base : base;
+  }
+  function decoderCle(cle) {
+    const m = String(cle || '').trim()
+      .match(/^(?:[A-Za-z0-9][A-Za-z0-9-]{0,39}\.)?SEAR2\.([A-Za-z0-9_-]+)\.([0-9a-f]{16})$/);
+    if (!m || signatureCle(m[1]) !== m[2]) return null;
+    try {
+      const charge = JSON.parse(deB64url(m[1]));
+      return charge && charge.v === 2 && charge.abo ? charge : null;
+    } catch { return null; }
+  }
+  function verifierCle(cle) {
+    const c = String(cle || '').trim().toUpperCase();
+    if (sha256Hex(c) === EMPREINTE_CLE || sha256Hex(String(cle || '').trim()) === EMPREINTE_CLE) return true;
+    if (decoderCle(cle)) return true;
+    const m = c.match(/^SEAR-([A-Z2-9]{4})-([A-Z2-9]{4})-([0-9A-F]{4})$/);
+    return !!m && sommeCle(m[1] + m[2]) === m[3];
+  }
+  /* Extension : applique abonnement + tous les paramètres de la clé. */
+  function appliquerClePersonnelle(cle) {
+    const charge = decoderCle(cle);
+    if (!charge) return { ok: false, raison: 'invalide' };
+    if (charge.abo.fin && Date.now() > charge.abo.fin)
+      return { ok: false, raison: 'expiree', charge };
+    const controle = controlerEtEnregistrerUsage(cle, charge);
+    try { window.SearcheeServeur?.signalerUsage?.(cle, charge); } catch {}
+    if (!controle.ok) return { ok: false, raison: controle.raison,
+      message: controle.message, charge };
+    const profil = charge.profil || {};
+    if (profil.reglages && typeof profil.reglages === 'object')
+      ecrire('searchee-reglages', profil.reglages);
+    if (profil.extras && typeof profil.extras === 'object')
+      ecrire('searchee-extras', profil.extras);
+    if (Array.isArray(profil.interets)) ecrire('searchee-interets', profil.interets);
+    if (profil.messagerie && typeof profil.messagerie === 'object')
+      ecrire('searchee-messagerie', profil.messagerie);
+    try {
+      if (profil.theme) window.SearcheeTheme?.poser(profil.theme, true);
+      if (profil.mode) localStorage.setItem('searchee-mode', profil.mode);
+    } catch {}
+    if (Array.isArray(profil.favoris)) ecrire('searchee-favoris', profil.favoris);
+    if (Array.isArray(profil.panier)) ecrire('searchee-panier', profil.panier);
+    if (Array.isArray(profil.listeAchat)) ecrire('searchee-liste-achat', profil.listeAchat);
+    if (Array.isArray(profil.alertes)) ecrire('searchee-alertes', profil.alertes);
+    if (Array.isArray(profil.recentes)) ecrire('searchee-recentes', profil.recentes);
+    if (charge.abo.statut !== 'admin') {
+      try {
+        localStorage.removeItem('searchee-admin-libre');
+        localStorage.removeItem('searchee-admin-jeton-appareil');
+      } catch {}
+    }
+    ecrire(CLE, { statut: 'cle', source: 'cle-personnelle',
+      aboStatut: charge.abo.statut, admin: charge.abo.statut === 'admin',
+      fin: charge.abo.fin || null,
+      appareils: charge.abo.statut === 'admin' ? 0 : (charge.abo.appareils ?? 1), debut: Date.now(),
+      empreinteCle: empreinteCle(cle), identiteCle: identiteCle(charge) });
+    // 4.9.11 « Voir mon code » : texte de la clé personnelle saisie,
+    // conservé localement pour pouvoir la réafficher/copier. Le code
+    // admin secret ne passe jamais ici (il n'est pas une clé SEAR2)
+    // et n'est donc jamais conservé ni affiché.
+    try { localStorage.setItem('searchee-cle-active-texte', String(cle).trim()); } catch {}
+    try { appliquerVisibiliteAdmin(); } catch {}
+    return { ok: true, charge };
+  }
+
+  /* ---------- 4.1.1 registre des clés, bans, restrictions ----------
+     Honnête : tout est LOCAL à cet appareil. Sans serveur, Searchee ne
+     peut pas voir en direct qu'une clé est entrée sur un autre
+     téléphone, ni révoquer une clé partout à distance. Ce qui marche
+     ici : registre d'usages de cet appareil (activations, ouvertures,
+     appareils vus), ban/restrictions appliqués dès que la clé est
+     connue de ce registre, liste de bans exportable/importable par
+     l'admin pour la propager, et blocage de l'appli si le partage
+     sans Plus Famille est constaté dans le registre. La détection
+     inter-appareils en direct et la révocation partout demanderont le
+     serveur du magasin à la publication. La clé d'accès secrète
+     n'est jamais enregistrée, même en empreinte. */
+  const REGISTRE = 'searchee-admin-registre-cles';
+  const BANS = 'searchee-admin-cles-bannies';
+  const normCle = (s) => String(s || '').normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  function appareilId() {
+    let id = null;
+    try { id = localStorage.getItem('searchee-appareil-id'); } catch {}
+    if (!id) {
+      id = identifiantUnique('app');
+      try { localStorage.setItem('searchee-appareil-id', id); } catch {}
+    }
+    return id;
+  }
+  function surfaceActuelle() {
+    return surMobile() ? 'mobile' : (estExtension() ? 'extension' : 'web');
+  }
+  const empreinteCle = (cle) => sha256Hex(String(cle || '').trim()).slice(0, 24);
+  function identiteCle(charge) {
+    if (!charge) return '';
+    if (charge.id) return 'id:' + charge.id;
+    const prenom = normCle(charge.profil?.reglages?.nom || '');
+    return 'titulaire:' + prenom + '|' + (charge.abo?.statut || '')
+      + '|' + (charge.abo?.fin || 'sans-fin');
+  }
+  const registreLire = () => lire(REGISTRE, {});
+  const bansLire = () => lire(BANS, []);
+  function estBannie(empreinte, identite) {
+    const reg = registreLire();
+    if (reg[identite]?.bannie || reg[empreinte]?.bannie) return true;
+    return bansLire().some((b) => b.empreinte === empreinte || b.identite === identite);
+  }
+  function bannirCle(cible, raison) {
+    // cible = {empreinte, identite} ou une clé collée par l'admin.
+    const empreinte = cible?.empreinte || (typeof cible === 'string' ? empreinteCle(cible) : '');
+    const charge = typeof cible === 'string' ? decoderCle(cible) : null;
+    const identite = cible?.identite || (charge ? identiteCle(charge) : '');
+    const bans = bansLire();
+    if (!bans.some((b) => b.empreinte === empreinte && b.identite === identite))
+      bans.push({ empreinte, identite, raison: raison || 'Bannie par l’admin', date: Date.now() });
+    ecrire(BANS, bans);
+    const reg = registreLire();
+    for (const k of [identite, empreinte]) if (k && reg[k]) {
+      reg[k].bannie = true; reg[k].raisonBan = raison || 'Bannie par l’admin';
+    }
+    ecrire(REGISTRE, reg);
+    const e = etat();
+    if (e.empreinteCle === empreinte || e.identiteCle === identite)
+      ecrire(CLE, { statut: 'banni', raison: raison || 'Clé bannie', debut: Date.now() });
+    return { empreinte, identite };
+  }
+  function debannirCle(cible) {
+    if (!adminActif()) return false; // 4.8.9 garde-fou admin
+    const empreinte = cible?.empreinte || '';
+    const identite = cible?.identite || '';
+    ecrire(BANS, bansLire().filter((b) => b.empreinte !== empreinte && b.identite !== identite));
+    const reg = registreLire();
+    for (const k of [identite, empreinte]) if (k && reg[k]) {
+      reg[k].bannie = false; delete reg[k].raisonBan;
+    }
+    ecrire(REGISTRE, reg);
+    if (etat().statut === 'banni') ecrire(CLE, { statut: 'gratuit' });
+  }
+  function restreindreCle(identite, restrictions) {
+    if (!adminActif()) return false; // 4.8.9 garde-fou admin
+    const reg = registreLire();
+    reg[identite] = { ...(reg[identite] || {}), identite,
+      restrictions: { ...(reg[identite]?.restrictions || {}), ...restrictions } };
+    ecrire(REGISTRE, reg);
+    return reg[identite];
+  }
+  function controlerEtEnregistrerUsage(cle, charge) {
+    const empreinte = empreinteCle(cle), identite = identiteCle(charge);
+    const reg = registreLire();
+    const entree = reg[identite] || { identite, empreinte,
+      statut: charge.abo.statut, prenom: charge.profil?.reglages?.nom || '',
+      fin: charge.abo.fin || null, appareilsAutorises: charge.abo.appareils ?? 1,
+      utilisations: [], ouvertures: 0, creee: Date.now() };
+    entree.empreinte = empreinte;
+    const restrictions = entree.restrictions || {};
+    const refuser = (raison, message) => { journalSecurite('cle-refusee-' + raison, identite); reg[identite] = entree; ecrire(REGISTRE, reg);
+      return { ok: false, raison, message }; };
+    if (entree.bannie || estBannie(empreinte, identite)) {
+      entree.bannie = true;
+      ecrire(CLE, { statut: 'banni', raison: entree.raisonBan || 'Clé bannie', debut: Date.now() });
+      return refuser('bannie', 'Cette clé est bannie : l’abonnement est perdu et l’application est bloquée, comme indiqué dans le règlement.');
+    }
+    if (restrictions.finForcee && Date.now() > restrictions.finForcee)
+      return refuser('expiree', 'Cette clé a été désactivée par l’administrateur.');
+    const estAdminCle = charge.abo.statut === 'admin';
+    const appareilActuel = appareilId();
+    const dejaUtiliseeIci = entree.utilisations
+      .some((u) => u.appareil === appareilActuel);
+    const maxUtil = estAdminCle ? null
+      : restrictions.maxUtilisations ?? charge.abo.maxUtilisations ?? null;
+    if (!dejaUtiliseeIci && maxUtil && entree.utilisations.length >= maxUtil)
+      return refuser('limite', `Cette clé a atteint sa limite d’utilisation (${maxUtil} activation(s)).`);
+    // Anti-spam : une activation toutes les 48 h (réglable). Ré-entrer
+    // la clé déjà active sur ce même appareil n'est pas une activation.
+    const cooldownH = estAdminCle ? 0
+      : restrictions.cooldownH ?? charge.abo.cooldownH ?? 48;
+    const derniere = entree.utilisations[entree.utilisations.length - 1];
+    const dejaActiveIci = etat().empreinteCle === empreinte
+      || etat().identiteCle === identite || dejaUtiliseeIci;
+    if (cooldownH > 0 && derniere && !dejaActiveIci
+        && Date.now() - derniere.date < cooldownH * 3600000) {
+      const resteH = Math.ceil((cooldownH * 3600000 - (Date.now() - derniere.date)) / 3600000);
+      return refuser('cooldown',
+        `Cette clé ne peut être utilisée qu’une fois toutes les ${cooldownH} h (anti-spam, voir règlement). Réessayez dans environ ${resteH} h.`);
+    }
+    // Appareils : seuls les téléphones comptent (l'extension de
+    // l'ordinateur fait partie de l'offre). Sans Plus Famille : 1 téléphone.
+    const surface = surfaceActuelle(), appareil = appareilActuel;
+    const telephones = new Set(entree.utilisations
+      .filter((u) => u.surface === 'mobile').map((u) => u.appareil));
+    if (surface === 'mobile') telephones.add(appareil);
+    const maxAppareils = estAdminCle ? Infinity
+      : restrictions.appareilsMax
+      ?? (charge.abo.appareils === 0 ? Infinity : (charge.abo.appareils ?? 1));
+    if (!dejaUtiliseeIci)
+      entree.utilisations.push({ date: Date.now(), appareil, surface });
+    entree.derniereUtilisation = Date.now();
+    entree.telephonesVus = [...telephones];
+    if (telephones.size > maxAppareils) {
+      entree.bannie = true;
+      entree.raisonBan = charge.abo.statut === 'famille'
+        ? 'Plus de téléphones que l’abonnement Plus Famille ne le permet.'
+        : 'Clé utilisée sur plusieurs téléphones sans abonnement Plus Famille.';
+      reg[identite] = entree; ecrire(REGISTRE, reg);
+      bannirCle({ empreinte, identite }, entree.raisonBan);
+      ecrire(CLE, { statut: 'banni', raison: entree.raisonBan, debut: Date.now() });
+      return { ok: false, raison: 'appareils',
+        message: 'Cette clé a été utilisée sur plusieurs téléphones sans abonnement Plus Famille : clé bannie, abonnement perdu, application bloquée (voir règlement).' };
+    }
+    reg[identite] = entree; ecrire(REGISTRE, reg);
+    return { ok: true, entree };
+  }
+  function enregistrerOuverture() {
+    const e = etat();
+    if (!e.identiteCle && !e.empreinteCle) return;
+    const reg = registreLire();
+    const entree = reg[e.identiteCle];
+    if (!entree) return;
+    if (entree.bannie || estBannie(e.empreinteCle, e.identiteCle)) {
+      ecrire(CLE, { statut: 'banni', raison: entree.raisonBan || 'Clé bannie', debut: Date.now() });
+      return;
+    }
+    entree.ouvertures = (entree.ouvertures || 0) + 1;
+    entree.derniereOuverture = Date.now();
+    reg[e.identiteCle] = entree; ecrire(REGISTRE, reg);
+  }
+  // Vue admin : toutes les clés connues (registre + générées jamais
+  // utilisées), avec usages. Jamais la clé d'accès secrète.
+  function registreCles() {
+    if (!adminActif()) return {}; // 4.8.9 garde-fou admin
+    const reg = registreLire();
+    const parIdentite = new Map(Object.values(reg).map((e) => [e.identite, { ...e }]));
+    for (const h of lire('searchee-admin-cles', [])) {
+      const charge = decoderCle(h.cle);
+      if (!charge) continue;
+      const identite = identiteCle(charge), empreinte = empreinteCle(h.cle);
+      if (!parIdentite.has(identite)) parIdentite.set(identite, {
+        identite, empreinte, statut: charge.abo.statut,
+        prenom: h.prenom || charge.profil?.reglages?.nom || '',
+        fin: charge.abo.fin || null, appareilsAutorises: charge.abo.appareils ?? 1,
+        utilisations: [], ouvertures: 0, generee: h.date, jamaisUtilisee: true,
+        bannie: estBannie(empreinte, identite) });
+    }
+    return [...parIdentite.values()].map((e) => ({
+      ...e, nbUtilisations: (e.utilisations || []).length,
+      nbTelephones: new Set((e.utilisations || [])
+        .filter((u) => u.surface === 'mobile').map((u) => u.appareil)).size,
+      bannie: !!e.bannie || estBannie(e.empreinte, e.identite) }));
+  }
+
+  /* ---------- 4.1.1 règlement, accepté à la première ouverture ---------- */
+  const REGLEMENT_VERSION = 1;
+  const TEXTE_REGLEMENT = (Array.isArray(lire('searchee-textes-admin', {}).reglement)
+    && lire('searchee-textes-admin', {}).reglement.length)
+    ? lire('searchee-textes-admin', {}).reglement : [
+    'Sur le Galaxy Store, le téléchargement de Searchee est gratuit mais l’application est payante : 0,99 € une seule fois à la première ouverture, sans essai gratuit pour l’application. Sans ce paiement, elle reste verrouillée. Après paiement, les recherches sont illimitées et l’abonnement Plus reste optionnel. En téléchargement direct, l’application est payée avant le téléchargement.',
+    'Votre abonnement et votre clé sont personnels : ne partagez pas votre clé et ne la revendez pas.',
+    'L’extension ordinateur est réservée aux abonnés Searchee Plus : elle fonctionne avec votre clé personnelle. Sans abonnement Plus Famille, votre clé vaut pour 1 téléphone (plus l’extension sur votre ordinateur). Plus Famille vaut pour 4 appareils.',
+    'Une clé ne peut être activée qu’une fois toutes les 48 heures, pour éviter les abus. La clé admin de ItZzz est illimitée en appareils : chaque nouvel appareil connecté en admin lui envoie une alerte de confirmation.',
+    'Si une clé est utilisée sur plusieurs téléphones sans abonnement Plus Famille, la clé est bannie, l’abonnement est perdu et l’application est bloquée.',
+    'Prix : l’application coûte 0,99 € une seule fois. Searchee Plus coûte 0,99 €/mois et Searchee Plus Famille 4,99 €/mois, sans engagement, avec 7 jours d’essai gratuit (0 €) : au bout des 7 jours, le paiement démarre automatiquement si vous n’avez pas annulé avant. L’application elle-même n’a pas d’essai gratuit.',
+    'Si vous êtes déjà abonné Plus et que vous passez à Plus Famille, vous payez 3,99 € le mois du passage, puis 4,99 €/mois ensuite.',
+    'Si vous êtes abonné Plus Famille et que vous revenez à Plus, vous payez 0,01 € le premier mois, puis 0,99 €/mois ensuite.',
+    'Des codes promo peuvent exister : pourcentage, euros offerts ou mois offert, pour Plus ou Plus Famille, avec une durée et un nombre d’utilisations limités. Un seul code à la fois, le prix recalculé est affiché avant de valider.',
+    'Avec Plus Famille, la personne qui paie reçoit la clé principale et peut inviter jusqu’à 4 appareils au total avec des sous-clés d’invitation ; chaque membre garde son prénom et ses propres paramètres.',
+    'Toute la famille n’est pas sur Samsung, et ce n’est pas un problème : sur Samsung, l’application se prend sur le Galaxy Store ; sur un autre Android, elle se télécharge directement sur getsearchee.pages.dev (avec le guide d’installation). Le membre invité entre ensuite sa sous-clé dans l’application, Menu → Mon abonnement → Clé d’accès. L’abonnement ne se prend jamais sur le site, seulement dans l’application.',
+    'Retirer un membre Plus Famille bannit sa sous-clé ; sans serveur, le retrait prend effet sur les appareils où la liste des bans est à jour.',
+    'Une promotion peut être désactivée ou se terminer à sa date de fin ; un code déjà utilisé ne se réutilise pas au-delà de sa limite.',
+    'Une clé bannie ou restreinte par l’administrateur ne peut plus être utilisée.',
+    'Searchee prépare les messages et les annonces, mais n’envoie et ne publie jamais à votre place : vous relisez et vous validez vous-même.',
+    'Les prix et disponibilités viennent des plateformes et peuvent changer : vérifiez toujours l’annonce avant d’acheter.',
+    'Respectez les règles des plateformes (Leboncoin, Vinted, eBay…) : Searchee ne contourne pas leurs protections.',
+    'Vos réglages, favoris et clés restent sur votre appareil, sauf ce que vous choisissez de partager.',
+  ];
+  const reglementAccepte = () => {
+    const r = lire('searchee-reglement', null);
+    const requis = Math.max(REGLEMENT_VERSION,
+      Number(lire('searchee-reglement-requis', 0)) || 0);
+    return !!r && r.version >= requis;
+  };
+  function ouvrirReglement() {
+    if (adminActif()) return false; // admin : règlement passable, jamais bloquant
+    if (reglementAccepte() || document.querySelector('.plus-panneau-reglement')) return false;
+    const p = document.createElement('div');
+    p.className = 'plus-panneau plus-panneau-reglement';
+    p.innerHTML = `<div class="plus-boite" role="dialog" aria-modal="true" aria-labelledby="plus-reglement-titre">
+      <div class="plus-cle-logo" aria-hidden="true">S</div>
+      <h2 id="plus-reglement-titre">Règlement Searchee</h2>
+      <p>Avant de commencer, veuillez lire et accepter le règlement. Il restera consultable dans les Paramètres, tout en bas.</p>
+      <ol class="plus-reglement-liste">${TEXTE_REGLEMENT.map((r) => `<li>${r}</li>`).join('')}</ol>
+      <label class="plus-reglement-case"><input type="checkbox" data-plus-reglement-case>
+        J’ai lu et j’accepte le règlement Searchee.</label>
+      <div class="plus-cle-ligne">
+        <button type="button" class="plus-principal" data-plus-reglement-accepter disabled>Accepter et continuer</button>
+      </div></div>`;
+    document.body.appendChild(p);
+    brancherBlocSite(p);
+    document.documentElement.classList.add('plus-extension-bloquee');
+    const caseAccept = p.querySelector('[data-plus-reglement-case]');
+    const bouton = p.querySelector('[data-plus-reglement-accepter]');
+    caseAccept?.addEventListener('change', () => { bouton.disabled = !caseAccept.checked; });
+    bouton?.addEventListener('click', () => {
+      if (!caseAccept?.checked) return;
+      ecrire('searchee-reglement', { version: Math.max(REGLEMENT_VERSION, Number(lire('searchee-reglement-requis', 0)) || 0), date: new Date().toISOString() });
+      p.remove();
+      document.documentElement.classList.remove('plus-extension-bloquee');
+      if (!ouvrirPanneauBanni()) ouvrirPanneauCleExtension();
+    });
+    p.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
+    return true;
+  }
+  function ouvrirPanneauBanni() {
+    if (adminActif()) return false; // admin : aucun blocage
+    if (etat().statut !== 'banni' || document.querySelector('.plus-panneau-banni')) return false;
+    const p = document.createElement('div');
+    p.className = 'plus-panneau plus-panneau-banni';
+    p.innerHTML = `<div class="plus-boite plus-boite-cle" role="dialog" aria-modal="true" aria-label="Application bloquée">
+      <div class="plus-cle-logo" aria-hidden="true">S</div>
+      <h2>Application bloquée</h2>
+      <p>${etat().raison || 'Cette clé est bannie.'}</p>
+      <p>${antiAbus().messageBlocage || 'Comme indiqué dans le règlement, la clé est bannie et l’abonnement est perdu. Si vous pensez qu’il s’agit d’une erreur, contactez l’administrateur.'}</p>
+      ${antiAbus().lienContact ? `<p><a href="${antiAbus().lienContact}" target="_blank" rel="noopener">Contacter l’administrateur</a></p>` : ''}
+      <details class="plus-cle-aide"><summary>Administrateur</summary>
+        <div class="plus-cle-ligne">
+          <input type="password" autocomplete="off" placeholder="Clé d’accès administrateur" data-plus-banni-cle>
+          <button type="button" class="plus-principal" data-plus-banni-valider>Débloquer (admin)</button>
+          <p class="plus-cle-message" data-plus-banni-message aria-live="polite"></p>
+        </div></details></div>`;
+    document.body.appendChild(p);
+    document.documentElement.classList.add('plus-extension-bloquee');
+    p.querySelector('[data-plus-banni-valider]').addEventListener('click', () => {
+      const valeur = p.querySelector('[data-plus-banni-cle]').value;
+      if (sha256Hex(String(valeur).trim()) === EMPREINTE_CLE
+          || sha256Hex(String(valeur).trim().toUpperCase()) === EMPREINTE_CLE) {
+        noterConnexionAdmin(valeur);
+        ecrire(CLE, { statut: 'gratuit' });
+        p.remove();
+        document.documentElement.classList.remove('plus-extension-bloquee');
+        location.reload();
+      } else p.querySelector('[data-plus-banni-message]').textContent = 'Clé administrateur incorrecte.';
+    });
+    return true;
+  }
+
+  function cleExtensionActuelle() {
+    return estPlus() && !estCreateur() ? genererCleExtension() : '';
+  }
+  function cleActive() { return etat().statut === 'cle'; }
+  /* 4.9.11 « Voir mon code » (Menu → Mon abonnement, application et
+     extension) : code/clé de l'utilisateur quand Plus, Plus Famille,
+     une clé ou l'admin est actif, masqué par défaut, œil Voir/Masquer
+     et bouton Copier. Clé personnelle saisie : son texte exact,
+     conservé localement depuis la saisie. Abonnement payé ou clé
+     active d'avant cette version : code personnel équivalent
+     régénéré (mêmes droits, même fin). Code admin SECRET : jamais
+     conservé, jamais affiché, jamais copiable ici — on l'indique
+     sans l'exposer. */
+  function monCode() {
+    if (etat().statut === 'banni') return null;
+    if (!estPlus() && !cleActive() && !adminActif()) return null;
+    try {
+      const stocke = localStorage.getItem('searchee-cle-active-texte') || '';
+      if (stocke && decoderCle(stocke)) return { code: stocke, secret: false };
+    } catch {}
+    const e = etat();
+    const statut = e.admin ? 'admin'
+      : ['plus', 'famille', 'essai', 'admin'].includes(e.aboStatut) ? e.aboStatut
+      : ['plus', 'famille', 'essai'].includes(e.statut) ? e.statut : null;
+    if (statut) {
+      const code = genererCleExtension(null, { statut,
+        finPrecise: e.fin || null,
+        appareils: statut === 'admin' ? 0
+          : (e.appareils ?? (statut === 'famille' ? 4 : 1)) });
+      if (code) return { code, secret: false };
+    }
+    if (adminActif()) return { code: '', secret: true };
+    return null;
+  }
+  const echapperAttribut = (s) => String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function blocMonCode() {
+    const mc = monCode();
+    if (!mc) return '';
+    if (mc.secret) return `<section class="plus-cle" aria-label="Voir mon code">
+        <h3>Voir mon code</h3>
+        <p>Vous êtes connecté avec le <strong>code admin secret</strong>. Par sécurité, il n’est jamais conservé ni affiché dans Searchee : il ne peut donc pas être réaffiché ni copié ici.</p>
+        <div class="plus-cle-ligne"><input type="password" readonly value="••••••••••••" data-plus-mon-code aria-label="Code admin secret, non affiché"></div>
+      </section>`;
+    return `<section class="plus-cle" aria-label="Voir mon code">
+        <h3>Voir mon code</h3>
+        <p>Votre code personnel est masqué par défaut. Touchez l’œil pour l’afficher, ou copiez-le pour l’utiliser sur un autre appareil. Ne le partagez pas : il est personnel.</p>
+        <div class="plus-cle-ligne"><input type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false" value="${echapperAttribut(mc.code)}" data-plus-mon-code aria-label="Votre code personnel, masqué">
+        <button type="button" data-plus-mon-code-voir aria-pressed="false" aria-label="Voir le code" title="Voir le code">Voir</button>
+        <button type="button" class="plus-principal" data-plus-mon-code-copier>Copier mon code</button></div>
+      </section>`;
+  }
+  /* Mise à jour : la clé déjà conservée (y compris clé d'accès)
+     peut partir en invisible, mais elle n'est jamais exigée :
+     installée = mise à jour directe. */
+  function cleMaj() {
+    try {
+      const stocke = localStorage.getItem('searchee-cle-active-texte') || '';
+      if (stocke && decoderCle(stocke)) return stocke;
+    } catch {}
+    if (!estPlus()) return '';
+    const e = etat();
+    const statut = e.admin ? 'admin'
+      : (e.aboStatut || (['plus','famille','essai'].includes(e.statut) ? e.statut : 'plus'));
+    return genererCleExtension(null, { statut, finPrecise: e.fin || null,
+      appareils: e.appareils ?? (statut === 'famille' ? 4 : 1),
+      inclureParametres: false, inclureMessagerie: false });
+  }
+  /* 4.0.1 : l'extension ordinateur exige une clé. À l'ouverture,
+     panneau « Avez-vous une clé ? » ; sans clé valide (personnelle,
+     Plus Famille, essai ou clé d'accès), l'extension reste bloquée :
+     petit panneau et onglet complet. L'app mobile n'est pas bloquée,
+     c'est elle qui donne la clé. Le prénom du créateur ne suffit pas :
+     seule une clé entrée sur cet appareil débloque l'extension. */
+  function estExtension() {
+    return !surMobile() && typeof location !== 'undefined'
+      && /^(chrome|moz)-extension:$/.test(location.protocol)
+      && typeof chrome !== 'undefined' && !!chrome.runtime?.id;
+  }
+  function extensionDebloquee() {
+    if (adminActif()) return true;
+    const e = etat();
+    return e.statut === 'cle' && (!e.fin || Date.now() < e.fin);
+  }
+  let dernierEtatSynchronise = '';
+  function synchroniserEtatExtension() {
+    if (!estExtension()) return;
+    const valeur = extensionDebloquee() ? { fin: etat().fin || null } : null;
+    const signature = JSON.stringify(valeur);
+    if (signature === dernierEtatSynchronise) return;
+    dernierEtatSynchronise = signature;
+    try { chrome.storage?.local?.set({ 'searchee-extension-cle': valeur }); } catch {}
+  }
+
+  function etat() { return lire(CLE, { statut: 'gratuit' }); }
+  function estCreateur() {
+    // 4.6.0 sécurité : aucun accès par prénom. Le créateur passe par
+    // sa clé admin, comme tout le monde.
+    return adminActif();
+  }
+  function evenementGratuitActif() {
+    try {
+      const maintenant = Date.now();
+      if (lire('searchee-admin-flags', {}).evenements === false) return false;
+      return (lire('searchee-evenements', []) || []).some((e) => e.actif
+        && (e.type === 'gratuit-plus' || e.type === 'gratuit-famille')
+        && maintenant >= e.debut && maintenant <= e.fin);
+    } catch { return false; }
+  }
+  function estPlus() {
+    if (adminActif()) return true; // admin : tout débloqué
+    if (etat().statut === 'banni') return false;
+    if (evenementGratuitActif()) return true;
+    if (estCreateur()) return true;
+    const e = etat();
+    if (e.statut === 'cle') return !e.fin || Date.now() < e.fin;
+    if (e.statut === 'plus' || e.statut === 'famille') return !e.fin || Date.now() < e.fin;
+    if (e.statut === 'essai') return !!e.fin && Date.now() < e.fin;
+    return false;
+  }
+  function libelleEtat() {
+    if (estCreateur()) return 'Accès créateur : tout Searchee Plus est offert, gratuitement, pour toujours.';
+    const e = etat();
+    if (e.statut === 'banni') return 'Application bloquée : clé bannie, abonnement perdu (voir règlement).';
+    const date = (t) => new Date(t).toLocaleDateString('fr-FR');
+    if (e.statut === 'cle' && e.admin) return 'Clé Admin active : panneau admin et abonnement débloqués.';
+    if (e.statut === 'cle') return 'Searchee Plus débloqué avec votre clé d’accès.';
+    if (e.statut === 'essai' && estPlus()) return `Essai gratuit en cours, jusqu'au ${date(e.fin)}.`;
+    const prixTexte = e.prixActuel
+      ? ` Ce mois-ci : ${e.prixActuel}${e.prixSuivant ? `, ensuite ${e.prixSuivant}/mois` : ''}.` : '';
+    if (e.statut === 'famille' && estPlus()) return `Searchee Plus Famille actif (jusqu’à 4 appareils)${e.fin ? `, renouvellement le ${date(e.fin)}` : ''}.${prixTexte}`;
+    if (e.statut === 'plus' && estPlus()) return `Searchee Plus actif${e.fin ? `, renouvellement le ${date(e.fin)}` : ''}.${prixTexte}`;
+    if ((e.statut === 'essai' || e.statut === 'plus' || e.statut === 'famille') && !estPlus()) return 'Votre essai ou abonnement est terminé. Vous pouvez le relancer quand vous le souhaitez.';
+    return 'Vous utilisez la base professionnelle de Searchee, recherches illimitées incluses.';
+  }
+
+
+  /* ---------- 4.1.1 sécurité : journal, anti-abus, code admin ----------
+     Le ton code admin n'est jamais conservé ni affiché : seule
+     son empreinte déjà intégrée sert à vérifier la re-saisie, exigée
+     uniquement pour générer une clé Admin. */
+  function journalSecurite(type, detail) {
+    const j = lire('searchee-journal-securite', []);
+    j.push({ date: new Date().toISOString(), type, detail: String(detail || '').slice(0, 200) });
+    ecrire('searchee-journal-securite', j.slice(-100));
+  }
+  const antiAbus = () => ({ cooldownH: 48, seuilTentatives: 5,
+    messageBlocage: '', lienContact: '',
+    ...lire('searchee-admin-antiabus', {}) });
+  function verifierCodeAdmin(code) {
+    const c = String(code || '').trim();
+    return !!c && (sha256Hex(c) === EMPREINTE_CLE
+      || sha256Hex(c.toUpperCase()) === EMPREINTE_CLE);
+  }
+  const adminActif = () => etat().source === 'cle-acces' || etat().admin === true
+    || lire('searchee-admin-libre', 0) === 1;
+  // Admin totalement libre : aucun blocage, tout passer/modifier.
+  const marquerAdminLibre = (code) => { ecrire('searchee-admin-libre', 1);
+    if (code) noterConnexionAdmin(code);
+    try { appliquerVisibiliteAdmin(); } catch {} };
+  /* Nouvelle connexion avec la clé admin secrète : signalée au
+     serveur (appareil + surface seulement, code en en-tête, jamais
+     conservé) pour alerter ItZzz sur ses autres appareils et lui
+     demander « C'était toi ? ». Appareils illimités : aucun blocage,
+     seul l'abus en rafale est limité côté serveur. */
+  function noterConnexionAdmin(code) {
+    if (!verifierCodeAdmin(code)) return;
+    try { window.SearcheeServeur?.connexionAdmin?.(String(code).trim()); } catch {}
+  }
+  function estCleAdmin(cle) {
+    const charge = decoderCle(cle);
+    return !!charge && charge.abo.statut === 'admin'
+      && (!charge.abo.fin || Date.now() < charge.abo.fin);
+  }
+  /* 4.8.7 : retirer sa clé / se déconnecter de l'admin sur CET
+     appareil, sans désinstaller. Vaut pour tout le monde : clé
+     Plus, Plus Famille, essai, clé Admin générée et clé admin
+     secrète. On efface l'état de clé et les marqueurs admin locaux
+     (admin libre + jeton d'appareil serveur). Un abonnement payé
+     séparément (magasin/serveur) n'est pas annulé ni retiré : seul
+     le surcroît admin disparaît. Un état banni n'est pas effacé. */
+  function retirerCleLocale() {
+    const e = etat();
+    const etaitAdmin = adminActif();
+    const etaitCle = e.statut === 'cle';
+    try {
+      localStorage.removeItem('searchee-admin-libre');
+      localStorage.removeItem('searchee-admin-jeton-appareil');
+      localStorage.removeItem('searchee-cle-active-texte');
+    } catch {}
+    if (e.statut !== 'banni' && (etaitCle || e.admin || e.source === 'cle-acces')) {
+      if (['plus', 'famille', 'essai'].includes(e.statut)) {
+        const reste = { ...e }; delete reste.admin;
+        if (reste.source === 'cle-acces') delete reste.source;
+        ecrire(CLE, reste);
+      } else ecrire(CLE, { statut: 'gratuit' });
+    }
+    journalSecurite(etaitAdmin ? 'admin-deconnecte' : 'cle-retiree', 'local');
+    synchroniserEtatExtension(); majBouton(); appliquerVisibiliteAdmin();
+    try { window.dispatchEvent(new CustomEvent('searchee-admin-change',
+      { detail: { adminActif: adminActif() } })); } catch {}
+    return { etaitAdmin, etaitCle, adminActif: adminActif(), etat: etat() };
+  }
+  const deconnecterAdmin = retirerCleLocale;
+
+  /* ---------- 4.1.1 promotions / codes promo ----------
+     L'admin crée une promotion : pourcentage, euros ou mois offert,
+     pour Plus, Plus Famille ou les deux, durée en mois, nombre
+     d'utilisations, date de fin, note (à qui elle est destinée).
+     Le code donné aux gens est signé : il transporte ses conditions,
+     donc il marche sur un autre téléphone. Honnête : sans serveur, le
+     nombre d'utilisations global et la désactivation à distance ne
+     peuvent pas être imposés partout ; le compteur est local à chaque
+     appareil, et à la publication les codes passeront par le magasin
+     ou le serveur. Prix recalculé avant validation. Le code promo ne crée aucun abonnement : il recalcule seulement le prix affiché, l'achat passe par le magasin. */
+  const PROMOS = 'searchee-admin-promos';
+  const promosLire = () => lire(PROMOS, []);
+  const centimes = (texte) => Math.round(
+    parseFloat(String(texte).replace(',', '.').replace(/[^0-9.]/g, '')) * 100) || 0;
+  const eurosTexte = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
+  function prixAvecPromo(montantTexte, promo) {
+    const base = centimes(montantTexte);
+    if (!promo) return montantTexte;
+    if (promo.type === 'mois-offert') return eurosTexte(0);
+    if (promo.type === 'pourcentage')
+      return eurosTexte(Math.max(0, Math.round(base * (100 - Number(promo.valeur || 0)) / 100)));
+    if (promo.type === 'euros')
+      return eurosTexte(Math.max(0, base - Math.round(Number(promo.valeur || 0) * 100)));
+    return montantTexte;
+  }
+  function codePromoSigne(promo) {
+    const corps = b64url(JSON.stringify({ v: 1, nom: promo.nom, type: promo.type,
+      valeur: promo.valeur, cible: promo.cible, dureeMois: promo.dureeMois,
+      maxUtilisations: promo.maxUtilisations, fin: promo.fin }));
+    return 'PROMO-' + corps + '.' + signatureCle(corps);
+  }
+  function decoderPromo(code) {
+    const m = String(code || '').trim().match(/^PROMO-([A-Za-z0-9_-]+)\.([0-9a-f]{16})$/i);
+    if (!m || signatureCle(m[1]) !== m[2].toLowerCase()) return null;
+    try { const p = JSON.parse(deB64url(m[1])); return p && p.v === 1 ? p : null; }
+    catch { return null; }
+  }
+  function promoCreer(donnees) {
+    if (!adminActif()) return null; // 4.8.9 garde-fou admin
+    const promo = { id: 'promo-' + Math.random().toString(36).slice(2, 9),
+      nom: String(donnees.nom || 'PROMO').trim().toUpperCase().replace(/\s+/g, '-'),
+      type: donnees.type || 'pourcentage', valeur: Number(donnees.valeur) || 0,
+      cible: donnees.cible || 'les-deux', dureeMois: Math.max(1, Number(donnees.dureeMois) || 1),
+      maxUtilisations: donnees.maxUtilisations ? Number(donnees.maxUtilisations) : null,
+      utilisations: 0, fin: donnees.fin || null, note: donnees.note || '',
+      actif: true, creee: new Date().toISOString() };
+    promo.code = codePromoSigne(promo);
+    const liste = promosLire(); liste.push(promo); ecrire(PROMOS, liste);
+    return promo;
+  }
+  function promoModifier(id, patch) {
+    if (!adminActif()) return null; // 4.8.9 garde-fou admin
+    const liste = promosLire().map((p) => {
+      if (p.id !== id) return p;
+      const maj = { ...p, ...patch };
+      maj.code = codePromoSigne(maj);
+      return maj;
+    });
+    ecrire(PROMOS, liste);
+    return liste.find((p) => p.id === id);
+  }
+  const promoSupprimer = (id) => { if (!adminActif()) return false; ecrire(PROMOS, promosLire().filter((p) => p.id !== id)); return true; };
+  function promoVerifier(code, cible) {
+    const saisie = String(code || '').trim();
+    if (lire('searchee-admin-flags', {}).promos === false) return { ok: false, message: 'Les codes promo sont désactivés en ce moment.' };
+    if (!saisie) return { ok: false, message: 'Saisissez un code promo.' };
+    let promo = decoderPromo(saisie);
+    if (!promo) {
+      const locale = promosLire().find((p) =>
+        p.nom.toUpperCase() === saisie.toUpperCase() || p.code === saisie);
+      if (locale) promo = { ...locale };
+    }
+    if (!promo) { journalSecurite('promo-invalide', saisie.slice(0, 40));
+      if (/^SEARCHEE[-_ ]?100$/i.test(String(code||'').trim())) return { ok:false, message:'SEARCHEE-100 se saisit sur la page de paiement Stripe ouverte depuis l’application (champ code promo), pour −60 % sur le premier mois payant de Plus après l’essai. Il ne s’applique pas ici ni à Plus Famille.' };
+      return { ok: false, message: 'Code promo incorrect.' }; }
+    const locale = promosLire().find((p) => p.nom === promo.nom);
+    if (locale && locale.actif === false)
+      return { ok: false, message: 'Cette promotion est désactivée.' };
+    if (promo.fin && Date.now() > promo.fin)
+      return { ok: false, message: 'Cette promotion est terminée.' };
+    if (cible && promo.cible !== 'les-deux' && promo.cible !== cible)
+      return { ok: false, message: 'Ce code vaut pour '
+        + (promo.cible === 'famille' ? 'Plus Famille' : 'Plus') + ' seulement.' };
+    const utilisees = lire('searchee-promo-utilisations', {})[promo.nom] || 0;
+    if (promo.maxUtilisations && utilisees >= promo.maxUtilisations)
+      return { ok: false, message: 'Ce code a atteint son nombre d’utilisations sur cet appareil.' };
+    return { ok: true, promo };
+  }
+  function promoActive() { return lire('searchee-promo-active', null); }
+  function appliquerCodePromo(code) {
+    const v = promoVerifier(code, null);
+    if (!v.ok) return v;
+    ecrire('searchee-promo-active', { ...v.promo, codeSaisi: String(code).trim() });
+    const histo = lire('searchee-promo-historique', []);
+    histo.push({ nom: v.promo.nom, date: new Date().toISOString(), etape: 'code-applique' });
+    ecrire('searchee-promo-historique', histo.slice(-50));
+    return { ok: true, promo: v.promo,
+      message: 'Code promo accepté : les prix ci-dessus sont recalculés.' };
+  }
+  const promoCodePour = (donnees) => codePromoSigne({ nom: donnees.nom || 'PROMO',
+    type: donnees.type || 'pourcentage', valeur: donnees.valeur || 0,
+    cible: donnees.cible || 'les-deux', dureeMois: donnees.dureeMois || 1,
+    maxUtilisations: donnees.maxUtilisations || null, fin: donnees.fin || null });
+  function essaiFamille3() {
+    ecrire(CLE, { statut: 'famille', debut: Date.now(),
+      fin: Date.now() + 3 * 864e5, source: 'essai-plus-famille-3j',
+      appareils: 4, prixActuel: '0,00 €', prixSuivant: PRIX_FAMILLE });
+    majBouton();
+  }
+  function prixAffiche(cible) {
+    const passage = prixPassage(cible);
+    const base = passage ? passage.montant
+      : (cible === 'famille' ? PRIX_FAMILLE : PRIX);
+    const promo = promoActive();
+    if (promo && (promo.cible === 'les-deux' || promo.cible === cible))
+      return prixAvecPromo(base, promo);
+    return base;
+  }
+
+  /* Prix de passage Plus <-> Plus Famille, affichés avant l'achat.
+     Le changement lui-même se fait uniquement dans le magasin du
+     téléphone (acheterMagasin) : ses offres/prorations décident du
+     montant réellement facturé, aucun état n'est écrit ici. */
+  function prixPassage(cible) {
+    const e = etat();
+    if (cible === 'famille' && e.statut === 'plus' && estPlus())
+      return { montant: PRIX_PASSAGE_PLUS_FAMILLE, suivant: PRIX_FAMILLE,
+        libelle: `Passage de Plus à Plus Famille : ${PRIX_PASSAGE_PLUS_FAMILLE} ce mois-ci, puis ${PRIX_FAMILLE}/mois.` };
+    if (cible === 'plus' && e.statut === 'famille' && estPlus())
+      return { montant: PRIX_RETOUR_PLUS, suivant: PRIX,
+        libelle: `Retour de Plus Famille à Plus : ${PRIX_RETOUR_PLUS} le premier mois, puis ${PRIX}/mois.` };
+    return null;
+  }
+
+  const AVANTAGES = [
+    'Extension ordinateur incluse, réservée aux abonnés Plus : Searchee sur votre PC aussi, paramètres et messagerie transférés par votre clé',
+    'Alertes prioritaires : nouveautés et baisses de prix signalées en premier',
+    'Recherche poussée : pièces design recherchées et ressemblances',
+    'Searchee-2, le modèle Plus avancé : raisonnement pratique (plan, coût complet, revente, message vendeur, diagnostic), base de connaissances élargie, top 3 rapport qualité-prix avec prix aberrants écartés, risques, vérification internet adaptée à la question, alternatives et négociation (Searchee-0.1 gratuit reste basique, sans internet)',
+    'Historique des prix illimité : « jamais vu aussi bas » sur tout',
+    'Widgets du téléphone : affaire du jour, alertes, favoris, économies',
+    'Messagerie Searchee : vos plateformes réunies, réponses préparées',
+    'Personnalisation : thèmes clair et sombre, profil, sons',
+    'Logo spécial S+ orange sur l’écran d’accueil de votre téléphone',
+    '100 logos de l’application : classiques et matières 3D (doux, cuir, bois, métal…)',
+  ];
+  const TABLE = [
+    ['Recherches occasion et neuf illimitées', 'Oui', 'Oui'],
+    ['Annonces du jour, favoris, panier', 'Oui', 'Oui'],
+    ['Alertes prioritaires', '—', 'Oui'],
+    ['Recherche poussée', '—', 'Oui'],
+    ['Modèle Searchee AI', 'Searchee-0.1 (basique, sans internet)', 'Searchee-2 (analyse complète)'],
+    ['Historique des prix', 'Oui', 'Illimité + alertes'],
+    ['Widgets et messagerie', '—', 'Oui'],
+    ['Personnalisation', '—', 'Oui'],
+    ['Extension ordinateur (Chrome)', '—', 'Oui, incluse avec Plus'],
+  ];
+
+  function fermer() { document.querySelector('.plus-panneau')?.remove(); }
+  /* Plus Famille : tout le monde n'est pas sur Samsung. Les proches
+     sur Samsung prennent l'app sur le Galaxy Store ; les autres
+     Android la téléchargent directement sur le site (paiement de
+     l'app là-bas, abonnement ensuite dans l'app, jamais sur le
+     site), puis entrent leur sous-clé d'invitation. Affiché partout
+     où Plus Famille se présente : invitation, section Plus
+     Famille, Mes appareils, acheter sur mobile, extension bloquée. */
+  const SITE_TELECHARGEMENT = 'https://getsearchee.pages.dev';
+  const TEXTE_FAMILLE_NON_SAMSUNG = 'Pas sur Samsung ? Aucun problème : '
+    + 'vos proches sur Samsung obtiennent Searchee sur le Galaxy Store, '
+    + 'et ceux qui sont sur un autre Android (Pixel, Xiaomi, Honor, '
+    + 'Oppo…) téléchargent l’application directement sur '
+    + 'getsearchee.pages.dev, avec le guide d’installation. Ensuite, '
+    + 'dans l’application, Menu → Mon abonnement → Clé d’accès : ils '
+    + 'entrent la sous-clé d’invitation que vous leur envoyez, et '
+    + 'Plus Famille est actif chez eux. L’abonnement ne se prend '
+    + 'jamais sur le site : seulement dans l’application.';
+  /* Boutons seulement là où on envoie vraiment le lien aux proches
+     (section Inviter) ; ailleurs une phrase courte + le lien, sans
+     boutons, pour ne pas charger l'écran. */
+  function blocFamilleNonSamsung(boutons) {
+    if (!boutons) return `<p class="plus-famille-site-court">Un proche n’est pas sur Samsung ? `
+      + `Sur un autre Android, il télécharge Searchee en direct sur `
+      + `<a href="${SITE_TELECHARGEMENT}" target="_blank" rel="noopener">getsearchee.pages.dev</a>, `
+      + `puis entre sa sous-clé d’invitation dans l’application `
+      + `(Menu → Mon abonnement → Clé d’accès).</p>`;
+    return `<div class="plus-famille-site">
+        <p><strong>Un proche n’est pas sur Samsung ?</strong> ${TEXTE_FAMILLE_NON_SAMSUNG}</p>
+        <p class="plus-famille-site-lien"><a href="${SITE_TELECHARGEMENT}" target="_blank" rel="noopener">getsearchee.pages.dev — télécharger Searchee en direct</a></p>
+        <div class="plus-cle-ligne">
+          <button type="button" data-plus-site-copier>Copier le lien du site</button>
+          <button type="button" data-plus-site-partager>Partager le lien du site</button>
+        </div>
+      </div>`;
+  }
+  function brancherBlocSite(racine) {
+    racine.querySelectorAll('[data-plus-site-copier]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(SITE_TELECHARGEMENT);
+          toast('Lien du site copié : ' + SITE_TELECHARGEMENT); }
+        catch { toast('Lien du site : ' + SITE_TELECHARGEMENT); }
+      }));
+    racine.querySelectorAll('[data-plus-site-partager]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const texte = 'Téléchargez Searchee ici si votre téléphone n’est pas un Samsung : '
+          + SITE_TELECHARGEMENT + ' — ensuite, dans l’application, '
+          + 'Menu → Mon abonnement → Clé d’accès, saisissez la sous-clé '
+          + 'd’invitation Plus Famille que je vous envoie.';
+        try {
+          if (window.SearcheeAndroid?.partager) window.SearcheeAndroid.partager(texte);
+          else if (navigator.share) await navigator.share({ title: 'Searchee', text: texte });
+          else { await navigator.clipboard.writeText(texte); toast('Texte et lien copiés.'); }
+        } catch {}
+      }));
+  }
+
+  /* Après l'achat (ou la clé) : panneau de configuration Plus,
+     thème et logo, ouvert directement. */
+  function ouvrirConfigPlus() {
+    fermer();
+    if (window.SearcheeExtras?.ouvrirExtras) window.SearcheeExtras.ouvrirExtras();
+    else ouvrirPlus();
+  }
+  function toast(t) {
+    document.querySelector('.extras-toast')?.remove();
+    const d = document.createElement('div'); d.className = 'extras-toast'; d.textContent = t;
+    document.body.appendChild(d); setTimeout(() => d.remove(), 8000);
+  }
+
+  /* Panneau obligatoire d'ouverture de l'extension : pas de croix,
+     pas de « Plus tard », le fond ne ferme rien. Seule une clé valide
+     débloque ; « Je n'ai pas de clé » explique où la trouver. */
+  function ouvrirPanneauCleExtension() {
+    if (!estExtension() || extensionDebloquee()) return false;
+    if (document.querySelector('.plus-panneau-cle-obligatoire')) return true;
+    const p = document.createElement('div');
+    p.className = 'plus-panneau plus-panneau-cle-obligatoire';
+    p.innerHTML = `<div class="plus-boite plus-boite-cle" role="dialog" aria-modal="true" aria-labelledby="plus-cle-titre">
+      <div class="plus-cle-logo" aria-hidden="true">S</div>
+      <h2 id="plus-cle-titre">Avez-vous une clé ?</h2>
+      <p>L’extension ordinateur est <strong>réservée aux abonnés Searchee Plus</strong> : elle fonctionne avec votre <strong>clé personnelle</strong>, affichée dans l’application mobile après votre abonnement. Sans clé valide, elle reste bloquée.</p>
+      <div class="plus-cle-ligne">
+        <label class="plus-cle-label" for="plus-cle-extension-champ">Votre clé</label>
+        <input id="plus-cle-extension-champ" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Collez votre clé ici" data-plus-cle-extension-champ>
+        <button type="button" class="plus-principal" data-plus-cle-extension-valider>Débloquer l’extension</button>
+      </div>
+      <p class="plus-cle-message" data-plus-cle-extension-message aria-live="polite"></p>
+      <details class="plus-cle-aide">
+        <summary>Je n’ai pas de clé</summary>
+        <ol>
+          <li>Ouvrez l’application Searchee sur votre téléphone.</li>
+          <li>Ouvrez <strong>Searchee Plus</strong> : votre clé personnelle y est affichée après votre abonnement.</li>
+          <li>Revenez ici et collez la clé ci-dessus.</li>
+        </ol>
+        <p>Elle débloque l’extension et y transfère votre abonnement, votre prénom et vos paramètres du téléphone.</p>
+        <p>Vous n’avez pas encore l’application sur votre téléphone ? Sur Samsung, elle se télécharge gratuitement sur le Galaxy Store, puis coûte 0,99 € une seule fois à la première ouverture (sans paiement, elle reste verrouillée). Sur un autre Android, téléchargez-la directement sur <a href="https://getsearchee.pages.dev" target="_blank" rel="noopener">getsearchee.pages.dev</a> : l’abonnement se prend ensuite dans l’application, jamais sur le site. En Plus Famille, saisissez la sous-clé d’invitation reçue dans Menu → Mon abonnement → Clé d’accès.</p>
+      </details>
+    </div>`;
+    document.body.appendChild(p);
+    document.documentElement.classList.add('plus-extension-bloquee');
+    const champ = p.querySelector('[data-plus-cle-extension-champ]');
+    const bouton = p.querySelector('[data-plus-cle-extension-valider]');
+    const message = p.querySelector('[data-plus-cle-extension-message]');
+    const erreur = (texte) => {
+      if (message) { message.textContent = texte; message.classList.add('plus-cle-erreur'); }
+      if (champ) { champ.value = ''; champ.focus(); champ.classList.add('plus-cle-secoue');
+        setTimeout(() => champ.classList.remove('plus-cle-secoue'), 450); }
+    };
+    const succes = (texte) => {
+      synchroniserEtatExtension(); majBouton();
+      if (message) { message.textContent = texte; message.classList.remove('plus-cle-erreur');
+        message.classList.add('plus-cle-succes'); }
+      if (champ) champ.disabled = true;
+      if (bouton) bouton.disabled = true;
+      setTimeout(() => location.reload(), 700);
+    };
+    const valider = () => {
+      const valeur = champ?.value || '';
+      if (!String(valeur).trim()) { erreur('Saisissez votre clé pour débloquer l’extension.'); return; }
+      const perso = appliquerClePersonnelle(valeur);
+      if (perso.ok) {
+        const prenom = String(perso.charge.profil?.reglages?.nom || '').trim().split(/\s+/)[0];
+        succes('Clé acceptée' + (prenom ? ', bonjour ' + prenom : '')
+          + ' : extension débloquée, abonnement et paramètres récupérés.');
+      } else if (perso.message) {
+        erreur(perso.message);
+      } else if (perso.raison === 'expiree') {
+        erreur('Cette clé correspond à un abonnement terminé. Renouvelez-le dans l’application mobile, puis saisissez la nouvelle clé.');
+      } else if (verifierCle(valeur)) {
+        noterConnexionAdmin(valeur);
+        ecrire(CLE, { statut: 'cle', debut: Date.now(), source: 'cle-acces' });
+        succes('Clé acceptée : extension débloquée.');
+      } else { journalSecurite('cle-invalide', 'extension'); erreur('Clé incorrecte. Vérifiez-la et réessayez.'); }
+    };
+    bouton?.addEventListener('click', valider);
+    champ?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); valider(); }
+    });
+    // Bloquée pour de vrai : Échap ne ferme rien, Tab reste dans le panneau.
+    p.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); return; }
+      if (e.key !== 'Tab') return;
+      const focusables = [...p.querySelectorAll('input, button, summary')]
+        .filter((el) => !el.disabled);
+      if (!focusables.length) return;
+      const premier = focusables[0], dernier = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === premier) { e.preventDefault(); dernier.focus(); }
+      else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); premier.focus(); }
+    });
+    setTimeout(() => champ?.focus(), 60);
+    return true;
+  }
+
+  function ouvrirPlus() {
+    if (estExtension() && !extensionDebloquee()) { ouvrirPanneauCleExtension(); return; }
+    fermer();
+    const actif = estPlus();
+    const mobile = surMobile();
+    // Serveur facultatif : sans adresse réglée, aucune section en plus.
+    const serveurActif = !!window.SearcheeServeur?.base?.();
+    const familleActif = actif
+      && (etat().statut === 'famille' || etat().aboStatut === 'famille');
+    const cleExtension = mobile && actif && !estCreateur() ? genererCleExtension() : '';
+    const p = document.createElement('div');
+    p.className = 'plus-panneau';
+    p.innerHTML = `<div class="plus-boite" role="dialog" aria-modal="true" aria-label="Searchee Plus">
+      <button type="button" class="plus-fermer" data-plus-fermer aria-label="Fermer">✕</button>
+      <h2>Searchee <em>Plus</em></h2>
+      <p class="plus-prix">7 jours gratuits, puis ${PRIX} <small>/ mois, sans engagement</small></p>
+      ${!actif ? `<section class="plus-achat" aria-label="Acheter Searchee Plus">
+        ${mobile ? `<button type="button" class="plus-principal plus-achat-btn" data-plus-abonner>Acheter Plus — ${PRIX}/mois</button>
+        <button type="button" class="plus-principal plus-achat-btn" data-plus-famille>Acheter Plus Famille — ${PRIX_FAMILLE}/mois</button>
+        <p class="plus-achat-note">Essai de 7 jours à 0 €, carte demandée : paiement automatique au bout des 7 jours si vous n’annulez pas avant. Sans engagement, résiliable à tout moment. Paiement sécurisé ouvert depuis l’application : Stripe (Galaxy Store et téléchargement direct), magasin du téléphone sur Google Play.</p>`
+        : `<p><strong>Acheter Searchee Plus</strong> — 7 jours gratuits, puis ${PRIX}/mois — ou <strong>Searchee Plus Famille</strong> — 7 jours gratuits, puis ${PRIX_FAMILLE}/mois pour 4 appareils : l’achat se fait dans l’application mobile (paiement sécurisé Stripe), puis votre clé personnelle débloque aussi cette extension.</p>`}
+      </section>` : ''}
+      ${actif ? blocMonCode() : ''}
+      <video class="plus-animation" src="./plus-animation.mp4" autoplay muted loop playsinline preload="metadata" aria-label="Présentation de Searchee Plus et Searchee Plus Famille : logos, messagerie, thèmes, Searchee-2, personnalisation et 4 appareils"></video>
+      <p>Searchee est une application payante, conçue comme un outil professionnel : la base est déjà complète, avec des <strong>recherches illimitées</strong>. L’abonnement, après 7 jours d’essai gratuit à 0 € (paiement automatique au bout des 7 jours si vous n’annulez pas avant), à 0,99 €/mois, ajoute seulement les outils avancés, pour ceux qui souhaitent aller plus loin — dont l’<strong>extension ordinateur, réservée aux abonnés Plus</strong> : votre téléphone et votre PC, au même endroit. Sans pression, sans engagement.</p>
+      <div class="plus-etat">${libelleEtat()}</div>
+      ${mobile ? `<section class="plus-cle" aria-label="Accès à l’application">
+        <h3>Accès à l’application — ${PRIX_APP}, une seule fois</h3>
+        ${applicationPayee()
+          ? `<p class="plus-cle-succes" role="status">Application payée et débloquée sur cet appareil.</p>
+        <p>Conservez votre <strong>référence d’achat</strong> : elle vous servira à restaurer l’accès après une réinstallation ou un changement de téléphone, sans repayer.</p>
+        <div class="plus-cle-ligne"><input type="text" readonly value="${accesApplication().session_id}" data-plus-acces-reference aria-label="Référence d’achat de l’application">
+        <button type="button" data-plus-acces-copier>Copier ma référence d’achat</button></div>`
+          : adminActif()
+            ? '<p>Accès créateur : application débloquée gratuitement.</p>'
+            : vientDuGalaxy()
+              ? `<p>Sur le Galaxy Store, le téléchargement est gratuit mais l’application coûte <strong>${PRIX_APP}, une seule fois</strong>, à la première ouverture. Sans paiement, elle reste verrouillée. Pas d’essai gratuit pour l’application ; Plus reste optionnel.</p>
+        <div class="plus-cle-ligne"><button type="button" class="plus-principal" data-plus-acces-payer>Payer ${PRIX_APP} et débloquer Searchee</button></div>`
+              : '<p>Application déjà payée avant le téléchargement : rien à repayer ici.</p>'}
+      </section>` : ''}
+      <ul class="plus-avantages">${AVANTAGES.map((a) => `<li>${a}</li>`).join('')}</ul>
+      <table class="plus-table"><thead><tr><th></th><th>Gratuit</th><th>Plus</th></tr></thead>
+      <tbody>${TABLE.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>
+      ${mobile ? (cleExtension ? `<section class="plus-cle" aria-label="Votre clé pour l’extension">
+        <h3>Votre clé pour l’extension ordinateur</h3>
+        <p>L’extension ordinateur est <strong>incluse avec votre abonnement Plus</strong>. Saisissez cette clé dans Searchee Plus sur votre ordinateur : elle débloque l’extension et y transfère votre abonnement, votre prénom, tous vos paramètres du téléphone, vos comptes de messagerie et vos réponses préparées. Ne la partagez pas, elle est personnelle.</p>
+        <div class="plus-cle-ligne"><input type="password" readonly value="${cleExtension}" data-plus-cle-extension aria-label="Clé pour l’extension">
+        <button type="button" class="plus-principal" data-plus-cle-copier>Copier la clé</button></div>
+        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
+      </section>` : (!actif ? `<section class="plus-cle" aria-label="Extension pour ordinateur incluse avec Plus">
+        <h3>Extension pour ordinateur — incluse avec Plus</h3>
+        <p>L’extension Chrome est <strong>réservée aux abonnés Searchee Plus</strong> : Searchee sur votre téléphone <em>et</em> sur votre PC, avec vos paramètres, vos favoris et votre messagerie qui suivent grâce à votre clé personnelle.</p>
+        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
+      </section>` : ''))
+      : `<section class="plus-cle" aria-label="Acheter sur mobile">
+        <h3>Acheter sur mobile</h3>
+        <p>L’achat de Searchee Plus se fait <strong>uniquement dans l’application mobile</strong> Searchee, sur votre téléphone. Une fois abonné, l’application vous donn
