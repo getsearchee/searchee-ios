@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Analyser — Searchee</title>
+<link rel="icon" type="image/png" href="./icons/icon32.png">
+<link rel="preload" href="./playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./android.css">
+<link rel="stylesheet" href="./extras.css">
+<link rel="stylesheet" href="./plus.css">
+<link rel="stylesheet" href="./admin.css">
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="./animations.css">
+</head>
+<body>
+<main class="page-simple">
+  <h1 class="titre-simple">Bonne affaire&nbsp;?</h1>
+  <p class="aide aide-centree">Depuis Vinted, Leboncoin, eBay, Marketplace ou tout autre site : sélectionnez Partager, puis Searchee. Le résultat indique immédiatement s’il s’agit d’une bonne affaire.</p>
+  <form id="form-analyser" class="form-simple">
+    <label>Lien de l'annonce <span class="aide">(ou saisissez le produit ci-dessous)</span>
+      <input id="analyser-lien" type="url" autocomplete="off" placeholder="Collez le lien Leboncoin, Vinted, eBay…">
+    </label>
+    <label>Produit
+      <input id="analyser-quoi" type="text" autocomplete="off" maxlength="80" placeholder="Ex. table en chêne">
+    </label>
+    <label>Prix de l'annonce
+      <input id="analyser-prix" type="number" min="0" inputmode="numeric" placeholder="€">
+    </label>
+    <button type="submit" class="bouton-rechercher bouton-simple" id="btn-analyser">Analyser</button>
+    <p class="etat-recherche" id="analyser-etat" role="status"></p>
+  </form>
+  <button type="button" id="btn-mode-neuf" class="btn-mode-neuf" aria-pressed="false">Recherche neuf</button>
+  <section id="analyser-resultat" class="resultat-simple" hidden>
+    <p id="analyser-verdict" class="verdict"></p>
+    <p id="analyser-detail" class="texte-resultat"></p>
+  </section>
+</main>
+<script src="./android.js"></script>
+<script src="./i18n.js"></script>
+<script src="./plus.js"></script>
+<script src="./extras.js"></script>
+<script src="./moteur.js"></script>
+<script src="./analyser.js"></script>
+<script src="./animations.js"></script>
+</body>
+</html>
