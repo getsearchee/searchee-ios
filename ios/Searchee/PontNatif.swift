@@ -244,7 +244,7 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
             url: cible, delaiMs: min(20000, max(3000, delaiMs)), script: script,
             satisfait: { resultat in
                 guard let cle = cleResultats else { return !resultat.isEmpty }
-                return !(resultat[cle] as? [Any])?.isEmpty ?? false
+                return !((resultat[cle] as? [Any])?.isEmpty ?? true)
             }
         ) { [weak self] resultat in
             self?.repondre(id, resultat.isEmpty ? ["erreur": "page illisible"] : resultat)
