@@ -1,0 +1,1523 @@
+'use strict';
+/* Searchee — même front que la maquette, moteur complet dans le navigateur (moteur.js).
+   Favoris, alertes, thème et recherches récentes : sur l'appareil (localStorage). */
+
+// Les 29 plateformes de la maquette, groupées par type.
+// Rien coché = tous les sites.
+const GROUPES_SITES = [
+  ['Particuliers', [
+    ['leboncoin', 'Leboncoin'],
+    ['vinted', 'Vinted'],
+    ['ebay', 'eBay'],
+    ['etsy', 'Etsy'],
+    ['2ememain', '2ememain (Belgique)'],
+    ['topannonces', 'TopAnnonces'],
+    ['marktplaats', 'Marktplaats (Pays-Bas)'],
+    ['kleinanzeigen', 'Kleinanzeigen (Allemagne)'],
+    ['subito', 'Subito (Italie)'],
+    ['2dehands', '2dehands (Belgique)'],
+    ['olx', 'OLX (Portugal)'],
+    ['custojusto', 'CustoJusto (Portugal)'],
+    ['willhaben', 'willhaben (Autriche)'],
+    ['tori', 'Tori (Finlande)'],
+    ['donedeal', 'DoneDeal (Irlande)'],
+    ['facebook', 'Facebook Marketplace'],
+    ['vestiaire', 'Vestiaire Collective'],
+    ['paruvendu', 'ParuVendu'],
+  ]],
+  ['Reconditionné / pro', [
+    ['refurbed', 'refurbed'],
+    ['easycash', 'EasyCash'],
+    ['smaaart', 'Smaaart'],
+    ['apple', 'Apple reconditionné'],
+    ['backmarket', 'Back Market'],
+  ]],
+  ['Spécialisés', [
+    ['selency', 'Selency (mobilier)'],
+    ['pamono', 'Pamono (design vintage)'],
+    ['audiofanzine', 'Audiofanzine (musique)'],
+    ['reverb', 'Reverb (musique)'],
+    ['autoscout24', 'AutoScout24 (auto)'],
+    ['lacentrale', 'La Centrale (auto)'],
+  ]],
+];
+const SITES = GROUPES_SITES.flatMap(([, sites]) => sites);
+// Mode Neuf : deuxième espace, mêmes écrans, accent violet, marchands FR.
+const GROUPES_NEUF = [
+  ['Comparateurs', [
+    ['idealo','Idealo'],['ledenicheur','LeDénicheur'],['kelkoo','Kelkoo'],
+    ['twenga','Twenga'],['bingshopping','Bing Shopping'],
+  ]],
+  ['Marchands', [
+    ['amazon','Amazon'],['cdiscount','Cdiscount'],['fnac','Fnac'],['darty','Darty'],
+    ['boulanger','Boulanger'],['leclerc','E.Leclerc'],['auchan','Auchan'],
+    ['manomano','ManoMano'],['leroymerlin','Leroy Merlin'],['castorama','Castorama'],
+    ['electrodepot','Electro Dépôt'],['rakuten','Rakuten'],
+  ]],
+  ['Tech / audio', [
+    ['ldlc','LDLC'],['materiel','Materiel.net'],['rueducommerce','Rue du Commerce'],
+    ['topachat','Top Achat'],['alternate','Alternate'],['sonvideo','Son-Vidéo'],
+    ['cobra','Cobra'],['cultura','Cultura'],['decathlon','Decathlon'],
+  ]],
+  ['Autres pays', [
+    ['amazon-de','Amazon Allemagne'],['amazon-es','Amazon Espagne'],['amazon-it','Amazon Italie'],
+    ['amazon-nl','Amazon Pays-Bas'],['amazon-be','Amazon Belgique'],['amazon-uk','Amazon Royaume-Uni'],
+    ['amazon-pl','Amazon Pologne'],['amazon-se','Amazon Suède'],['idealo-de','Idealo Allemagne'],
+    ['idealo-es','Idealo Espagne'],['mediamarkt-de','MediaMarkt Allemagne'],['saturn-de','Saturn Allemagne'],
+    ['alternate-de','Alternate Allemagne'],['bol-nl','bol Pays-Bas'],['coolblue-nl','Coolblue Pays-Bas'],
+    ['pccomponentes-es','PcComponentes Espagne'],['mediaworld-it','MediaWorld Italie'],
+    ['currys-uk','Currys Royaume-Uni'],['argos-uk','Argos Royaume-Uni'],
+  ]],
+  ['Tout internet', [
+    ['bingweb','Recherche web (Bing)'],['ddgweb','Recherche web (DuckDuckGo)'],
+    ['qwantweb','Recherche web (Qwant)'],
+  ]],
+];
+const SITES_NEUF = GROUPES_NEUF.flatMap(([, sites]) => sites);
+let modeNeuf = document.documentElement.dataset.mode === 'neuf';
+const groupesActuels = () => modeNeuf ? GROUPES_NEUF : GROUPES_SITES;
+const sitesActuels = () => modeNeuf ? SITES_NEUF : SITES;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Devise des paramètres (conversion approximative, dite comme telle).
+const prixFmt = (p) => {
+  if (p == null) return 'Prix non précisé';
+  const devise = window.SearcheeI18n?.reglages().devise || 'EUR';
+  const taux = { EUR: [1, '€'], USD: [1.08, '$'], GBP: [0.85, '£'],
+    CHF: [0.94, 'CHF'] }[devise] || [1, '€'];
+  const v = Number(p) * taux[0];
+  return (devise === 'EUR' ? '' : '≈ ')
+    + v.toLocaleString('fr-FR', { maximumFractionDigits: v % 1 ? 2 : 0 })
+    + ' ' + taux[1];
+};
+const lire = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch { return defaut; } };
+const ecrire = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch {} };
+
+let favoris = lire('searchee-favoris', []);        // favoris, à part
+let enregistres = lire('searchee-enregistres', []); // enregistrés, à part
+let panier = lire('searchee-panier', []);           // panier unique neuf + occasion + jour
+let alertes = lire('searchee-alertes', []);        // {id,q,prixMax,sites,vues:[url],nouvelles:[]}
+let dernier = null;                                 // dernière réponse du moteur
+window.SearcheeAnnoncesVisibles = () => [...(dernier?.annonces || []),
+  ...(dernier?.categories || []).flatMap((c) => c.annonces || []), ...(dernier?.pepites || []), ...favoris, ...enregistres, ...panier];
+// 4.7.5 : pool IA = principal seulement. Avant, Demander à Searchee AI
+// piochait dans Visibles (accessoires/pièces/favoris/panier mélangés) :
+// « écran gaming » recommandait une batterie Xiaomi rangée en
+// Accessoires. La visionneuse garde Visibles pour retrouver toute carte.
+window.SearcheeAnnoncesPrincipales = () => [...new Map(
+  (dernier?.annonces || []).filter((a) => a && (!a.categorie || a.categorie === 'principal'))
+    .map((a) => [a.url || a.titre, a])).values()];
+window.SearcheeModeNeuf = () => modeNeuf;
+window.SearcheeContexteAnalyse = () => dernier ? {
+  prixHabituel: dernier.prixHabituel ?? null,
+  prixLeMoinsCher: dernier.prixLeMoinsCher ?? null,
+  prixNeuf: modeNeuf ? (dernier.prixLeMoinsCher ?? null) : null,
+  mefianceSous: dernier.mefianceSous ?? null,
+  recherche: dernier.recherche || '',
+} : {};
+window.SearcheeBasculeMode = (produit) => {
+  modeNeuf = !modeNeuf; dernier = null; inclusions.clear();
+  appliquerMode(); $('#q').value = produit;
+  sansVariantesProchainSubmit = true; montrer('recherche');
+  $('#form-recherche').requestSubmit();
+};
+document.addEventListener('searchee-listes-change', () => {
+  favoris = lire('searchee-favoris', []);
+  enregistres = lire('searchee-enregistres', []);
+  panier = lire('searchee-panier', []);
+  afficherListes();
+});
+
+/* ---------- thème clair / sombre ---------- */
+/* 4.9.5 : plus de bouton Clair/Sombre ; le choix reste dans
+   la configuration, les paramètres et Personnaliser. */
+function appliquerTheme() {}
+function appliquerMode() {
+  document.documentElement.dataset.mode = modeNeuf ? 'neuf' : 'occasion';
+  try { localStorage.setItem('searchee-mode', modeNeuf ? 'neuf' : 'occasion'); } catch {}
+  try { const u = new URL(location.href);
+    u.searchParams.set('mode', modeNeuf ? 'neuf' : 'occasion');
+    history.replaceState(null, '', u); } catch {}
+  const btn = $('#btn-mode-neuf');
+  if (btn) { btn.textContent = modeNeuf ? 'Recherche occasion' : 'Recherche neuf';
+    btn.setAttribute('aria-pressed', String(modeNeuf)); }
+  $('#q').placeholder = modeNeuf
+    ? 'Machine à laver, canapé, vélo, manteau…'
+    : 'Table en bois, vélo de ville, manteau, machine à laver…';
+  // 2.3.7 : rien sélectionné de base = on cherche partout, sauf choix
+  // explicite « plateformes par défaut » dans les paramètres.
+  const prefPlateformes = window.SearcheeI18n?.reglages().plateformes;
+  sitesSelectionnes = new Set(prefPlateformes === 'principales'
+    ? ['leboncoin', 'vinted', 'ebay']
+    : prefPlateformes === 'leboncoin' ? ['leboncoin'] : []);
+  rendreSites();
+}
+$('#btn-mode-neuf')?.addEventListener('click', () => {
+  modeNeuf = !modeNeuf; dernier = null; inclusions.clear();
+  appliquerMode(); retourAccueil();
+});
+appliquerTheme();
+
+/* ---------- vues ---------- */
+function montrer(vue) {
+  document.body.dataset.vue = vue;
+  $('#vue-recherche').hidden = vue !== 'recherche';
+  $('#vue-resultats').hidden = vue !== 'resultats';
+  window.scrollTo({ top: 0 });
+}
+
+function retourAccueil() {
+  arreterSurveillanceDispo();
+  montrer('recherche');
+  $('#panneau-variantes').hidden = true;
+  $('#panneau-photo').hidden = true;
+  const signaler = $('#panneau-signaler'); if (signaler) signaler.hidden = true;
+  document.querySelectorAll('.message-fond,.analyse-fenetre').forEach((e) => e.remove());
+  $('#etat-recherche').textContent = '';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#q').focus({ preventScroll: true });
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-accueil]')) retourAccueil();
+});
+function compteurs() { afficherListes(); afficherAlertes(); afficherRecentes(); }
+
+/* ---------- où chercher : rien sélectionné = partout ----------
+   2.3.7 (ItZzz) : de base AUCUN site n'est sélectionné et la
+   recherche regarde partout. ItZzz peut toucher autant de sites qu’il veut : la
+   recherche ne regarde alors que ceux-là, sans limite de nombre. Retoucher un site le désélectionne ;
+   quand il n'en reste aucun, on repart partout. */
+let sitesSelectionnes = new Set();
+const sitesChoisis = () => [...sitesSelectionnes]; // [] = partout, pour le moteur
+function rendreSites() {
+  let i = 0;
+  $('#sites').innerHTML = groupesActuels().map(([groupe, sites]) =>
+    `<div class="groupe-sites"><p class="groupe-titre">${esc(groupe)}</p><div class="groupe-liste">` +
+    sites.map(([id, nom]) => { const coche = sitesSelectionnes.has(id);
+      return `<button type="button" class="chip chip-site${coche ? ' actif' : ''}" data-site="${id}" aria-pressed="${coche}" title="${coche ? 'Sélectionné : la recherche porte uniquement sur ce site. Touchez pour retirer' : 'Touchez pour chercher uniquement sur ce site'}"><span class="coche" aria-hidden="true">${coche ? '✓' : ''}</span>${esc(nom)}</button>`; }).join('') +
+    '</div></div>').join('');
+  const n = sitesSelectionnes.size;
+  $('#aide-sites').textContent = n === 0
+    ? 'Aucun site n’est sélectionné : la recherche porte sur tous les sites. Vous pouvez aussi en choisir autant que vous le souhaitez : la recherche portera uniquement sur ceux-ci.'
+    : `La recherche portera uniquement sur ${n === 1 ? 'ce site' : 'ces ' + n + ' sites'}. Vous pouvez en ajouter autant que vous le souhaitez, ou touchez « Chercher partout » pour revenir à tous les sites.`;
+  const btn = $('#btn-tout-recocher');
+  if (btn) btn.disabled = n === 0;
+}
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-site]');
+  if (chip) {
+    const id = chip.dataset.site;
+    if (sitesSelectionnes.has(id)) sitesSelectionnes.delete(id);
+    else sitesSelectionnes.add(id);
+    rendreSites(); return;
+  }
+  if (e.target.closest('[data-tout-recocher]')) {
+    sitesSelectionnes = new Set(); // retour à « partout »
+    rendreSites();
+  }
+});
+rendreSites();
+appliquerMode();
+
+/* ---------- cartes d'annonces ---------- */
+function dateLisible(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso).length <= 30 ? String(iso) : null; // ex. 2ememain : « Hier », « 21 déc. 26 »
+  const jours = Math.floor((Date.now() - d) / 864e5);
+  if (jours <= 0) return "aujourd'hui";
+  if (jours === 1) return 'hier';
+  if (jours < 30) return `il y a ${jours} jours`;
+  return 'le ' + d.toLocaleDateString('fr-FR');
+}
+const DRAPEAUX_PAYS = {}; // 2.3.7 : plus d'emoji drapeau, le nom du pays suffit
+const LIBELLES_STATUT = { achat_en_cours: 'Achat en cours', reserve: 'Réservé', vendu: 'Vendu' };
+// 2.4.1 : affaire claire, sans note cheap — écart au prix habituel,
+// seulement sur la sélection (pas de surcharge sur toutes les cartes).
+function etiquetteAffaire(a, etiquette) {
+  const habituel = dernier?.prixHabituel;
+  if (!etiquette || !habituel || a.prix == null || a.hs || a.statutAchat
+      || a.stock === 'Rupture de stock') return '';
+  const ecart = Math.round((1 - a.prix / habituel) * 100);
+  if (ecart < 5) return '';
+  const mot = ecart >= 30 ? 'Excellente affaire'
+    : ecart >= 15 ? 'Bonne affaire' : 'Prix intéressant';
+  return `<span class="affaire-badge">${mot} · −${ecart} % sous le prix habituel</span>`;
+}
+// 2.4.1 : historique prix local par produit recherché (sur l'appareil,
+// aucun compte) : plus bas observé, jamais vu aussi bas, tendance.
+const resultatsHistorises = new WeakSet();
+function historiquePrix(data) {
+  if (!data || data.prixLeMoinsCher == null) return '';
+  if (window.SearcheeI18n && !window.SearcheeI18n.reglages().historique)
+    return '';
+  const cle = (modeNeuf ? 'neuf|' : 'occasion|')
+    + data.recherche.toLowerCase().trim();
+  let tout = {};
+  try { tout = JSON.parse(localStorage.getItem('searchee-historique-prix') || '{}'); } catch {}
+  const entree = tout[cle] || { plusBas: null, observations: [] };
+  const avant = entree.plusBas;
+  if (!resultatsHistorises.has(data)) {
+    resultatsHistorises.add(data);
+    entree.observations = [...(entree.observations || []),
+      { prix: data.prixLeMoinsCher, le: Date.now() }].slice(-40);
+    entree.plusBas = avant == null
+      ? data.prixLeMoinsCher : Math.min(avant, data.prixLeMoinsCher);
+    tout[cle] = entree;
+    const cles = Object.keys(tout);
+    if (cles.length > 120) for (const k of cles.slice(0, cles.length - 120)) delete tout[k];
+    try { localStorage.setItem('searchee-historique-prix', JSON.stringify(tout)); } catch {}
+  }
+  if (avant == null) return '';
+  const obs = entree.observations || [];
+  let tendance = '';
+  if (obs.length >= 4) {
+    const moitie = Math.floor(obs.length / 2);
+    const moy = (l) => l.reduce((n, o) => n + o.prix, 0) / l.length;
+    const debut = moy(obs.slice(0, moitie)), fin = moy(obs.slice(moitie));
+    if (fin < debut * 0.93) tendance = ' · prix en baisse ces derniers temps';
+    else if (fin > debut * 1.07) tendance = ' · prix en hausse ces derniers temps';
+    else tendance = ' · prix stable';
+  }
+  return data.prixLeMoinsCher <= avant
+    ? `<span class="historique-prix">Jamais vu aussi bas sur cet appareil (plus bas observé avant : ${esc(prixFmt(avant))})${tendance}</span>`
+    : `<span class="historique-prix">Plus bas déjà observé sur cet appareil : ${esc(prixFmt(avant))}${tendance}</span>`;
+}
+function devScoresActifs() { // 3.9.9 : le réglage développeur fait vraiment quelque chose
+  try { return !!JSON.parse(localStorage.getItem('searchee-dev') || '{}').scores; } catch { return false; }
+}
+function carte(a, etiquette, rang = 99) {
+  const libelleStatut = a.libelleStatut || LIBELLES_STATUT[a.statutAchat]
+    || (a.stock === 'Rupture de stock' ? 'Rupture de stock' : null);
+  // Photos : les premières (sélection, haut de page) tout de suite, le reste
+  // différé au défilement. La place est déjà réservée (aspect-ratio), donc
+  // rien ne bouge et tout s'affiche d'un coup, comme demandé.
+  const prioritaire = rang < 3;
+  const fav = favoris.some((f) => f.url === a.url);
+  const instant = !a.neuf && !libelleStatut && (/aujourd'hui|à l'instant/i.test(a.publieLe || '') || dateLisible(a.publieLe) === "aujourd'hui");
+  const details = [libelleStatut ? `<span class="statut-achat">${esc(libelleStatut)}</span>` : '', `<span class="plateforme">${esc(a.plateforme)}</span>`,
+    dateLisible(a.publieLe) ? `<span>Publiée ${esc(dateLisible(a.publieLe))}</span>` : '',
+    `<span>${esc(a.lieu || 'Lieu non précisé')}</span>`,
+    a.incluseAussi ? `<span>Incluse aussi : ${esc(a.incluseAussi)}</span>` : '',
+    a.etat ? `<span>${esc(a.etat)}</span>` : '',
+    a.stock && a.stock !== 'Rupture de stock' ? `<span class="stock-neuf stock-${esc(a.stock === 'En stock' ? 'ok' : a.stock === 'Précommande' ? 'precommande' : 'limite')}">${esc(a.stock)}</span>` : '',
+    a.neuf && a.pays && a.paysCode !== 'FR' ? `<span class="pays-neuf">${DRAPEAUX_PAYS[a.paysCode] || ''} ${esc(a.pays)}</span>` : '',
+    a.fraisLivraison === 0 ? '<span>Livraison gratuite</span>'
+      : a.fraisLivraison != null ? `<span>Livraison ${esc(prixFmt(a.fraisLivraison))}</span>`
+      : a.livraison ? '<span>Livraison possible</span>' : ''].filter(Boolean).join('');
+  const pastilles = a.pastilles || window.SearcheeMoteur?.pastillesEtat?.(a) || [];
+  const pastillesHtml = pastilles.slice(0, 2).length
+    ? `<div class="pastilles-etat">${pastilles.slice(0, 2).map((p) => `<span class="pastille pastille-${esc(p.type)}">${esc(p.label)}</span>`).join('')}</div>` : '';
+  const article = `<article class="carte${libelleStatut ? ' indisponible' : ''}" data-url-annonce="${esc(a.url)}" tabindex="0" role="button" aria-label="Voir en grand : ${esc(a.titre)}">
+    <div class="photo-zone">
+      ${a.photo ? `<img src="${esc(a.photo)}" data-photos-secours="${esc((a.photos || []).slice(1).join('|'))}" alt="${esc(a.titre)}" loading="${prioritaire ? 'eager' : 'lazy'}"${prioritaire ? ' fetchpriority="high"' : ''} decoding="async" referrerpolicy="no-referrer">` : '<span class="sans-photo"><span class="sans-photo-s" aria-hidden="true">S</span><span>Photo non disponible sur le site source</span></span>'}
+      ${a.neuf && !libelleStatut && !a.hs ? '<span class="badge-neuf">Neuf</span>' : ''}
+      ${a.neuf && a.paysCode && a.paysCode !== 'FR' ? `<span class="badge-pays">${DRAPEAUX_PAYS[a.paysCode] || ''} ${esc(a.pays)}</span>` : ''}
+      ${libelleStatut ? `<span class="badge-achat badge-achat-${esc(a.statutAchat || 'rupture')}">${esc(libelleStatut)}</span>` : ''}
+      ${instant ? '<span class="badge-instant">Aujourd’hui</span>' : ''}
+      ${a.pepite && !libelleStatut && !instant ? `<span class="badge-pepite">${esc(a.pepite.etiquette)}</span>` : ''}
+      ${a.hs ? '<span class="badge-hs">Hors service / pour pièces</span>' : ''}
+      ${a.pastillePrix && !libelleStatut && !a.hs ? `<span class="badge-trop-cher">${esc(a.pastillePrix)}</span>` : ''}
+    </div>
+    <div class="corps">
+      <div class="prix-ligne"><span class="prix">${esc(prixFmt(a.prix))}</span>${etiquetteAffaire(a, etiquette)}
+      ${a.prixTotal != null && a.prix != null && a.prixTotal !== a.prix ? `<span class="prix-total">soit ${esc(prixFmt(a.prixTotal))} livraison comprise</span>` : ''}
+      ${a.prixOriginal != null ? `<span class="prix-total">${esc(Number(a.prixOriginal).toLocaleString('fr-FR', { maximumFractionDigits: 2 }))} ${esc(a.devise)} ≈ ${esc(prixFmt(a.prix))} (taux approx. 1 ${esc(a.devise)} = ${esc(String(a.tauxConversion).replace('.', ','))} €)</span>` : ''}</div>
+      ${a.avertissementPays ? `<p class="avertissement-pays">${esc(a.avertissementPays)}</p>` : ''}
+      <p class="titre">${esc(a.titre)}</p>
+      <div class="details">${details}</div>
+      ${pastillesHtml}
+      ${devScoresActifs() ? `<p class="dev-score">dev · nature ${esc(a.nature || a.categorie || 'principale')} · rang ${rang} · ${esc(a.plateforme || '')}${a.hs ? ' · HS' : ''}${a.pastillePrix ? ' · ' + esc(a.pastillePrix) : ''}</p>` : ''}
+      ${a.pepite ? `<p class="pepite-raisons"><strong>${esc(a.pepite.niveau || 'Ressemblance')} · ${esc(a.pepite.pct ?? Math.round((a.pepite.score||0)*10))} %</strong> — ${esc((a.pepite.raisons||[]).join(' · '))}${a.pepite.notePhoto ? ' · ' + esc(a.pepite.notePhoto) : ''}<br>${esc(a.pepite.avertissement || 'Ressemblance seulement, pas une authentification.')} ${esc(a.pepite.verifier || '')}</p>` : ''}
+    </div></article>`;
+  return etiquette ? `<div class="selection-item"><p class="etiquette">${esc(etiquette)}</p>${article}</div>` : article;
+}
+document.addEventListener('click', (e) => {
+  const btnAnalyse = e.target.closest('[data-analyser-annonce]');
+  if (btnAnalyse && dernier) {
+    const url = btnAnalyse.dataset.analyserAnnonce;
+    const a = [...(dernier.annonces || []),
+      ...(dernier.categories || []).flatMap((c) => c.annonces || []),
+      ...(dernier.pepites || []), ...favoris].find((x) => x.url === url);
+    if (a) window.SearcheeMessage?.analyserAnnonceUI(a, {
+      prixHabituel: dernier.prixHabituel, prixLeMoinsCher: dernier.prixLeMoinsCher,
+      mefianceSous: dernier.mefianceSous,
+      annonces: [...(dernier.annonces || []),
+        ...(dernier.categories || []).flatMap((c) => c.annonces || [])],
+      recherche: dernier.recherche });
+    return;
+  }
+  const bascule = e.target.closest('[data-bascule]');
+  if (bascule) {
+    const produit = bascule.dataset.bascule.trim();
+    modeNeuf = !modeNeuf; dernier = null; inclusions.clear();
+    appliquerMode();
+    $('#q').value = produit;
+    sansVariantesProchainSubmit = true;
+    montrer('recherche');
+    $('#form-recherche').requestSubmit();
+    return;
+  }
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-fav]');
+  if (!btn) return;
+  const url = btn.dataset.fav;
+  if (favoris.some((f) => f.url === url)) {
+    favoris = favoris.filter((f) => f.url !== url);
+  } else {
+    const a = [...(dernier?.annonces || []), ...(dernier?.categories || []).flatMap((c) => c.annonces || []), ...(dernier?.pepites || []), ...alertes.flatMap((al) => al.nouvelles || []), ...favoris]
+      .find((x) => x.url === url);
+    if (a) {
+      favoris.unshift({ ...a, favoriDepuis: Date.now(), prixInitial: a.prix ?? null });
+      // Serveur facultatif : surveillance baisse de prix entre utilisateurs.
+      try { window.SearcheeServeur?.surveillerPrix?.(a.url, a.prix ?? null, a.titre || ''); } catch {}
+    }
+  }
+  ecrire('searchee-favoris', favoris);
+  compteurs();
+  if (dernier) afficherResultats();
+});
+
+/* ---------- recherche : un seul appel, tout s'affiche d'un coup ---------- */
+// Cache sur l'appareil : refaire la même recherche dans les 15 minutes
+// (3 si des sites lents n'avaient pas été attendus) répond instantanément.
+// 3.2.0 : messages d'erreur visibles 10 secondes maximum, puis ils partent.
+let minuteurErreur = null;
+function afficherErreur(texte) {
+  const zone = $('#etat-recherche');
+  if (!zone) return;
+  zone.textContent = texte || '';
+  zone.classList.add('message-erreur');
+  clearTimeout(minuteurErreur);
+  if (texte) minuteurErreur = setTimeout(() => {
+    zone.textContent = ''; zone.classList.remove('message-erreur');
+  }, 10000);
+}
+window.SearcheeErreur = afficherErreur;
+function cacheLire(cle) {
+  const c = lire('searchee-cache-recherches', {})[cle];
+  return c && Date.now() - c.t < c.ttl ? { ...c.data, cache: true, dureeMs: 0 } : null;
+}
+function cacheEcrire(cle, data) {
+  const partiel = (data.sites || []).some((s) => ['lent','erreur'].includes(s.statut)
+    || (['Leboncoin','Vinted','eBay'].includes(s.site) && s.statut === 'bloque'));
+  if (partiel) { // jamais de « Tout » tronqué gardé en cache
+    const tout0 = lire('searchee-cache-recherches', {}); delete tout0[cle];
+    ecrire('searchee-cache-recherches', tout0); return;
+  }
+  const tout = lire('searchee-cache-recherches', {});
+  tout[cle] = { t: Date.now(), ttl: (cle.startsWith('neuf|') ? (partiel ? 3 : 10) : (partiel ? 3 : 15)) * 60 * 1000, data };
+  for (const k of Object.keys(tout).sort((a, b) => tout[b].t - tout[a].t).slice(3))
+    delete tout[k]; // on ne garde que les 3 dernières
+  ecrire('searchee-cache-recherches', tout);
+}
+let recherchePoussee = null; // null = auto (art/vintage), true/false = choix ItZzz
+function artOuVintage(q) {
+  return /(dudouyt|prouve|perriand|royere|aalto|eames|meuble|buffet|commode|armoire|art deco|annees (30|40)|vintage|ancien|brocante|designer|ebeniste)/i
+    .test(q.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+}
+/* 2.3.3 : petite carte d'étapes, progression honnête liée aux vraies
+   phases (pas de minuteur qui invente, pas de grand bloc de sites). */
+let etapesDebut = 0;
+function etapesRecherche(etape) {
+  const bloc = $('#etapes-recherche'); if (!bloc) return;
+  if (etape === 0) { bloc.hidden = true; return; }
+  if (etape === 1) etapesDebut = Date.now();
+  bloc.hidden = false;
+  bloc.querySelectorAll('[data-etape]').forEach((li) => {
+    const n = Number(li.dataset.etape);
+    li.classList.toggle('faite', n < etape);
+    li.classList.toggle('en-cours', n === etape);
+  });
+  const barre = $('#etapes-barre-remplie');
+  if (barre) barre.style.width = Math.round(((etape - 0.5) / 5) * 100) + '%';
+}
+async function etapesTerminer() {
+  etapesRecherche(5);
+  const barre = $('#etapes-barre-remplie'); if (barre) barre.style.width = '100%';
+  document.querySelectorAll('#etapes-recherche [data-etape]')
+    .forEach((li) => { li.classList.add('faite'); li.classList.remove('en-cours'); });
+  // Laisser la carte se voir un instant, sans ralentir pour rien.
+  const reste = 750 - (Date.now() - etapesDebut);
+  if (reste > 0) await new Promise((r) => setTimeout(r, reste));
+  etapesRecherche(0);
+}
+let verificationEnCours = null; // affichage progressif : vérif en arrière-plan
+let majBandeauVerif = null; // progression de la vérif profonde des volets
+async function chercher(q, sites, sansCache = false, surEtape = null, differerVerif = false) {
+  const cle = 'v240|' + (modeNeuf ? 'neuf|' : '') + q.toLowerCase() + '|' + [...(sites || [])].sort().join(',');
+  if (!sansCache) { const enCache = cacheLire(cle); if (enCache) { surEtape?.(4); return enCache; } }
+  surEtape?.(2); // Recherche sur les sites
+  const data = modeNeuf
+    ? await window.SearcheeMoteur.rechercherNeuf(q, { sites, sansCache })
+    : await window.SearcheeMoteur.rechercher(q, { sites, sansCache,
+        // Coupe-circuit serveur : recherche poussée coupée = jamais lancée.
+        recherchePoussee: window.SearcheeServeur?.fonctionCoupee?.('recherche-poussee')
+          ? false : recherchePoussee });
+  surEtape?.(3); // Tri des annonces (fait par le moteur, affichage ensuite)
+  const verifier = async () => {
+    if (window.SearcheeMoteur.verifierImagesPrincipal) {
+      surEtape?.(4); // Vérification prix / photos
+      await window.SearcheeMoteur.verifierImagesPrincipal(data, q, modeNeuf ? 'neuf' : 'occasion').catch(() => {});
+    }
+    // 2.3.9 : pendant que ItZzz regarde la sélection, les volets sont
+    // revérifiés annonce par annonce ; les cas douteux sont cherchés
+    // sur le web (ce que c'est, pour quelle plateforme), avec cache.
+    if (window.SearcheeMoteur.verifierCategoriesProfond && window.SearcheeMoteur.flagAdmin?.('verifProfonde') !== false) {
+      await window.SearcheeMoteur.verifierCategoriesProfond(
+        data, q, modeNeuf ? 'neuf' : 'occasion', {
+          surProgres: (fait, total) => majBandeauVerif?.(fait, total),
+        }).catch(() => {});
+    }
+    cacheEcrire(cle, data);
+  };
+  if (differerVerif) { verificationEnCours = verifier(); return data; }
+  await verifier();
+  return data;
+}
+// 2.0.0 : variante proposée avant les résultats (PS5 Slim/Digital/
+// lecteur/Pro…) pendant que la recherche précharge en arrière-plan.
+// « Tout » toujours là ; Entrée ou ignorer = Tout, jamais bloquant.
+let resoudreChoixVariante = null;
+let sansVariantesProchainSubmit = false;
+function demanderVariante(variantes) {
+  return new Promise((resolve) => {
+    resoudreChoixVariante = resolve;
+    $('#variantes-question').textContent = variantes.question;
+    $('#variantes-options').innerHTML = variantes.options.map((o, i) =>
+      `<button type="button" data-variante="${i}" class="${o.tout ? 'tout' : ''}">${esc(o.label)}${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</button>`).join('');
+    $('#panneau-variantes').hidden = false;
+    $('#panneau-variantes').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    document.querySelector('[data-variante="0"]')?.focus({ preventScroll: true });
+  });
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-variante]');
+  if (!btn || !resoudreChoixVariante) return;
+  const resolve = resoudreChoixVariante; resoudreChoixVariante = null;
+  $('#panneau-variantes').hidden = true;
+  resolve(Number(btn.dataset.variante));
+});
+$('#form-recherche').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) { $('#etat-recherche').textContent = 'Écrivez ce que vous cherchez, par exemple « table en bois » ou « vélo de ville ».'; return; }
+  // Entrée pendant le choix de variante = Tout, sans relancer.
+  if (resoudreChoixVariante) {
+    const resolve = resoudreChoixVariante; resoudreChoixVariante = null;
+    $('#panneau-variantes').hidden = true;
+    resolve(0);
+    return;
+  }
+  const btn = $('#btn-chercher');
+  arreterSurveillanceDispo();
+  btn.disabled = true;
+  btn.textContent = 'Un instant…'; $('#etat-recherche').textContent = '';
+  etapesRecherche(1); // Traitement de la demande
+  try {
+    inclusions.clear(); filtresDynamiques = {}; signatureFiltres = ''; voirToutPrincipal = false; voirToutGroupes.clear();
+    // Préchargement immédiat : le choix de variante ne fait pas attendre.
+    const promesse = chercher(q, sitesChoisis(), false, etapesRecherche, true);
+    promesse.catch(() => {});
+    let option = null;
+    const variantes = sansVariantesProchainSubmit ? null
+      : window.SearcheeMoteur.analyserVariantes?.(q);
+    sansVariantesProchainSubmit = false;
+    if (variantes?.options?.length > 1) {
+      option = variantes.options[await demanderVariante(variantes)] || variantes.options[0];
+    }
+    dernier = await promesse;
+    if (option && !(option.tout && !option.requetesAlt && !option.filtre)) {
+      // Variante : on vérifie avant de copier, sinon la copie affichée
+      // ne profiterait pas de la vérification en arrière-plan.
+      if (verificationEnCours) { await verificationEnCours.catch(() => {}); verificationEnCours = null; }
+      const copie = typeof structuredClone === 'function'
+        ? structuredClone(dernier) : dernier;
+      dernier = window.SearcheeMoteur.appliquerVariante(
+        copie, option, modeNeuf ? 'neuf' : 'occasion');
+      if (!option.tout && !option.filtre && option.requete
+          && window.SearcheeMoteur.verifierImagesPrincipal)
+        await window.SearcheeMoteur.verifierImagesPrincipal(
+          dernier, option.requete, modeNeuf ? 'neuf' : 'occasion').catch(() => {});
+    }
+    enregistrerRecente(q);
+    $('#etat-recherche').textContent = '';
+      etapesRecherche(5); // Sélection des meilleures
+    afficherResultats();
+    await etapesTerminer();
+    montrer('resultats');
+    demarrerSurveillanceDispo();
+    // Progressif : sélection déjà visible, vérification prix/photos et
+    // tri approfondi des volets continuent en arrière-plan, sans saut.
+    if (verificationEnCours) {
+      const bandeau = $('#etapes-resultats');
+      const rechercheAffichee = dernier;
+      if (bandeau) { bandeau.hidden = false;
+        bandeau.textContent = 'Vérification prix / photos en cours… la sélection peut encore évoluer légèrement.';
+        majBandeauVerif = (fait, total) => {
+          bandeau.textContent = `Tri approfondi des catégories : ${fait}/${total} annonces douteuses vérifiées…`;
+        }; }
+      verificationEnCours.then(() => {
+        majBandeauVerif = null;
+        if (dernier !== rechercheAffichee) return;
+        const y = window.scrollY;
+        afficherResultats();
+        window.scrollTo({ top: y });
+        const blocCats = $('#categories');
+        if (blocCats) { blocCats.classList.remove('volets-maj');
+          void blocCats.offsetWidth; blocCats.classList.add('volets-maj'); }
+        if (bandeau) { bandeau.textContent = 'Vérification terminée : sélection et volets à jour.';
+          bandeau.classList.add('terminee');
+          setTimeout(() => { bandeau.hidden = true; bandeau.classList.remove('terminee'); }, 2600); }
+        demarrerSurveillanceDispo();
+      }).catch(() => { majBandeauVerif = null; if (bandeau) bandeau.hidden = true; });
+      verificationEnCours = null;
+    }
+  } catch (err) {
+    etapesRecherche(0);
+    afficherErreur(err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Rechercher';
+  }
+});
+
+/* ---------- 2.4.0 : stock/disponibilité revérifiés toutes les 30 s ----
+   ItZzz veut le stock vérifié en continu, neuf ET occasion. Léger et
+   honnête : seulement la sélection + le haut de liste (8 annonces max),
+   seulement page de résultats visible et onglet au premier plan, arrêt
+   dès qu'on quitte les résultats ou qu'on relance une recherche. Un
+   site qui bloque n'est plus interrogé (voir moteur). Si une annonce
+   mise en avant devient rupture/vendue/réservée, elle sort de la
+   sélection, la suivante prend sa place, sans saut de défilement. */
+let surveillanceDispo = null; // {timer, recherche, enCours}
+function arreterSurveillanceDispo() {
+  if (surveillanceDispo?.timer) clearInterval(surveillanceDispo.timer);
+  surveillanceDispo = null;
+}
+function ciblesSurveillance() {
+  if (!dernier) return [];
+  const annonces = annoncesFiltrees();
+  const selection = selectionDepuis(annonces).map(([, a]) => a);
+  const haut = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock').slice(0, 5);
+  const vues = new Set(), out = [];
+  for (const a of [...selection, ...haut])
+    if (a?.url && !vues.has(a.url)) { vues.add(a.url); out.push(a); }
+  return out.slice(0, 8);
+}
+async function verifierDispoMaintenant() {
+  const s = surveillanceDispo;
+  if (!s || s.enCours || !dernier || dernier !== s.recherche) return;
+  if (document.visibilityState !== 'visible'
+      || document.body.dataset.vue !== 'resultats') return;
+  const cibles = ciblesSurveillance();
+  if (!cibles.length) return;
+  s.enCours = true;
+  try {
+    const stats = await window.SearcheeMoteur.verifierDisponibilite(cibles, { limite: 8 });
+    if (!surveillanceDispo || dernier !== s.recherche) return;
+    if (stats.changements.length) {
+      // Prix le moins cher recalculé sur ce qui reste disponible.
+      const dispo = (dernier.annonces || []).filter(a =>
+        !a.statutAchat && a.stock !== 'Rupture de stock' && !a.hs && a.prix != null);
+      if (dispo.length)
+        dernier.prixLeMoinsCher = Math.min(...dispo.map(a => a.prixTotal ?? a.prix));
+      const y = window.scrollY;
+      afficherResultats();
+      window.scrollTo({ top: y });
+      const urls = new Set(stats.changements.map(c => c.url));
+      document.querySelectorAll('[data-url-annonce]').forEach((el) => {
+        if (urls.has(el.dataset.urlAnnonce)) el.classList.add('dispo-changee');
+      });
+      const bandeau = $('#etapes-resultats');
+      if (bandeau) {
+        const n = stats.changements.length;
+        bandeau.hidden = false;
+        bandeau.textContent = `Disponibilité revérifiée : ${n} annonce${n > 1 ? 's' : ''} plus disponible${n > 1 ? 's' : ''} (${stats.changements.map(c => c.apres).join(', ')}), sélection mise à jour.`;
+        bandeau.classList.add('terminee');
+        clearTimeout(bandeau._dispoTimer);
+        bandeau._dispoTimer = setTimeout(() => {
+          bandeau.hidden = true; bandeau.classList.remove('terminee');
+        }, 5000);
+      }
+    }
+  } catch { /* revérification ratée : on réessaiera au prochain passage */ }
+  finally { if (surveillanceDispo === s) s.enCours = false; }
+}
+function demarrerSurveillanceDispo() {
+  arreterSurveillanceDispo();
+  if (!dernier || !window.SearcheeMoteur.verifierDisponibilite || window.SearcheeMoteur.flagAdmin?.('verifStock') === false) return;
+  surveillanceDispo = { recherche: dernier, enCours: false, timer: null };
+  // Résultats venus du cache (jusqu'à 15 min) : première vérification
+  // presque tout de suite. Résultats frais : premier passage à 30 s.
+  if (dernier.cache) setTimeout(verifierDispoMaintenant, 2000);
+  surveillanceDispo.timer = setInterval(verifierDispoMaintenant, 30000);
+}
+/* Recherches récentes : {q, mode, sites cochés}. Ancien format (texte
+   seul) toujours lu. Clic = relance immédiate, même mode, mêmes sites. */
+function normaliserRecente(x) {
+  if (typeof x === 'string') return { q: x, mode: 'occasion', sites: null };
+  if (x && typeof x.q === 'string') return { q: x.q, mode: x.mode === 'neuf' ? 'neuf' : 'occasion',
+    sites: Array.isArray(x.sites) ? x.sites : null };
+  return null;
+}
+function lireRecentes() { return lire('searchee-recentes', []).map(normaliserRecente).filter(Boolean); }
+function enregistrerRecente(q) {
+  const entree = { q, mode: modeNeuf ? 'neuf' : 'occasion', sites: [...sitesSelectionnes] };
+  const recentes = [entree, ...lireRecentes().filter((x) => !(x.q === q && x.mode === entree.mode))].slice(0, 6);
+  ecrire('searchee-recentes', recentes);
+  afficherRecentes();
+}
+function afficherRecentes() {
+  const recentes = lireRecentes();
+  $('#section-recentes').hidden = recentes.length === 0;
+  $('#accueil-vide').hidden = recentes.length > 0;
+  const btnTout = $('#btn-effacer-recentes');
+  if (btnTout) btnTout.hidden = recentes.length === 0;
+  $('#recentes').innerHTML = recentes.map((r, i) =>
+    `<div class="recente"><button type="button" class="recente-relancer" data-recente="${i}" title="Relancer cette recherche"><span class="recente-texte">${esc(r.q)}</span><span class="recente-mode${r.mode === 'neuf' ? ' neuf' : ''}">${r.mode === 'neuf' ? 'Neuf' : 'Occasion'}</span><span class="recente-fleche" aria-hidden="true">↻</span></button><button type="button" class="recente-supprimer" data-supprimer-recente="${i}" title="Supprimer cette recherche" aria-label="Supprimer la recherche ${esc(r.q)}">✕</button></div>`).join('');
+}
+function supprimerRecente(i) {
+  const recentes = lireRecentes();
+  if (!recentes[i]) return;
+  recentes.splice(i, 1);
+  ecrire('searchee-recentes', recentes);
+  afficherRecentes();
+}
+function effacerRecentes() {
+  ecrire('searchee-recentes', []);
+  afficherRecentes();
+}
+document.addEventListener('click', (e) => {
+  const btnSuppr = e.target.closest('[data-supprimer-recente]');
+  if (btnSuppr) { supprimerRecente(Number(btnSuppr.dataset.supprimerRecente)); return; }
+  if (e.target.closest('[data-effacer-recentes]')) { effacerRecentes(); return; }
+  const btn = e.target.closest('[data-recente]');
+  if (!btn) return;
+  const r = lireRecentes()[Number(btn.dataset.recente)];
+  if (!r) return;
+  modeNeuf = r.mode === 'neuf'; dernier = null; inclusions.clear();
+  appliquerMode(); // tout recoché dans le bon mode, puis on remet ses sites
+  if (r.sites?.length) {
+    const valides = r.sites.filter((id) => sitesActuels().some(([i]) => i === id));
+    if (valides.length) { sitesSelectionnes = new Set(valides); rendreSites(); }
+  }
+  $('#q').value = r.q;
+  montrer('recherche');
+  sansVariantesProchainSubmit = true;
+  $('#form-recherche').requestSubmit(); // relance immédiate, animation d'étapes comprise
+});
+afficherRecentes();
+
+/* ---------- affichage des résultats + filtres côté appareil ---------- */
+const inclusions = new Map(); // modèle -> annonces ajoutées par « Inclure aussi »
+function etatNormalise(etat) {
+  const e = String(etat || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  if (!e) return null;
+  if (/reconditionne|refurbished|occasion testee/.test(e)) return 'reconditionne';
+  if (/comme neuf|like new|excellent|parfait/.test(e)) return 'comme-neuf';
+  if (/tres bon|very good/.test(e)) return 'tres-bon';
+  if (/mauvais|satisfaisant|pour pieces|defaut|fair/.test(e)) return 'mauvais';
+  if (/^neuf|neuf avec|neuf sans|brand new|^new$|sealed/.test(e)) return 'neuf';
+  if (/bon|good|occasion|used/.test(e)) return 'bon';
+  return null;
+}
+function ageJours(publieLe) {
+  if (!publieLe) return null;
+  const s = String(publieLe).toLowerCase();
+  if (/instant|aujourd/.test(s)) return 0;
+  if (/hier/.test(s)) return 1;
+  const m = s.match(/il y a (\d+) jour/); if (m) return Number(m[1]);
+  const d = new Date(publieLe);
+  return isNaN(d) ? null : Math.max(0, Math.floor((Date.now() - d) / 864e5));
+}
+const EDITIONS = ['512 Go','1 To','2 To','256 Go','128 Go','64 Go','Lecteur de disque','Digital','OLED','Lite','Pro','Max','Plus','Mini','Slim','Édition disque','All-Digital'];
+function editionsPresentes(annonces) {
+  return EDITIONS.filter(ed => annonces.some(a =>
+    a.titre.toLowerCase().includes(ed.toLowerCase().replace(' go','')) ||
+    a.titre.toLowerCase().includes(ed.toLowerCase())));
+}
+let filtresDynamiques = {}; // id -> valeur choisie (couleur, stockage…)
+let signatureFiltres = '';
+function appliquerFiltres(liste) {
+  const prixMin = parseFloat($('#filtre-prix-min').value) || null;
+  const prixMax = parseFloat($('#filtre-prix-max').value) || null;
+  const etat = $('#filtre-etat').value;
+  const recence = Number($('#filtre-recence').value) || null;
+  const livraison = $('#filtre-livraison').value === 'oui';
+  const reglages = window.SearcheeI18n?.reglages() || {};
+  const prixMaxDefaut = parseFloat(reglages.prixMaxDefaut) || null;
+  const exclues = String(reglages.plateformesExclues || '').split(',')
+    .map(s => s.trim().toLowerCase()).filter(Boolean);
+  const rangEtat = { 'mauvais':0, 'bon':1, 'tres-bon':2, 'comme-neuf':3, 'neuf':4, 'reconditionne':2 };
+  const edition = $('#filtre-edition').value;
+  const tri = $('#filtre-tri').value;
+  let annonces = [...liste]
+    .filter((a, i, arr) => arr.findIndex(x => x.url === a.url) === i)
+    .filter(a => !prixMin || (a.prix != null && a.prix >= prixMin))
+    .filter(a => !prixMax || (a.prix != null && a.prix <= prixMax))
+    .filter(a => Object.entries(filtresDynamiques).every(([id,v]) => !v || (a.attributs?.[id] || []).includes(v)))
+    .filter(a => !etat || etatNormalise(a.etat) === etat)
+    .filter(a => !recence || (ageJours(a.publieLe) != null && ageJours(a.publieLe) <= recence))
+    .filter(a => !livraison || a.livraison)
+    .filter(a => !prixMaxDefaut || prixMax || (a.prix != null && a.prix <= prixMaxDefaut))
+    .filter(a => !exclues.length || !exclues.includes(String(a.plateforme||'').toLowerCase()))
+    .filter(a => reglages.modeRemise !== 'livraison' || a.livraison)
+    .filter(a => reglages.modeRemise !== 'main-propre' || !a.livraison || a.lieu)
+    .filter(a => !reglages.etatMin || modeNeuf
+      || (rangEtat[etatNormalise(a.etat)] ?? 1) >= (rangEtat[reglages.etatMin] ?? 0))
+    .filter(a => !edition || a.titre.toLowerCase().includes(edition.toLowerCase().replace(' go','')));
+  const pasSerieux = (a) => !!(a.hs || a.prixSuspectVerifie || a.statutAchat);
+  if (tri === 'pertinence')
+    annonces.sort((x,y)=>(pasSerieux(x)-pasSerieux(y))
+      || ((x.stock==='Rupture de stock')-(y.stock==='Rupture de stock'))
+      || (x.prixTotal ?? x.prix ?? 1e9)-(y.prixTotal ?? y.prix ?? 1e9));
+  if (tri === 'prix-asc') annonces.sort((x,y)=>(x.prixTotal ?? x.prix ?? 1e9)-(y.prixTotal ?? y.prix ?? 1e9));
+  if (tri === 'prix-desc') annonces.sort((x,y)=>(y.prix ?? -1)-(x.prix ?? -1));
+  if (tri === 'recent') annonces.sort((x,y)=>(ageJours(x.publieLe) ?? 9999)-(ageJours(y.publieLe) ?? 9999));
+  annonces.sort((x,y)=>((!!x.statutAchat || x.stock==='Rupture de stock') - (!!y.statutAchat || y.stock==='Rupture de stock')));
+  return annonces;
+}
+function annoncesFiltrees() {
+  // Catégorie principale seulement : sélection et prix ne sont jamais
+  // pollués par les jeux, accessoires, pièces ou autres modèles.
+  return appliquerFiltres(dernier.annonces || []);
+}
+function categoriesFiltrees() {
+  const cats = (dernier.categories || []).map(c => ({
+    ...c, annonces: appliquerFiltres(c.annonces || []),
+  })).filter(c => c.annonces.length);
+  // Pas de volet « Autres modèles » : les autres modèles inclus en
+  // arrière-plan ne s'affichent pas.
+  return cats.filter(c => c.id !== 'voisins');
+}
+function selectionDepuis(annonces) {
+  if (modeNeuf) {
+    const dispo = annonces.filter(a => a.prix != null && a.stock !== 'Rupture de stock' && !a.hs && !a.tropCher && !a.prixSuspectVerifie)
+      .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+    const choix = [], vues = new Set();
+    const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
+    ajouter('Le moins cher', dispo[0]);
+    ajouter('Choix fiable', dispo.find(a => a.stock === 'En stock' && a.url !== dispo[0]?.url)
+      || dispo.find(a => a.livraison && a.url !== dispo[0]?.url));
+    ajouter('Bonne affaire', dispo.find(a => a.prix > (dispo[0]?.prix ?? 0)));
+    return choix.slice(0,3);
+  }
+  const dispo = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock' && a.prix != null && !a.hs && !a.prixSuspectVerifie)
+    .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+  const serieuses = dispo.filter(a => dernier.mefianceSous == null || a.prix >= dernier.mefianceSous);
+  const choix = [], vues = new Set();
+  const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
+  ajouter('Petit prix', serieuses[0]); // vraiment le moins cher sérieux
+  ajouter('Meilleure affaire', serieuses.find(a => a.prix > (serieuses[0]?.prix ?? 0)));
+  ajouter('Choix fiable', serieuses.find(a => a.type !== 'particuliers' && a.livraison)
+    || serieuses.find(a => a.livraison));
+  for (const a of serieuses) { if (choix.length >= 3) break; ajouter('Bonne affaire', a); }
+  const ordre = ['Meilleure affaire','Petit prix','Choix fiable','Bonne affaire'];
+  return choix.sort((x,y)=>ordre.indexOf(x[0])-ordre.indexOf(y[0])).slice(0,3);
+}
+
+/* ---------- 1.7.0 : moins cher d'abord, ligne, Voir tout ---------- */
+let voirToutPrincipal = false;
+const voirToutGroupes = new Set();
+function ligneOffres(liste, etiquetteMoinsCher) {
+  if (!liste.length) return '';
+  const [moinsCher, ...autres] = liste;
+  const etiquette = (moinsCher.hs || moinsCher.prixSuspectVerifie || moinsCher.statutAchat || moinsCher.stock === 'Rupture de stock') ? null : etiquetteMoinsCher;
+  return `<div class="moins-cher">${carte(moinsCher, etiquette, 0)}</div>`
+    + (autres.length
+      ? `<div class="rangee-offres" aria-label="Autres offres, de la moins chère à la plus chère">`
+        + autres.map((a, i) => carte(a, null, i + 1)).join('') + '</div>'
+      : '');
+}
+function rendrePrincipal(annonces) {
+  if (!annonces.length)
+    return dernier.classement === 'libre'
+      ? '<p class="aide">Aucun résultat avec ces filtres. Retirez un filtre.</p>'
+      : '<p class="aide">Aucune annonce du modèle cherché avec ces filtres. Consultez les catégories triées à part ci-dessous, ou retirez un filtre.</p>';
+  // Recherche générique : regroupée par modèle, moins cher d'abord.
+  if (dernier.generique) {
+    const parModele = new Map();
+    for (const a of annonces) {
+      const modele = a.modeleGroupe || 'Autres';
+      if (!parModele.has(modele)) parModele.set(modele, []);
+      parModele.get(modele).push(a);
+    }
+    const groupes = [...parModele.entries()]
+      .map(([modele, liste]) => ({ modele, liste,
+        moinsCher: Math.min(...liste.map(a => a.prixTotal ?? a.prix ?? 1e9)) }))
+      .sort((x, y) => x.moinsCher - y.moinsCher);
+    if (groupes.length > 1) return groupes.map(g =>
+      `<section class="groupe-modele"><h3 class="groupe-modele-titre">${esc(g.modele)}`
+      + `<span class="groupe-modele-prix">dès ${esc(prixFmt(g.moinsCher === 1e9 ? null : g.moinsCher))} · ${g.liste.length} offre${g.liste.length > 1 ? 's' : ''}</span></h3>`
+      + (voirToutGroupes.has(g.modele)
+        ? `<div class="grille">${g.liste.map((a, i) => carte(a, i === 0 ? 'Le moins cher' : null, i)).join('')}</div>`
+        : ligneOffres(g.liste, 'Le moins cher'))
+      + (g.liste.length > 2
+        ? `<button type="button" class="btn-voir-tout" data-voir-tout-groupe="${esc(g.modele)}" aria-expanded="${voirToutGroupes.has(g.modele)}">${voirToutGroupes.has(g.modele) ? 'Réduire' : `Voir tout (${g.liste.length} offres)`}</button>`
+        : '')
+      + '</section>').join('');
+  }
+  // Modèle exact : le moins cher de tous les sites et pays en premier,
+  // les autres offres exactes en une ligne, Voir tout déplie la grille.
+  return (voirToutPrincipal
+    ? `<div class="grille">${annonces.map((a, i) => carte(a, i === 0 ? 'Le moins cher — tous sites, tous pays' : null, i)).join('')}</div>`
+    : ligneOffres(annonces, 'Le moins cher — tous sites, tous pays'))
+    + (annonces.length > 2
+      ? `<button type="button" class="btn-voir-tout" data-voir-tout aria-expanded="${voirToutPrincipal}">${voirToutPrincipal ? 'Réduire' : `Voir tout (${annonces.length} offres)`}</button>`
+      : '');
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-voir-tout]')) {
+    voirToutPrincipal = !voirToutPrincipal; afficherResultats(); return;
+  }
+  const g = e.target.closest('[data-voir-tout-groupe]');
+  if (g) {
+    const modele = g.dataset.voirToutGroupe;
+    voirToutGroupes.has(modele) ? voirToutGroupes.delete(modele) : voirToutGroupes.add(modele);
+    afficherResultats();
+  }
+});
+
+function afficherResultats() {
+  if (!dernier) return;
+  const data = dernier;
+  // Serveur facultatif, sans bloquer l'affichage : recherche sans aucun
+  // résultat (mots agrégés anonymes) et prix vu plus bas sur un favori.
+  try {
+    const totalServeur = (data.nbAnnonces || 0)
+      + (data.categories || []).reduce((n, c) => n + (c.annonces?.length || 0), 0)
+      + (data.pepites || []).length;
+    if (!totalServeur && data.recherche)
+      window.SearcheeServeur?.recherchesVides?.(data.recherche);
+    const urlsFavoris = new Map(favoris.filter((f) => f.url)
+      .map((f) => [f.url, f.prixInitial ?? f.prix ?? null]));
+    if (urlsFavoris.size) {
+      let signales = 0;
+      for (const a of [...(data.annonces || []),
+          ...(data.categories || []).flatMap((c) => c.annonces || [])]) {
+        if (signales >= 10) break;
+        const avant = urlsFavoris.get(a.url);
+        if (avant != null && a.prix != null && a.prix < avant) {
+          window.SearcheeServeur?.signalerPrixVu?.(a.url, a.prix);
+          signales++;
+        }
+      }
+    }
+  } catch {}
+  $('#titre-resultats').textContent = data.recherche;
+  const secondes = data.dureeMs ? ` en ${(data.dureeMs / 1000).toFixed(1).replace('.', ',')} s` : '';
+  $('#resume').innerHTML =
+    `<div class="gros">${esc(data.recherche)}${modeNeuf ? ' — neuf' : ''}</div><div class="details-resume">` +
+    (data.prixHabituel != null ? `<span>Prix habituel ${modeNeuf ? 'en neuf' : 'en occasion'} : <strong>${esc(prixFmt(data.prixHabituel))}</strong></span>` : '') +
+    (data.prixLeMoinsCher != null ? `<span>${modeNeuf ? 'Neuf le moins cher' : 'Prix le moins cher'} : <strong>${esc(prixFmt(data.prixLeMoinsCher))}</strong></span>` : '') +
+    `<span>${data.nbAnnonces + (data.categories||[]).reduce((n,c)=>n+(c.annonces?.length||0),0) + (data.pepites?.length||0)} ${modeNeuf ? 'offre' : 'annonce'}${data.nbAnnonces > 1 ? 's' : ''} au total, dont ${data.nbAnnonces} ${data.classement === 'libre' ? 'en résultats directs' : 'du produit cherché'}${secondes}</span>` +
+    historiquePrix(data) + `</div>` +
+    (data.analyse?.ageTexte ? `<p class="age-produit">${esc(data.analyse.ageTexte)}</p>` : '');
+  $('#mefiance').innerHTML = !modeNeuf && data.mefianceSous != null
+    ? `<p class="mefiance-boite"><strong>Méfiance sous ${esc(prixFmt(data.mefianceSous))}.</strong></p>` : '';
+  const desc = data.description;
+  $('#description-produit').hidden = !desc;
+  $('#description-produit').innerHTML = desc
+    ? `<h2 class="description-titre">${esc(desc.titre)}</h2><p>${esc(desc.texte)}</p>` +
+      (desc.ageNiveau ? `<p class="age-badge age-${esc(desc.ageNiveau)}">${desc.ageNiveau==='encore-bien'?'Encore bien aujourd’hui':desc.ageNiveau==='commence-dater'?'Commence à dater':desc.ageNiveau==='tres-vieux'?'Très vieux / obsolète':'Âge à vérifier'}</p>` : '')
+    : '';
+  // Filtres intelligents adaptés au produit, présents seulement si les
+  // résultats offrent un vrai choix (couleur, stockage, pays…).
+  const defsFiltres = data.filtresIntelligents || [];
+  const sig = (modeNeuf?'neuf|':'') + data.recherche + '|' + defsFiltres.map(d=>d.id+':'+d.valeurs.map(v=>v.valeur+'('+v.nb+')').join(',')).join('|');
+  if (sig !== signatureFiltres) {
+    signatureFiltres = sig;
+    for (const id of Object.keys(filtresDynamiques))
+      if (!defsFiltres.some(d=>d.id===id && d.valeurs.some(v=>v.valeur===filtresDynamiques[id]))) delete filtresDynamiques[id];
+    $('#filtres-intelligents').innerHTML = defsFiltres.map(d =>
+      `<label>${esc(d.label)} <select data-filtre-dyn="${esc(d.id)}" aria-label="Filtrer par ${esc(d.label.toLowerCase())}">` +
+      `<option value="">Tout (${data.annonces.length})</option>` +
+      d.valeurs.map(v=>`<option value="${esc(v.valeur)}"${filtresDynamiques[d.id]===v.valeur?' selected':''}>${esc(v.valeur)} (${v.nb})</option>`).join('') +
+      '</select></label>').join('');
+    for (const sel of document.querySelectorAll('[data-filtre-dyn]'))
+      sel.addEventListener('change', () => { filtresDynamiques[sel.dataset.filtreDyn] = sel.value; afficherResultats(); });
+  }
+  const inclure = modeNeuf ? [] : (data.inclureAussi || []);
+  $('#inclure-aussi').hidden = !inclure.length;
+  $('#inclure-aussi').innerHTML = inclure.length
+    ? '<span>Inclure aussi :</span>' + inclure.map(m =>
+      `<button type="button" data-inclure="${esc(m)}" class="${inclusions.has(m) ? 'actif' : ''}" aria-pressed="${inclusions.has(m)}">${esc(m)}</button>`).join('')
+    : '';
+  // Éditions présentes dans les résultats seulement.
+  const eds = modeNeuf ? [] : editionsPresentes(data.annonces);
+  const selEd = $('#filtre-edition'), valeurEd = selEd.value;
+  selEd.innerHTML = '<option value="">Toutes</option>' + eds.map(ed =>
+    `<option value="${esc(ed)}">${esc(ed)}</option>`).join('');
+  if (eds.includes(valeurEd)) selEd.value = valeurEd;
+  $('#filtre-edition-wrap').hidden = true; // remplacé par le filtre intelligent Édition / version
+
+  $('#filtre-etat-wrap').hidden = modeNeuf;
+  $('#filtre-recence-wrap').hidden = modeNeuf;
+  $('#btn-creer-alerte').hidden = modeNeuf;
+  $('#selection-aide').textContent = '';
+  $('#titre-annonces').textContent = data.categoriePrincipale || (modeNeuf ? 'Toutes les offres neuves' : 'Toutes les annonces');
+  const annonces = annoncesFiltrees();
+  $('#selection').innerHTML = selectionDepuis(annonces)
+    .map(([etiquette, a], i) => carte(a, etiquette, i)).join('')
+    || '<p class="aide">Rien à mettre en avant avec ces filtres.</p>';
+  $('#annonces').innerHTML = rendrePrincipal(annonces);
+  const categories = categoriesFiltrees();
+  $('#bloc-categories').hidden = !categories.length;
+  const voletsOuverts = new Set([...document.querySelectorAll('#categories details.categorie[open]')]
+    .map(d => d.dataset.catId));
+  $('#categories').innerHTML = categories.map(c =>
+    `<details class="categorie" data-cat-id="${esc(c.id)}"${voletsOuverts.has(c.id) ? ' open' : ''}><summary><span class="categorie-titre">${esc(c.label)}</span>` +
+    `<span class="categorie-compteur">${c.annonces.length}</span></summary>` +
+    `<div class="grille">${c.annonces.map((a,i) => carte(a, null, i + 3)).join('')}</div></details>`).join('');
+  const pepites = modeNeuf ? [] : (data.pepites || []);
+  $('#bloc-pepites').hidden = !pepites.length;
+  if (pepites.length) {
+    const info = data.pepitesInfo || {};
+    const refs = (info.references || pepites[0]?.pepite?.references || []).slice(0, 4);
+    $('#pepites-aide').innerHTML = 'Nom non étiqueté, ressemblance comparée au style, matériau, forme, motif et époque. Pas une authentification.' +
+      (refs.length ? '<br>Références : ' + refs.map(r => `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.nom)}</a>`).join(' · ') : '') +
+      (info.requetes?.length ? `<br><span>${info.requetes.length} recherches élargies lancées.</span>` : '');
+    $('#pepites').innerHTML = pepites.map((a,i) => carte(a, null, i)).join('');
+  }
+  $('#nb-annonces').textContent = data.classement === 'libre'
+    ? `${annonces.length} résultat${annonces.length > 1 ? 's' : ''} direct${annonces.length > 1 ? 's' : ''}`
+    : `${annonces.length} ${modeNeuf ? 'offre' : 'annonce'}${annonces.length > 1 ? 's' : ''} du produit cherché`;
+  const btnPoussee = $('#btn-recherche-poussee');
+  if (btnPoussee) {
+    const visible = !modeNeuf
+      && !window.SearcheeServeur?.fonctionCoupee?.('recherche-poussee')
+      && (artOuVintage(data.recherche) || (data.pepites || []).length > 0);
+    btnPoussee.hidden = !visible;
+    const actif = recherchePoussee !== false;
+    btnPoussee.textContent = actif ? 'Recherche poussée : activée' : 'Recherche poussée';
+    btnPoussee.setAttribute('aria-pressed', String(actif));
+  }
+}
+for (const id of ['#filtre-prix-min','#filtre-prix-max','#filtre-tri','#filtre-etat','#filtre-recence','#filtre-livraison','#filtre-edition'])
+  $(id).addEventListener('input', afficherResultats), $(id).addEventListener('change', afficherResultats);
+$('#btn-filtres-reset').addEventListener('click', () => {
+  $('#filtre-prix-min').value=''; $('#filtre-prix-max').value=''; $('#filtre-tri').value='pertinence';
+  filtresDynamiques = {}; signatureFiltres = '';
+  $('#filtre-etat').value=''; $('#filtre-recence').value='';
+  $('#filtre-livraison').value=''; $('#filtre-edition').value='';
+  afficherResultats();
+});
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-inclure]');
+  if (!btn || !dernier) return;
+  const modele = btn.dataset.inclure;
+  if (inclusions.has(modele)) { inclusions.delete(modele); afficherResultats(); return; }
+  btn.disabled = true; btn.textContent = modele + '…';
+  try {
+    const data = await chercher(modele, sitesChoisis());
+    inclusions.set(modele, (data.annonces || []).map(a => ({ ...a, incluseAussi: modele })));
+  } catch { /* on garde les résultats actuels */ }
+  afficherResultats();
+});
+
+/* ---------- panier / enregistrés / favoris : trois endroits séparés,
+   toujours visibles, jamais oubliés. Panier unique neuf + occasion +
+   annonces du jour ; achat toujours sur le site de l'annonce. ---------- */
+function afficherListes() {
+  for (const [sel, n] of [['[data-compteur-panier]', panier.length],
+      ['[data-compteur-enregistres]', enregistres.length],
+      ['[data-compteur-favoris]', favoris.length]])
+    document.querySelectorAll(sel).forEach((el) => { el.textContent = String(n); });
+  const videP = $('#panier-vide'); if (videP) videP.hidden = panier.length > 0;
+  $('#liste-panier').innerHTML = panier.map((a) =>
+    `<div class="panier-ligne">
+       ${a.photo ? `<img src="${esc(a.photo)}" data-photos-secours="${esc((a.photos || []).slice(1).join('|'))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="panier-sans-photo">S</span>'}
+       <span class="panier-infos"><strong>${esc(a.titre || '')}</strong>
+       <span class="aide">${esc(a.plateforme || '')}${a.neuf ? ' · Neuf' : ' · Occasion'}</span></span>
+       <span class="panier-prix">${esc(prixFmt(a.prix))}</span>
+       <a class="panier-ouvrir" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Ouvrir l’annonce ↗</a>
+       <button type="button" class="panier-retirer" data-retirer-panier="${esc(a.url)}">Retirer</button>
+     </div>`).join('');
+  const total = panier.reduce((s, a) => s + (Number(a.prix) || 0), 0);
+  const sansPrix = panier.filter((a) => !(Number(a.prix) > 0)).length;
+  const elTotal = $('#panier-total');
+  if (elTotal) { elTotal.hidden = panier.length === 0;
+    elTotal.innerHTML = panier.length
+      ? `<span class="panier-total-libelle">Total du panier<small>${panier.length} annonce${panier.length > 1 ? 's' : ''}${sansPrix ? ` · ${sansPrix} sans prix précisé` : ''}</small></span><strong class="panier-total-montant">${esc(prixFmt(total))}</strong>`
+      : ''; }
+  const videE = $('#enregistres-vide'); if (videE) videE.hidden = enregistres.length > 0;
+  $('#liste-enregistres').innerHTML = enregistres.map((a) => carte(a)).join('');
+  const videF = $('#favoris-vide'); if (videF) videF.hidden = favoris.length > 0;
+  $('#liste-favoris').innerHTML = favoris.map((a) => carte(a)).join('');
+}
+function voirSection(id) {
+  montrer('recherche'); afficherListes();
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-voir-panier]')) voirSection('section-panier');
+  else if (e.target.closest('[data-voir-enregistres]')) voirSection('section-enregistres');
+  else if (e.target.closest('[data-voir-favoris]')) voirSection('section-favoris');
+  const retirer = e.target.closest('[data-retirer-panier]');
+  if (retirer) {
+    panier = panier.filter((a) => a.url !== retirer.dataset.retirerPanier);
+    ecrire('searchee-panier', panier); afficherListes();
+  }
+});
+for (const [hash, id] of [['#panier','section-panier'],['#enregistres','section-enregistres'],['#favoris','section-favoris']])
+  if (location.hash === hash) setTimeout(() => voirSection(id), 60);
+/* 4.1.5 : entrées du menu latéral depuis Annonces du jour. */
+for (const [hash, sel] of [['#photo','#btn-photo'],['#neuf','#btn-mode-neuf'],
+    ['#codebarres','#btn-codebarres'],['#vocal','#btn-vocal'],
+    ['#lien','#btn-lien'],['#carte','#btn-carte'],['#ia','#btn-searchee-ai']])
+  if (location.hash === hash)
+    setTimeout(() => document.querySelector(sel)?.click(), 350);
+
+if (location.hash === '#recherche')
+  setTimeout(() => document.querySelector('#q')?.focus(), 350);
+
+/* ---------- alertes locales paramétrables ---------- */
+function creerAlerte(q, prixMax, sites) {
+  const vues = (dernier && dernier.recherche.toLowerCase() === q.toLowerCase())
+    ? dernier.annonces.map((a) => a.url) : [];
+  alertes.unshift({ id: Date.now(), q, prixMax: prixMax || null,
+    sites: sites || [], vues, nouvelles: [], verifieeLe: null });
+  ecrire('searchee-alertes', alertes);
+  compteurs();
+}
+$('#btn-creer-alerte').addEventListener('click', () => {
+  if (!dernier) return;
+  creerAlerte(dernier.recherche,
+    parseFloat($('#filtre-prix-max').value) || null, sitesChoisis());
+  retourAccueil(); afficherAlertes();
+  $('#section-alertes').scrollIntoView({ behavior: 'smooth' });
+});
+function afficherAlertes() {
+  $('#section-alertes').hidden = alertes.length === 0;
+  $('#liste-alertes').innerHTML = alertes.map((al) => `
+    <div class="alerte">
+      <div class="ligne">
+        <div><strong>${esc(al.q)}</strong>
+          ${al.prixMax ? ` · sous ${esc(prixFmt(al.prixMax))}` : ' · dès qu’une nouvelle annonce arrive'}
+          ${al.sites?.length ? ' · ' + esc(al.sites.map((id) =>
+            SITES.find(([i]) => i === id)?.[1] || id).join(', ')) : ''}</div>
+        <div>
+          <button type="button" data-verifier="${al.id}">Vérifier</button>
+          <button type="button" data-supprimer-alerte="${al.id}">Supprimer</button>
+        </div>
+      </div>
+      ${al.nouvelles?.length
+        ? `<p class="nouvelles">${al.nouvelles.length} nouvelle${al.nouvelles.length > 1 ? 's' : ''} annonce${al.nouvelles.length > 1 ? 's' : ''} :</p>
+           <div class="grille">${al.nouvelles.map((a) => carte(a)).join('')}</div>`
+        : al.verifieeLe ? '<p class="aide">Rien de nouveau à la dernière vérification.</p>' : ''}
+    </div>`).join('');
+}
+$('#liste-alertes').addEventListener('click', async (e) => {
+  const suppr = e.target.closest('[data-supprimer-alerte]');
+  if (suppr) {
+    alertes = alertes.filter((al) => al.id !== Number(suppr.dataset.supprimerAlerte));
+    ecrire('searchee-alertes', alertes); compteurs(); afficherAlertes();
+    return;
+  }
+  const btn = e.target.closest('[data-verifier]');
+  if (!btn) return;
+  const al = alertes.find((x) => x.id === Number(btn.dataset.verifier));
+  if (!al) return;
+  btn.disabled = true; btn.textContent = 'Recherche en cours…';
+  try {
+    const data = await chercher(al.q, al.sites);
+    al.nouvelles = data.annonces.filter((a) =>
+      !a.statutAchat && !al.vues.includes(a.url) && (!al.prixMax || (a.prix != null && a.prix <= al.prixMax)));
+    al.vues = [...new Set([...al.vues, ...data.annonces.map((a) => a.url)])];
+    al.verifieeLe = new Date().toISOString();
+    ecrire('searchee-alertes', alertes);
+  } catch {
+    al.nouvelles = [];
+  }
+  afficherAlertes();
+});
+
+/* ---------- photo (en bas de l'accueil) ---------- */
+// 2.3.5 : plus aucun modèle local (Chrome interdit le code distant aux
+// extensions, ça plantait). Dès la photo choisie, identification
+// visuelle directe, dans le flux Searchee, sans bouton séparé et sans
+// message technique. Si l'envoi direct bloque, repli simple : partage
+// du téléphone, sinon photo prête + page d'identification ouverte.
+const URL_PRIX_LIB = new URL('./photo/prix.mjs', document.currentScript?.src || location.href).href;
+let photoFichier = null;
+let photoIdentification = null;
+let photoPrixDemande = null;
+let photoJeton = 0;
+// 4.2.4 : pendant la recherche photo, le panneau ne montre QUE le
+// petit logo IA animé. Jeton anti-course : fermer ou relancer une
+// photo invalide l'ancien résultat (jamais d'affichage en retard).
+function photoChargement(actif) {
+  const panneau = $('#panneau-photo');
+  panneau?.classList.toggle('photo-en-cours', !!actif);
+  const zone = $('#photo-chargement');
+  if (zone) zone.hidden = !actif;
+}
+function photoDebut() { photoChargement(true); return ++photoJeton; }
+function photoFin(jeton) { if (jeton === photoJeton) photoChargement(false); }
+// Requête « objets similaires » : catégorie + matière/style, sans
+// marque ni code modèle. Ex. chaise bois ancienne -> estimation
+// d'après des chaises similaires quand le modèle exact est inconnu.
+function requeteSimilairePhoto(texte) {
+  const t = String(texte || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const categories = ['chaise','fauteuil','canape','table','bureau','commode','armoire','buffet','etagere','bibliotheque','lit','matelas','lampe','lampadaire','miroir','tapis','vase','horloge','pendule','velo','trottinette','poussette','guitare','piano','violon','console','telephone','smartphone','ordinateur','television','casque','ecouteurs','montre','sac','chaussures','manteau','robe','machine a laver','refrigerateur','four','aspirateur','cafetiere'];
+  const precisions = ['bois massif','bois','cuir','metal','marbre','rotin','osier','velours','tissu','ancien','ancienne','vintage','antique','scandinave','industriel','rustique','moderne','electrique','sans fil'];
+  const cat = categories.find((c) => new RegExp('\\b' + c.replace(/ /g, '\\s+') + 's?\\b').test(t));
+  if (!cat) return '';
+  const mots = [cat, ...precisions.filter((m) => new RegExp('\\b' + m.replace(/ /g, '\\s+') + '\\b').test(t))];
+  return [...new Set(mots.join(' ').split(' '))].join(' ');
+}
+window.__searcheeRequeteSimilairePhoto = requeteSimilairePhoto;
+
+// 4.3.0 : photo intelligente — si l'identification hésite entre
+// l'objet complet et une pièce/coque seule (« capot supérieur de… »,
+// « dossier de chaise »…), on DEMANDE avant de donner un prix, car
+// le prix n'a rien à voir. Le choix relance la recherche de prix
+// sur la bonne requête (complet ou pièce seule).
+function ambiguitePhoto(id) {
+  const nom = String(id?.nom || '').trim();
+  if (!nom) return null;
+  const titres = (id?.titres || []).join(' ');
+  const sansAccents = (x) => String(x).toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const n = sansAccents(nom), tout = sansAccents(nom + ' ' + titres);
+  // Pièces / coques / parties qui changent complètement le prix.
+  const pieces = [
+    [/capot( superieur| inferieur)?|coque|chassis|boitier|couvercle|carcasse|carter/, 'le capot / la coque'],
+    [/ecran seul|dalle|vitre|tactile seul/, "l'écran seul"],
+    [/batterie seule|batterie de remplacement/, 'la batterie seule'],
+    [/carte mere|carte graphique seule|processeur seul/, 'la pièce électronique seule'],
+    [/dossier( de| pour)?|assise( de| pour)?|pied( de| pour)?|accoudoir|coussin( de| pour)?/, 'une pièce du meuble'],
+    [/cadre( de| pour)?|roue( de| pour)?|fourche/, 'une pièce du vélo'],
+    [/housse|etui|protection|chargeur seul|manette seule/, "l'accessoire seul"],
+    [/piece detachee|pour pieces|piece de rechange/, 'une pièce détachée'],
+  ];
+  const piece = pieces.find(([re]) => re.test(n));
+  // Aussi : les résultats se partagent entre pièce et objet complet.
+  const partTitres = pieces.some(([re]) => re.test(tout));
+  if (!piece && !partTitres) return null;
+  if (!piece && id?.niveau === 'sur') return null; // net : pas de question inutile
+  // Objet complet déduit : on enlève les mots de pièce du nom.
+  const complet = nom
+    .replace(/^(capot( supérieur| inférieur)?|coque|châssis|boîtier|couvercle|carcasse|carter|écran seul|dalle|vitre|batterie( seule| de remplacement)?|carte mère|dossier|assise|pied|accoudoir|coussin|cadre|roue|fourche|housse|étui|protection|chargeur seul|manette seule|pièce détachée|pièce de rechange)\s+(de|du|des|pour|d['’])\s+/i, '')
+    .replace(/\b(capot|coque|châssis|boîtier|couvercle|seul|seule|uniquement)\b/gi, '')
+    .replace(/\s+/g, ' ').trim();
+  const base = complet.length >= 3 ? complet : nom;
+  const famille = /ordinateur|macbook|pc portable|laptop|notebook|imac/.test(tout) ? "l'ordinateur"
+    : /iphone|smartphone|telephone|galaxy|pixel/.test(tout) ? 'le téléphone'
+    : /ps5|ps4|xbox|switch|console|playstation/.test(tout) ? 'la console'
+    : /chaise|fauteuil|canape|table|bureau|commode|armoire|buffet|etagere|lit\b|meuble/.test(tout) ? 'le meuble'
+    : /velo|trottinette/.test(tout) ? 'le vélo'
+    : "l'objet";
+  const capotVu = /capot|coque|ferme|closed/.test(tout);
+  const pieceLabel = piece ? piece[1]
+    : capotVu ? 'le capot / la coque' : 'une pièce seule';
+  return {
+    question: famille === "l'ordinateur" && capotVu
+      ? `Question avant le prix : sur votre photo, on voit surtout le dessus : s’agit-il de l'ordinateur complet fermé, ou seulement ${pieceLabel} ?`
+      : `Question avant le prix : sur votre photo, s’agit-il de ${famille} complet, ou seulement ${pieceLabel} ?`,
+    choix: [
+      { label: `${famille.replace(/^l/, 'L')} complet`, requete: base, nom: base },
+      { label: `Seulement ${pieceLabel}`,
+        requete: piece ? nom : capotVu ? `capot ${base}` : nom,
+        nom: piece ? nom : capotVu ? `Capot de ${base}` : nom },
+      { label: 'Je ne sais pas', requete: base, nom: base, incertain: true },
+    ],
+  };
+}
+window.__searcheeAmbiguitePhoto = ambiguitePhoto;
+
+// 4.3.1 : question intelligente AVANT le prix, en général — pas
+// seulement complet/pièce. Une seule question, celle qui change le
+// plus le prix pour CET objet (souris : gaming/bureautique, filaire/
+// sans fil, ou récepteur inclus si le modèle est net ; téléphone :
+// stockage ou écran ; console : manette/boîte ; chaise : une ou
+// lot…). Toujours un choix « Donnez-moi le prix directement » pour
+// ne jamais bloquer. La réponse modifie vraiment la requête de prix.
+function questionPhoto(id) {
+  const ambiguite = ambiguitePhoto(id);
+  if (ambiguite) return ambiguite;
+  const nom = String(id?.nom || '').trim();
+  if (!nom) return null;
+  const sansAccents = (x) => String(x).toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const n = sansAccents(nom);
+  const tout = sansAccents(nom + ' ' + (id?.titres || []).join(' '));
+  const direct = { label: 'Donnez-moi le prix directement', requete: nom, nom, direct: true };
+  // Électronique : toujours pouvoir dire HS / pour pièces avant le
+  // prix, car un appareil qui marche et un HS n'ont pas le même prix.
+  const electronique = /souris|mouse|clavier|iphone|smartphone|telephone|galaxy|pixel|redmi|ps5|ps4|xbox|switch|console|playstation|casque|ecouteurs|airpods|television|tv\b|ecran|moniteur|ordinateur|macbook|pc portable|laptop|notebook|imac|appareil photo|camera|montre connectee|enceinte|drone|imprimante|aspirateur|machine a cafe|nespresso|dyson|robot|tablette|ipad/.test(tout);
+  const faire = (question, choix, aide) => {
+    if (!electronique) return { question,
+      aide: aide || 'Une seule question : votre réponse change le prix, nous préférons donc vous la poser avant.',
+      choix: [...choix, direct] };
+    // État électronique, toujours les mêmes options : Marche bien
+    // (les choix ci-dessus, ou le choix explicite quand la question
+    // ne porte que sur l'état) / Bug ou défaut / HS / Je sais pas.
+    const deja = (re) => choix.some((x) => re.test(x.label));
+    const etat = [];
+    if (!deja(/bug|défaut|defaut/i)) etat.push(
+      { label: 'Défaut', requete: `${nom} defaut bug`, nom: `${nom} avec défaut` });
+    if (!deja(/^HS/i)) etat.push(
+      { label: 'HS', requete: `${nom} HS pour pieces`, nom: `${nom} HS / pour pièces` });
+    if (!deja(/je (ne )?sais pas/i)) etat.push(
+      { label: 'Je ne sais pas', requete: nom, nom, incertain: true });
+    return { question: /fonctionne|marche|HS/.test(question) ? question
+        : question.replace(/\s*\?$/, '') + ' Et fonctionne-t-il bien, présente-t-il un défaut, ou est-il HS ?',
+      aide: aide || 'S’il fonctionne bien, touchez votre cas ci-dessus. Sinon : Défaut, HS, ou Je ne sais pas. Le prix change complètement.',
+      choix: [...choix, ...etat] };
+  };
+  const c = (label, ajout, nomAffiche) => ({ label,
+    requete: ajout ? `${nom} ${ajout}` : nom, nom: nomAffiche || (ajout ? `${nom} ${ajout}` : nom) });
+  if (/\bhs\b|en panne|pour pieces|ne fonctionne plus|defectueux/.test(n)) {
+    const propre = nom.replace(/\b(HS|en panne|pour pièces|pour pieces|défectueux|defectueux)\b/gi, '').replace(/\s+/g, ' ').trim() || nom;
+    return faire(`Question avant le prix : fonctionne-t-il bien, présente-t-il un défaut, ou est-il HS ?`,
+      [{ label: 'Fonctionne bien', requete: propre, nom: propre },
+       { label: 'Défaut', requete: `${propre} defaut bug`, nom: `${propre} avec défaut` },
+       { label: 'HS', requete: `${propre} HS pour pieces`, nom: `${propre} HS / pour pièces` },
+       { label: 'Je ne sais pas', requete: propre, nom: propre, incertain: true }]);
+  }
+  // Modèle hésitant entre propositions vraiment différentes : le
+  // plus intelligent est de demander lequel, avant tout prix.
+  const alts = (id?.alternatives || []).filter((a) => a?.nom && a?.requete);
+  if (id?.niveau === 'hesitant' && alts.length > 1 && !id?.similaire) {
+    return faire(`Question avant le prix : sur votre photo, de quel modèle s’agit-il ?`,
+      alts.slice(0, 3).map((a) => ({ label: a.nom, requete: a.requete, nom: a.nom })),
+      'Nous hésitons entre ces modèles et le prix n\'est pas le même : indiquez-nous lequel, nous vous donnerons le prix adapté.');
+  }
+  // Souris : type + connexion si générique, complétude si modèle net.
+  if (/\bsouris\b|mouse/.test(tout)) {
+    const gaming = /gaming|gamer|pro x|superlight|viper|deathadder|g502|g pro|mx master|mx anywhere/.test(tout);
+    const sansFil = /sans fil|wireless|bluetooth|superlight|mx master|mx anywhere/.test(tout);
+    const filaire = /filaire|wired|cable/.test(tout);
+    if (!gaming && !sansFil && !filaire) return faire(
+      `Question avant le prix : c'est une souris gaming ou bureautique, sans fil ou filaire ?`,
+      [c('Gaming sans fil', 'gaming sans fil'), c('Gaming filaire', 'gaming filaire'),
+       c('Bureautique sans fil', 'bureautique sans fil'), c('Bureautique filaire', 'bureautique filaire')]);
+    return faire(`Question avant le prix : avez-vous aussi le récepteur USB et le câble, ou la souris seule ?`,
+      [c('Souris seule', '', nom),
+       { label: 'Avec récepteur USB / câble', requete: `${nom} avec recepteur usb cable`, nom: `${nom} avec récepteur/câble` },
+       { label: 'Avec boîte et accessoires', requete: `${nom} complet boite accessoires`, nom: `${nom} complet avec boîte` }]);
+  }
+  if (/iphone|smartphone|telephone|galaxy|pixel|redmi/.test(n)) {
+    if (!/\b(64|128|256|512)\s*(go|gb)\b|1\s*to/.test(n)) return faire(
+      `Question avant le prix : quelle est sa capacité de stockage ?`,
+      ['64 Go','128 Go','256 Go','512 Go'].map((x) => c(x, x)));
+    return faire(`Question avant le prix : l'écran est intact, ou cassé / rayé ?`,
+      [c('Écran intact', '', nom),
+       { label: 'Écran cassé', requete: `${nom} ecran casse`, nom: `${nom} écran cassé` },
+       { label: 'Batterie fatiguée', requete: `${nom} batterie a changer`, nom: `${nom} batterie à changer` }]);
+  }
+  if (/ps5|ps4|xbox|switch|console|playstation/.test(n)) return faire(
+    `Question avant le prix : c'est la console seule, ou avec manette et boîte ?`,
+    [c('Console seule', 'console seule'),
+     { label: 'Avec manette', requete: `${nom} avec manette`, nom: `${nom} avec manette` },
+     { label: 'Complet avec boîte', requete: `${nom} complet boite manette`, nom: `${nom} complet avec boîte` }]);
+  if (/casque|ecouteurs|airpods|headphones|earbuds/.test(tout)) return faire(
+    `Question avant le prix : avez-vous le boîtier / chargeur avec, ou seulement le casque / les écouteurs ?`,
+    [c('Seulement le casque / les écouteurs', '', nom),
+     { label: 'Avec boîtier / chargeur', requete: `${nom} avec boitier chargeur`, nom: `${nom} avec boîtier/chargeur` },
+     { label: 'Complet avec boîte', requete: `${nom} complet boite`, nom: `${nom} complet avec boîte` }]);
+  if (/chaise|fauteuil/.test(n)) return faire(
+    `Question avant le prix : c'est une seule chaise / un seul fauteuil, ou un lot ?`,
+    [c('Un seul', '', nom),
+     { label: 'Lot de 2', requete: `lot 2 ${nom}`, nom: `Lot de 2 — ${nom}` },
+     { label: 'Lot de 4 ou plus', requete: `lot 4 ${nom}`, nom: `Lot de 4+ — ${nom}` }]);
+  if (/canape|table|commode|armoire|buffet|etagere|bibliotheque|bureau|lit\b|matelas/.test(n)) return faire(
+    `Question avant le prix : c'est en bon état prêt à utiliser, ou à restaurer / avec défauts ?`,
+    [c('Bon état, prêt à utiliser', '', nom),
+     { label: 'À restaurer', requete: `${nom} a restaurer`, nom: `${nom} à restaurer` },
+     { label: 'Avec défauts visibles', requete: `${nom} defauts`, nom: `${nom} avec défauts` }]);
+  if (/velo|trottinette/.test(n)) {
+    if (!/electrique/.test(n)) return faire(
+      `Question avant le prix : c'est électrique ou classique ?`,
+      [c('Électrique', 'electrique'), c('Classique, sans moteur', '', nom)]);
+    return faire(`Question avant le prix : la batterie tient encore bien la charge ?`,
+      [c('Batterie en bon état', '', nom),
+       { label: 'Batterie fatiguée', requete: `${nom} batterie fatiguee`, nom: `${nom} batterie fatiguée` }]);
+  }
+  if (/television|tv\b|ecran|moniteur/.test(n)) {
+    if (!/\b(24|27|32|43|50|55|65|75)\s*(pouces|")/.test(n)) return faire(
+      `Question avant le prix : quelle est la taille de l’écran ?`,
+      ['24 pouces','27 pouces','32 pouces','43 pouces','55 pouces'].map((x) => c(x, x)));
+  }
+  if (/ordinateur|macbook|pc portable|laptop|notebook|imac/.test(n)) {
+    // Ordinateur fermé photographié par le dessus : on ne voit que
+    // le capot, impossible de savoir si c'est la machine complète
+    // ou le capot/coque seul. Si l'identification n'est pas nette
+    // ou parle de capot/fermé, on demande, adapté à l'incertitude.
+    const capotVu = /capot|coque|ferme|closed|dessus|superieur/.test(tout);
+    if (capotVu || id?.niveau !== 'sur') return faire(
+      `Question avant le prix : sur votre photo, on voit surtout le dessus : s’agit-il de l'ordinateur complet fermé, ou seulement le capot / la coque ?`,
+      [{ label: "L'ordinateur complet", requete: nom, nom },
+       { label: 'Seulement le capot / la coque', requete: `capot ${nom}`, nom: `Capot de ${nom}` },
+       { label: 'Je ne sais pas', requete: nom, nom, incertain: true }],
+      'Fermé, on ne voit que le capot : le prix d\'un ordinateur complet et celui d\'un capot seul n\'ont rien à voir, nous vous posons donc la question avant.');
+    return faire(
+    `Question avant le prix : fonctionne-t-il bien, présente-t-il un défaut (batterie, écran, lenteur), ou est-il HS ?`,
+    [{ label: 'Fonctionne bien', requete: nom, nom },
+     { label: 'Défaut', requete: `${nom} defaut bug`, nom: `${nom} avec défaut` },
+     { label: 'HS', requete: `${nom} HS pour pieces`, nom: `${nom} HS / pour pièces` },
+     { label: 'Je ne sais pas', requete: nom, nom, incertain: true }]);
+  }
+  if (/appareil photo|camera|objectif/.test(n)) return faire(
+    `Question avant le prix : c'est le boîtier seul, ou avec un objectif ?`,
+    [c('Boîtier seul', 'boitier seul'),
+     { label: 'Avec objectif', requete: `${nom} avec objectif`, nom: `${nom} avec objectif` },
+     { label: 'Kit complet avec accessoires', requete: `${nom} kit complet`, nom: `${nom} kit complet` }]);
+  if (/montre/.test(n)) return faire(
+    `Question avant le prix : c'est une montre connectée ou classique, et avez-vous le chargeur / la boîte ?`,
+    [c('Montre seule', '', nom),
+     { label: 'Avec chargeur', requete: `${nom} avec chargeur`, nom: `${nom} avec chargeur` },
+     { label: 'Complète avec boîte', requete: `${nom} complet boite`, nom: `${nom} complète avec boîte` }]);
+  if (/clavier/.test(tout)) return faire(
+    `Question avant le prix : c'est un clavier gaming mécanique ou bureautique, sans fil ou filaire ?`,
+    [c('Gaming mécanique', 'gaming mecanique'), c('Bureautique sans fil', 'bureautique sans fil'),
+     c('Bureautique filaire', 'bureautique filaire')]);
+  if (/guitare|piano|violon|synthe|ampli/.test(n)) return faire(
+    `Question avant le prix : avez-vous l’étui / les accessoires avec, ou l’instrument seul ?`,
+    [c('Instrument seul', '', nom),
+     { label: 'Avec étui / accessoires', requete: `${nom} avec etui accessoires`, nom: `${nom} avec étui/accessoires` }]);
+  // Repli général intelligent : complétude, ce qui change le plus
+  // souvent le prix d'occasion, sans question absurde par objet.
+  return faire(`Question avant le prix : sur votre photo, s’agit-il de l'objet seul, ou avec ses accessoires et sa boîte ?`,
+    [c('Objet seul', '', nom),
+     { label: 'Avec accessoires', requete: `${nom} avec accessoires`, nom: `${nom} avec accessoires` },
+     { label: 'Complet avec boîte', requete: `${nom} complet boite accessoires`, nom: `${nom} complet avec boîte` }]);
+}
+window.__searcheeQuestionPhoto = questionPhoto;
+let photoAmbiguiteEnCours = null;
+function afficherQuestionPhoto(ambiguite) {
+  photoAmbiguiteEnCours = ambiguite;
+  photoChargement(false);
+  $('#photo-resultat-direct').innerHTML =
+    `<div class="gros">${esc(ambiguite.question)}</div>` +
+    '<p class="aide">' + esc(ambiguite.aide || 'Le prix change complètement selon votre réponse, nous préférons donc vous poser la question.') + '</p>' +
+    '<div class="photo-choix">' +
+    ambiguite.choix.map((c, i) =>
+      `<button type="button" data-photo-choix="${i}">${esc(c.label)}</button>`).join('') +
+    '</div>';
+  $('#photo-resultat-direct').hidden = false;
+  try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
+}
+
+function extraireNomIdentification(html) {
+  const propre = (s) => String(s || '').replace(/<[^>]+>/g, ' ')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+  const candidats = [];
+  for (const m of String(html).matchAll(/data-title="([^"]{3,90})"/g)) candidats.push(m[1]);
+  for (const m of String(html).matchAll(/"title":"([^"]{3,90})"/g)) candidats.push(m[1]);
+  const og = String(html).match(/property="og:title" content="([^"]{3,90})"/);
+  if (og) candidats.push(og[1]);
+  return candidats.map(propre).filter(Boolean);
+}
+// 2.4.1 : identification par consensus. Avant, le premier titre venu
+// gagnait (souvent générique ou un accessoire). Maintenant : nettoyage
+// (prix, sites, « acheter »…), fréquence des mots entre résultats,
+// codes modèle et marques valorisés, accessoires/génériques pénalisés.
+// Niveau de confiance honnête selon l'accord entre résultats.
+function nomDepuisTitres(titres) {
+  const generiques = /^(google|search|recherche|résultats|results|images|exact matches|visual matches|all|tous|produits|products|shopping|correspondances|visually similar|related|plus|voir|avis|reviews|accueil|menu|connexion|panier)/i;
+  const sites = /\b(amazon|ebay|leboncoin|vinted|fnac|darty|boulanger|cdiscount|rakuten|back ?market|idealo|kelkoo|wikipedia|youtube|pinterest|instagram|facebook|tiktok)\b/gi;
+  const marques = /\b(sony|microsoft|nintendo|samsung|apple|xiaomi|logitech|jbl|bose|dyson|philips|lg|hp|dell|lenovo|asus|acer|msi|canon|nikon|gopro|garmin|soundcore|anker|razer|corsair|steelseries|hyperx|sega|atari|lego|ikea|herman miller|vitra|knoll)\b/i;
+  const accessoire = /\b(coque|housse|étui|etui|chargeur|câble|cable|support|protection|verre trempé|adaptateur|remplacement|compatible avec|pour iphone|pour samsung|miniature|maquette|réplique|replique|imitation|jouet|affiche|poster|autocollant|sticker|décoration|decoration|pièce détachée|piece detachee|boîte vide|boite vide|notice seule)\b/i;
+  const nettoyer = (brut) => String(brut || '')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/\s*[-|–]\s*(google|search|recherche).*$/i, '')
+    .replace(/\b\d{1,4}([.,]\d{2})?\s*(€|eur|\$|£)\b/gi, '')
+    .replace(sites, '')
+    .replace(/\b(acheter|buy|commander|livraison gratuite|en stock|occasion|reconditionné|prix|avis|test|comparatif|meilleur prix)\b/gi, '')
+    .replace(/^(affiche|poster|miniature|maquette|réplique|replique|jouet|autocollant|sticker)\s+/i, '')
+    .replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ')
+    .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '').trim();
+  const propres = [];
+  for (const brut of titres || []) {
+    const nom = nettoyer(brut);
+    if (nom.length >= 3 && nom.length <= 80 && !generiques.test(nom)
+        && /[a-zà-ÿ]/i.test(nom)
+        && !propres.some(x => x.toLowerCase() === nom.toLowerCase()))
+      propres.push(nom);
+  }
+  if (!propres.length) return null;
+  const tokensDe = (s) => s.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  const freq = new Map();
+  for (const nom of propres)
+    for (const w of new Set(tokensDe(nom)))
+      if (w.length >= 3) freq.set(w, (freq.get(w) || 0) + 1);
+  const scorer = (nom, rang) => {
+    const tokens = [...new Set(tokensDe(nom))].filter(w => w.length >= 3);
+    let score = tokens.reduce((n, w) => n + Math.min(4, (freq.get(w) || 1) - 1) * 2, 0);
+    if (tokens.some(w => /[a-z]/.test(w) && /\d/.test(w) && w.length >= 4)) score += 5; // code modèle
+    if (tokens.some(w => /^\d{2,4}(go|gb|to|tb|pouces|cm|mm|w)$/.test(w))) score += 2; // capacité/taille
+    if (/\b(pro|max|ultra|plus|mini|se|xl|slim|digital|oled|wireless|bluetooth)\b/i.test(nom)) score += 2; // variante précise
+    if (marques.test(nom)) score += 4;
+    if (/^(produit|objet|article|appareil|accessoire|modele|model|item)\b/i.test(nom)) score -= 6;
+    if (accessoire.test(nom)) score -= 12;
+    if (nom.length > 55) score -= 3;
+    if (tokens.length <= 1) score -= 4;
+    score += Math.max(0, 6 - rang); // les premiers résultats comptent plus
+    return score;
+  };
+  const classes = propres.map((nom, i) => ({ nom, score: scorer(nom, i) }))
+    .sort((x, y) => y.score - x.score);
+  const meilleur = classes[0];
+  const tokensMeilleur = new Set(tokensDe(meilleur.nom).filter(w => w.length >= 3));
+  const accord = propres.filter(nom =>
+    tokensDe(nom).filter(w => tokensMeilleur.has(w)).length >= Math.min(2, tokensMeilleur.size)).length;
+  const marge = meilleur.score - (classes[1]?.score ?? -99);
+  const niveau = accord >= 4 && meilleur.score >= 14 && marge >= 3 ? 'sur'
+    : accord >= 2 && marge >= 1 ? 'probable' : 'hesitant';
+  const alternatives = [];
+  for (const c of classes) {
+    // Alternatives vraiment différentes : code modèle / variante, pas
+    // trois fois le même nom avec un mot en plus.
+    const cle = tokensDe(c.nom).filter(w => /\d/.test(w)
+      || /^(pro|max|ultra|plus|mini|se|xl|slim|digital|oled)$/.test(w)).join(' ')
+      || tokensDe(c.nom).slice(0, 3).join(' ');
+    if (!alternatives.some(a => tokensDe(a.nom).slice(0, 3).join(' ') === cle))
+      alternatives.push({ nom: c.nom, requete: c.nom });
+    if (alternatives.length >= 4) break;
+  }
+  return { nom: meilleur.nom, requete: meilleur.nom, niveau, alternatives,
+    avertissement: niveau === 'sur'
+      ? 'Identification nette d’après votre photo.'
+      : 'Identifié d’après votre photo. Si ce n’est pas le bon modèle, touchez une autre proposition ou écrivez son nom.' };
+}
+async function fichierEnBase64(fichier) {
+  const buf = new Uint8Array(await fichier.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+// Photo réduite avant envoi : plus rapide, identification aussi bonne.
+async function preparerPhoto(fichier, recadrerCentre = false) {
+  try {
+    if (!recadrerCentre && (!fichier || fichier.size < 900000)) return fichier;
+    const bitmap = await createImageBitmap(fichier);
+    // Recadrage central (72 %) : l'objet est presque toujours au centre,
+    // ça enlève le fond qui perturbe l'identification.
+    const sx = recadrerCentre ? bitmap.width * 0.14 : 0;
+    const sy = recadrerCentre ? bitmap.height * 0.14 : 0;
+    const sw = recadrerCentre ? bitmap.width * 0.72 : bitmap.width;
+    const sh = recadrerCentre ? bitmap.height * 0.72 : bitmap.height;
+    const echelle = Math.min(1, 1200 / Math.max(sw, sh));
+    if (!recadrerCentre && echelle >= 1 && fichier.size < 2500000) return fichier;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sw * echelle));
+    canvas.height = Math.max(1, Math.round(sh * echelle));
+    const ctx = canvas.getContext('2d');
+    try { ctx.filter = 'contrast(1.06) saturate(1.05)'; } catch {}
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.82));
+    return blob && (recadrerCentre || blob.size < fichier.size)
+      ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : fichier;
+  } catch { return fichier; }
+}
+async function titresPhoto(fichier) {
+  if (window.SearcheePhotoNative) {
+    const r = await window.SearcheePho
