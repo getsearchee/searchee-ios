@@ -168,6 +168,8 @@ def config(nom, reglages):
 commun_projet = {
     "ALWAYS_SEARCH_USER_PATHS": "NO",
     "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
+    "SDKROOT": "iphoneos",
+    "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
     "SWIFT_VERSION": "5.0",
     "TARGETED_DEVICE_FAMILY": "1",
 }
