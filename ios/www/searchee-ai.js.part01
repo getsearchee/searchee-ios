@@ -1,0 +1,61 @@
+       // synthèse (3 sources max), jamais le déversement multi-angles.
+        const sujetWeb = locale.sujet || question;
+        const resultats = await verifierWeb(sujetWeb).catch(() => null);
+        if (!resultats?.length)
+          return { texte: 'Je n’ai rien trouvé de fiable sur internet pour cette question, et je préfère ne rien inventer. Précisez le produit exact ou lancez une recherche, je comparerai les annonces affichées.',
+            reco: null, modele: 'Searchee-2' };
+        let texteWeb = syntheseLibre(question, resultats.slice(0, 3));
+        texteWeb += secondeCoucheRaisonnement(question, texteWeb, null, visibles, resultats);
+        return { texte: texteWeb, reco: null, modele: 'Searchee-2' };
+      }
+    }
+    const achat = /(lequel|meilleur|moins cher|pas cher|bonne affaire|vaut le coup|compar|choisir|budget|conseil|acheter|negocier|piege|risque|pour qui)/.test(q);
+    // Fonctionnement / identité / calcul : réponse complète directe.
+    if (locale.calcul || locale.fonctionnement || (locale.texte && !locale.sujet && !achat))
+      return { texte: locale.texte, reco: locale.reco || null, modele: 'Searchee-2' };
+    let texte = '', reco = locale.reco || null, sujet = locale.sujet || question;
+    const pratique = reponsePratiqueDeux(question, d, visibles, historique);
+    if (pratique && /(top ?3|rapport qualite|plan|strategie|message au vendeur|ecris|redige|marge|rentable|panne|diagnostic|reparer|checklist|organise|prepare)/.test(q)) {
+      texte = pratique.texte; reco = pratique.reco || reco; sujet = pratique.sujet || sujet;
+    } else if (achat) {
+      const a = analyseDeux(question, d, visibles);
+      if (a) { texte = a.texte; reco = a.reco; sujet = a.sujet; }
+      else {
+        const connaissance = connaissancePour(question);
+        texte = 'Je n’ai pas encore d’annonces connues à croiser pour trancher. Lancez la recherche depuis l’accueil, puis redemandez-moi : je comparerai prix, médiane, risques et alternatives.'
+          + (connaissance ? '\nEn attendant, contrôles ' + connaissance.famille + ' : '
+            + connaissance.controles.join(' ; ') + '.\n' + connaissance.exemple : '');
+      }
+    } else if (locale.texte && !locale.libre) texte = locale.texte;
+    const decision = decisionRecherche(question, locale, visibles);
+    const resultats = decision.besoin ? await verifierWebDeux(sujet, question) : [];
+    if (!texte && resultats.length) {
+      const points = resultats.filter((x) => x.extrait).slice(0, 3)
+        .map((x) => '• ' + x.extrait + ' (' + domaine(x) + ')').join('\n');
+      texte = 'Raisonnement Searchee-2 (preuves filtrées, consensus et contradictions, pas un déversement de résultats) :\nRéponse courte : ' + (points.split('\n')[0] || '').replace(/^• /, '') + '\nPourquoi / preuves, vérifiées sous plusieurs angles :\n' + points
+        + '\nSources : ' + resultats.map((x) => x.titre + ' (' + domaine(x) + ')').join(' · ') + '.';
+    } else if (resultats.length) {
+      texte += '\n\nVérification internet (6 angles, ' + resultats.length + ' source(s) pertinente(s)) :\n'
+        + texteSources(resultats);
+    } else if (texte && decision.besoin) {
+      texte += '\n\n(Vérification internet impossible ou rien de fiable cette fois : je reste sur vos données et ma base de connaissances, sans rien inventer.)';
+    } else if (texte && !decision.besoin) {
+      texte += '\n\n(Pas de recherche internet ici : ' + decision.raison + '.)';
+    }
+    if (texte) texte += secondeCoucheRaisonnement(question, texte, reco, visibles, resultats);
+    if (!texte) texte = 'Je n’ai rien trouvé de fiable, et je préfère ne rien inventer. Reformulez en une phrase précise, ou lancez une recherche puis demandez-moi « lequel est le meilleur ? ».';
+    return { texte, reco, modele: 'Searchee-2' };
+  }
+
+  /* Réponse complète (asynchrone) pour la messagerie. */
+  async function repondre(question, contexte = {}) {
+    const d = contexte.donnees || donnees();
+    const visibles = contexte.visibles
+      || (window.SearcheeAnnoncesVisibles ? window.SearcheeAnnoncesVisibles() : []);
+    const locale = reponseLocale(question, d, visibles, contexte.historique || []);
+    return estDeux() ? repondreDeux(question, locale, d, visibles, contexte.historique || [], contexte)
+      : repondreGratuit(question, locale, d, visibles);
+  }
+
+  window.SearcheeAI = { repondre, reponseLocale, verifierWeb, donnees, AIDE, calculer, modele, estDeux, estUn, CAPACITES, BASE_CONNAISSANCES, ENTRAINEMENT_DEUX, connaissancePour, contraintesQuestion, reponsePratiqueDeux, secondeCoucheRaisonnement, decisionRecherche, routeurQuestion, rendreReponseIA, questionIA, apprendreRetour, connaissancesApprises, filtrerResultats, nettoyerExtrait, syntheseLibre };
+})();
