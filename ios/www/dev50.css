@@ -1,0 +1,82 @@
+/* Searchee 4.1.1 — 50 outils dev (admin seulement, réversibles). */
+.dev50-overlay{position:fixed;inset:0;z-index:29000;background:rgba(0,0,0,.62);
+  display:flex;align-items:center;justify-content:center;padding:14px}
+.dev50-boite{background:var(--surface,#171310);color:var(--text,#f5efe8);
+  border:1px solid var(--border,#3a332c);border-radius:18px;max-width:720px;width:100%;
+  max-height:90vh;overflow:auto;padding:20px;box-sizing:border-box}
+.dev50-boite h3{font-family:'Playfair Display',Georgia,serif;margin:0 0 12px}
+.dev50-boite{position:relative}.dev50-fermer{position:absolute;top:12px;right:12px;
+  width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid var(--border,#3a332c);
+  background:var(--surface,#171310);color:var(--dim,#a99);cursor:pointer;font-size:1rem;line-height:1}
+.dev50-carte{border:1px solid var(--border,#3a332c);border-radius:14px;
+  padding:12px;margin:0 0 10px;overflow-wrap:anywhere}
+.dev50-carte-geante{font-size:2.2rem;padding:40px;text-align:center}
+.dev50-sans-photo{display:grid;place-items:center;height:90px;border-radius:10px;
+  background:var(--accent,#e85d2a);color:#fff;font:800 2.4rem 'Playfair Display',Georgia,serif}
+.dev50-grille-cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.dev50-photo-test{max-width:100%;min-height:80px}
+.dev50-photo-enorme{width:2000px;max-width:none}
+.dev50-qr{width:240px;height:240px;background:#fff;border-radius:12px}
+.dev50-erreur-geante{font-size:2rem;font-weight:800;color:#e5484d;overflow-wrap:anywhere}
+.dev50-graphique{display:flex;align-items:flex-end;gap:4px;height:180px;
+  border-bottom:2px solid var(--border,#3a332c);overflow-x:auto}
+.dev50-graphique i{flex:1 0 22px;background:var(--accent,#e85d2a);border-radius:4px 4px 0 0;
+  position:relative;min-height:4px}
+.dev50-graphique b{position:absolute;top:-1.3em;left:0;font-size:.62rem;font-style:normal;white-space:nowrap}
+.dev50-grille-logos{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:10px}
+.dev50-grille-logos figure{margin:0;text-align:center}
+.dev50-grille-logos img{width:64px;height:64px;border-radius:14px}
+.dev50-badge{position:fixed;left:10px;bottom:76px;z-index:28000;
+  background:var(--surface,#171310);color:var(--text,#f5efe8);
+  border:1px solid var(--accent,#e85d2a);border-radius:999px;padding:6px 12px;
+  font-size:.8rem;font-weight:700}
+.dev50-secret{position:fixed;right:12px;bottom:76px;z-index:28000;
+  background:var(--accent,#e85d2a);color:var(--on-accent,#fff);border:none;
+  border-radius:999px;padding:12px 16px;font:700 .9rem 'Playfair Display',Georgia,serif;cursor:pointer}
+.dev50-confettis{position:fixed;inset:0;z-index:29500;pointer-events:none;overflow:hidden}
+.dev50-confetti{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;
+  animation:dev50-chute 2.6s ease-in both}
+@keyframes dev50-chute{to{transform:translateY(108vh) rotate(720deg);opacity:.85}}
+/* Effets réversibles (classes posées sur body, admin seulement). */
+body.dev50-nb img{filter:grayscale(1)}
+body.dev50-flou img{filter:blur(6px)}
+body.dev50-inverse{filter:invert(1) hue-rotate(180deg)}
+body.dev50-arc{animation:dev50-arc-en-ciel 4s linear infinite}
+@keyframes dev50-arc-en-ciel{to{filter:hue-rotate(360deg)}}
+body.dev50-texte-geant{font-size:150%}
+body.dev50-texte-petit{font-size:70%}
+body.dev50-boutons-geants button{padding:22px 30px!important;font-size:1.35rem!important}
+body.dev50-boutons-minuscules button{padding:2px 6px!important;font-size:.65rem!important}
+body.dev50-anim-lente *,body.dev50-anim-lente *::before,body.dev50-anim-lente *::after{
+  animation-duration:6s!important;transition-duration:2.5s!important}
+body.dev50-anim-rapide *,body.dev50-anim-rapide *::before,body.dev50-anim-rapide *::after{
+  animation-duration:.05s!important;transition-duration:.05s!important}
+body.dev50-anim-zero *,body.dev50-anim-zero *::before,body.dev50-anim-zero *::after{
+  animation:none!important;transition:none!important}
+body.dev50-zones button,body.dev50-zones a,body.dev50-zones input,body.dev50-zones select{
+  outline:3px solid #e5484d!important;outline-offset:1px}
+body.dev50-grille::after{content:'';position:fixed;inset:0;z-index:27000;pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(229,72,77,.35) 0 1px,transparent 1px 10px),
+  repeating-linear-gradient(90deg,rgba(229,72,77,.35) 0 1px,transparent 1px 10px)}
+@media (prefers-reduced-motion:reduce){.dev50-confetti{animation:none;display:none}
+  body.dev50-arc{animation:none}}
+.promo-banniere{position:fixed;left:12px;right:12px;bottom:84px;z-index:26000;
+  display:flex;gap:10px;align-items:center;justify-content:space-between;
+  background:var(--surface,#171310);color:var(--text,#f5efe8);
+  border:1px solid var(--accent,#e85d2a);border-radius:16px;padding:12px 14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:.95rem}
+.promo-banniere button{font:inherit;border-radius:999px;padding:8px 14px;cursor:pointer;
+  border:1px solid var(--accent,#e85d2a);background:var(--accent,#e85d2a);
+  color:var(--on-accent,#fff);font-weight:700;white-space:nowrap}
+.promo-banniere [data-promo-banniere-fermer]{background:transparent;color:inherit;
+  border:none;font-size:1.2rem;padding:4px 8px}
+.evenement-accueil{display:inline-block;margin:8px auto;padding:8px 16px;
+  border:1px solid var(--accent,#e85d2a);border-radius:999px;
+  color:var(--accent,#e85d2a);font-weight:800;text-align:center}
+.carte-cadeau{border:2px solid var(--accent,#e85d2a);border-radius:18px;
+  padding:18px;margin-top:12px;text-align:center}
+.carte-cadeau textarea{width:100%;box-sizing:border-box}
+.reglement-liste{line-height:1.55;padding-left:1.3rem}
+.plus-reglement-liste{line-height:1.55;padding-left:1.3rem;max-height:46vh;overflow:auto}
+.plus-reglement-case{display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-weight:700}
+.plus-panneau-reglement,.plus-panneau-banni{z-index:31000}
