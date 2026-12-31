@@ -1,0 +1,1040 @@
+/* Searchee AI — moteur de questions partagé.
+   Utilisé par la conversation Searchee AI de la messagerie (et
+   disponible pour « Demander à Searchee AI ») : fonctionnement de
+   l'application, données locales de l'utilisateur (favoris, panier,
+   alertes, centres d'intérêt, annonces du jour, annonces affichées),
+   conseil d'achat, puis vérification sur internet via le moteur web
+   de Searchee (sources citées, rien d'inventé). Aucune clé, aucun
+   compte : si le web est bloqué, on le dit. */
+(() => {
+  'use strict';
+  const norm = (s) => String(s || '').normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').toLowerCase();
+  const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const prixTxt = (v) => typeof v === 'number'
+    ? Math.round(v).toLocaleString('fr-FR') + ' €' : (v ? String(v) : '');
+
+  /* ---------- Fonctionnement : base de connaissances ---------- */
+  const AIDE = [
+    [/comment.*(cherch|fonctionn)|chercher une annonce|faire une recherche|recherche occasion/,
+      'Pour chercher : écrivez ce que vous souhaitez dans la barre de l’accueil (par exemple « table en bois » ou « vélo de ville »), puis touchez Rechercher. Searchee regarde toutes les plateformes d’occasion, retire les accessoires vendus seuls et les annonces qui ne correspondent pas à votre recherche, puis met en avant les meilleures offres. « Où chercher ? » vous permet de choisir autant de sites que vous le souhaitez, sans limite ; aucun site coché signifie tous les sites.'],
+    [/recherche neuf|acheter neuf|prix neuf|neuf ou occasion/,
+      '« Recherche neuf » (bouton violet) cherche le même produit neuf chez les marchands, prix triés, ruptures de stock en dernier et signalées. Depuis une annonce, « Voir en neuf » / « Voir en occasion » bascule d’un mode à l’autre avec la même recherche.'],
+    [/photo|photograph|image.*cherch|reconna/,
+      'Recherche par photo : bouton Photo en bas au centre, prenez ou choisissez une photo. Searchee identifie le produit en arrière-plan et vous montre directement le prix neuf et les prix selon l’état (comme neuf, très bon état, bon état…). Si le modèle exact est introuvable, il estime d’après des objets similaires (par exemple des chaises en bois similaires) en le disant clairement. Avant le prix, il vous pose une question adaptée à l’objet (souris gaming ou bureautique, sans fil ou filaire ; objet complet ou pièce/coque seule ; une chaise ou un lot ; stockage d’un téléphone ; électronique : il fonctionne ou HS…), avec toujours « Donnez-moi le prix directement », puis donne le prix selon votre réponse. Ensuite, « Je l’ai acheté » ajoute l’objet à votre liste d’achat.'],
+    [/code.?barres|ean|scanner/,
+      'Code-barres : l’icône en haut à droite de l’accueil, juste à côté du bouton Searchee AI (toujours visible, même sans Plus, il ouvre ma conversation). Visez le code avec la caméra, la recherche démarre automatiquement. Si la caméra ne fonctionne pas, vous pouvez photographier le code ou saisir les chiffres.'],
+    [/vocal|voix|micro|parler/,
+      'Recherche vocale : le micro dans la barre de recherche, juste avant « Rechercher ». Dites ce que vous cherchez : le texte s’affiche et la recherche démarre.'],
+    [/annonces du jour|centre.?d.interet|interets|surveiller|alerte|notification|prevenir/,
+      'Annonces du jour (dans le Menu ☰) : ajoutez vos centres d’intérêt, Searchee vous montre chaque jour les meilleures annonces pour chacun et vous prévient par notification quand une nouveauté arrive (réglable : son, vibration, heures calmes dans Paramètres). Les alertes de recherche font pareil pour une recherche précise, avec un prix maximum si vous le souhaitez.'],
+    [/favori/,
+      'Favoris : le cœur sur une annonce. Je les surveille pour vous dans cette conversation : vendu ou réservé, baisse de prix, rappel si un favori reste enregistré depuis longtemps. Vous les retrouvez dans Menu ☰ → Favoris, et sur la Carte.'],
+    [/panier|enregistr|liste d.achat|budget/,
+      'Panier : ajoutez les annonces que vous envisagez, le total s’affiche en gros en haut du panier, et vous achetez sur le site du vendeur (jamais dans Searchee). Enregistrés = annonces mises de côté. « Ma liste d’achat » sert de budget : dès qu’un objet y entre, un bouton avec badge rouge apparaît en haut de l’accueil ; ouvrez-le pour ajouter ce qui manque, puis « Terminer les achats » range la session dans Menu ☰ → Mes achats (historique).'],
+    [/messagerie|message|connect|leboncoin.*compte|vinted.*compte|ecrire au vendeur|contacter/,
+      'Messagerie : onglet en bas à droite. « Connecter une plateforme » en bas de la liste relie Leboncoin, Vinted, eBay, Facebook Marketplace et Etsy — connexion une fois sur la page officielle dans Searchee (si le bouton Google/Apple est refusé dans l’application, utilisez l’e-mail et le mot de passe sur cette page officielle), aucun mot de passe n’est demandé ni conservé par Searchee. Si vous ne vous souvenez plus de l’adresse e-mail du compte, touchez « Aide e-mail » sur la plateforme dans Connecter une plateforme : un guide permet de la retrouver dans son application (Leboncoin : compte → Paramètres → Informations personnelles ; Vinted : profil → Paramètres → Paramètres du compte ; eBay : Mon eBay → Compte → Informations personnelles ; Facebook : Menu → Paramètres → Espace comptes → Informations personnelles → Coordonnées ; Etsy : profil → Paramètres du compte). Si la plateforme demande une confirmation (« s’agit-il de vous ? »), terminez-la sur la page officielle ouverte dans Searchee, la fenêtre reste ouverte pour cela. Si la connexion ne fonctionne pas, le message affiché indique quelle page a été lue et combien de conversations ont été repérées : indiquez-le-moi, cela aidera à corriger. Ensuite, vos conversations de la semaine se mettent à jour à chaque ouverture, avec les filtres Tout / Non lus / Achats / Ventes et par plateforme, et vous envoyez depuis Searchee (uniquement lorsque vous touchez Envoyer, jamais automatiquement). Les réponses préparées sont modifiables. Le micro dans le champ transcrit un message vocal en texte, à relire avant Envoyer ; le haut-parleur sur chaque bulle lit le message à voix haute, touchez-le à nouveau pour arrêter.'],
+    [/analyser|analyse.*annonce|bonne affaire ou|arnaque|fiable|vendeur.*serieux/,
+      'Analyser : dans le Menu ☰, ou « Analyser l’annonce » dans la grande vue. Searchee regarde le produit, les photos, le prix par rapport au neuf et à l’occasion, le vendeur quand c’est lisible, et vous donne un verdict : à acheter, à négocier (avec un prix cible) ou à éviter — en disant ce qui n’a pas pu être vérifié.'],
+    [/remplir|vendre|mettre en vente|publier|mon annonce|deposer/,
+      'Remplir mon annonce (Menu ☰) : dites ce que vous vendez ou déposez une photo, Searchee prépare titre, description et prix juste. Sur ordinateur, l’extension remplit les cases de la page de dépôt ; sur téléphone, elle partage le texte et ouvre l’application de la plateforme avec le texte copié. La publication reste toujours votre geste, jamais automatique.'],
+    [/carte|vide.?grenier|pres de chez|autour de moi|distance/,
+      'Carte (Menu ☰) : annonces, favoris, enregistrés, panier, brocantes et vide-greniers lus sur les sites agendas (Vide-greniers.org, Brocabrac, Sabradou, Mon Comptoir, Alentoor, vide.maison) et magasins brocante/seconde main/dépôt-vente référencés par Maps autour de votre ville, avec filtres et itinéraire. Elle prend les couleurs de votre thème (bouton « Thème » en bas à droite de la carte, désactivable pour la vue normale). La première ouverture explique le principe. Pensez à vérifier un vide-grenier avant de partir, les agendas changent parfois.'],
+    [/searchee plus|plus famille|abonnement|prix.*appli|combien.*cout|gratuit|payer|essai/,
+      'L’application coûte 0,99 € une seule fois (sur le Galaxy Store, le téléchargement est gratuit puis elle est payante à la première ouverture et reste verrouillée sans paiement ; en téléchargement direct, elle est payée avant le téléchargement). Pas d’essai gratuit pour l’application elle-même et très bien sans abonnement : recherches illimitées incluses. Searchee Plus (7 jours d’essai gratuit à 0 €, paiement automatique au bout des 7 jours si non annulé, puis 0,99 €/mois, sans engagement) ajoute les outils premium : personnalisation thèmes/logos, extension ordinateur, Recherche poussée, alertes prioritaires… Plus Famille (7 jours d’essai gratuit aussi, puis 4,99 €/mois) couvre jusqu’à 4 appareils. Passer de Plus à Plus Famille : 3,99 € le mois du changement ; redescendre à Plus : 0,01 € le premier mois. Tout se gère dans Menu ☰ → Mon abonnement, achat dans l’application mobile uniquement. Et si toute la famille n’est pas sur Samsung : sur Samsung, l’application se prend sur le Galaxy Store ; sur un autre Android, elle se télécharge directement sur getsearchee.pages.dev avec le guide d’installation, puis le membre invité entre sa sous-clé Plus Famille dans l’application (Menu → Mon abonnement → Clé d’accès). L’abonnement ne se prend jamais sur le site.'],
+    [/extension|ordinateur|chrome|cle.*extension|transferer|synchronis|parametres.*ordi/,
+      'Extension ordinateur : réservée aux abonnés Plus. Dans Mon abonnement, « Télécharger l’extension pour ordinateur » vous envoie le lien et le QR code par e-mail ou par partage. Votre clé personnelle (affichée sous « Votre clé pour l’extension ordinateur ») débloque l’extension et y transfère votre abonnement, votre prénom et tous vos paramètres, thème compris. Sans clé valide, l’extension reste bloquée.'],
+    [/personnalis|theme|logo|couleur|clair|sombre|fond/,
+      'Personnaliser (Menu ☰, réservé Plus) : 24 thèmes en version claire et sombre, 100 logos. Choisissez, puis touchez « Enregistrer les modifications », qui apparaît dès qu’il y a un changement : rien ne s’applique avant, et l’application ne se ferme jamais automatiquement. La variante claire ou sombre du thème se choisit dans Personnaliser ou les paramètres.'],
+    [/parametre|reglage|langue|ville|rayon|tri|filtre|accessibilit/,
+      'Paramètres (Menu ☰) : prénom, langue (170 proposées), ville et rayon, plateformes par défaut ou exclues, prix maximum et état minimum par défaut, tri, notifications (son, vibration, heures calmes), affichage, accessibilité (texte plus grand, contraste, animations réduites…), vos données et leur effacement. Dès que vous modifiez quelque chose, un bouton Enregistrer vous suit ; si vous partez sans enregistrer, Searchee vous demande confirmation.'],
+    [/compte|e-?mail|mail|confidentialit|donnees|vie privee|mot de passe/,
+      'Compte : l’e-mail demandé à la configuration sert à vous recontacter (relances manuelles uniquement, jamais de messages non sollicités, désinscription possible). Searchee ne demande jamais vos mots de passe Leboncoin/Vinted/etc. : les connexions se font sur les sites officiels. Vos favoris, réglages et recherches restent sur votre appareil ; les recherches récentes se suppriment une par une avec leur croix ou toutes avec « Tout effacer », et le reste s’efface dans Paramètres → Mes données.'],
+    [/tuto|tutoriel|apprendre|debuter|premiere fois|guide/,
+      'Tutoriel : Menu ☰ → Tutoriel, un guide court sur l’interface, que vous pouvez relancer quand vous le souhaitez. Il est mis à jour à chaque nouveauté. Vous pouvez aussi me poser vos questions ici, je réponds sur le fonctionnement comme sur les achats.'],
+    [/plateforme|quel.*site|ou chercher|leboncoin|vinted|ebay/,
+      '« Où chercher ? » sur l’accueil affiche toutes les plateformes : rien de coché = partout, 1 ou 2 cochées = seulement celles-là. Les plus fournies en occasion : Leboncoin, Vinted, eBay, plus une vingtaine d’autres (reconditionné, spécialisés, étranger). Si un site bloque la lecture, Searchee le dit au lieu d’inventer des annonces.'],
+    [/selection|meilleure affaire|petit prix|choix sur|prix habituel|trop cher|plus cher que neuf/,
+      'La sélection en haut des résultats : meilleure affaire, bon plan petit prix, choix sûr — trois annonces sérieuses, jamais un accessoire, un HS ou un prix suspect. « Prix habituel » = le prix d’occasion typique observé ; badge rouge « PLUS CHER QUE NEUF » quand une occasion dépasse le neuf estimé. Les volets Jeux / Accessoires / Pièces / HS / Échanges sont fermés en bas, pour ne pas encombrer la liste principale.'],
+    [/comparer|comparaison|lequel choisir|versus/,
+      'Comparer : dans la grande vue d’une annonce, « Comparer », puis touchez la deuxième annonce. Searchee met les deux côte à côte — détails, vendeur, prix — et donne un verdict argumenté. Vous pouvez aussi me demander ici « lequel est le meilleur ? » sur vos annonces affichées ou vos favoris.'],
+    [/signaler|erreur|mauvais classement|mal classe|bug/,
+      'Signaler : sur une annonce mal classée, « Signaler un problème » — Searchee corrige tout de suite, puis, si le serveur est actif, analyse le cas en arrière-plan et renforce une connaissance contextualisée (famille de recherche, motifs, exceptions) pour ne pas répéter l’erreur chez les autres. Une règle douteuse attend confirmations ou modération ; une contradiction la suspend.'],
+    [/recherche poussee|dudouyt|designer|vintage|pepite|art\b|meuble ancien/,
+      'Recherche poussée (outil Plus) : pour l’art, le design et le vintage, Searchee élargit aux termes voisins et compare aux références des sites spécialisés pour repérer les pièces non étiquetées. C’est une ressemblance argumentée, jamais une authentification : vérifiez la signature et les détails avant d’acheter.'],
+    [/widget|ecran d.accueil/,
+      'Widgets Android : affaire du jour, alertes prix, favoris, économies, annonces du jour — à ajouter depuis l’écran d’accueil du téléphone. Ils se mettent à jour lorsque l’application effectue une recherche ou s’ouvre.'],
+    [/searchee-?[0-9.]*|modele|plus malin|intelligence|quel.*ia|quelle.*ia|difference.*plus|gratuit.*plus/,
+      'Il y a deux modèles très différents. Searchee-0.1 est gratuit et basique : aide courte sur le fonctionnement, calculs simples, vos favoris et votre panier en résumé et l’annonce la moins chère que je connais. Il ne vérifie pas internet, ne croise pas vos données et ne juge ni l’état ni les risques. Searchee-2 est réservé à Searchee Plus : base de connaissances achat/revente élargie, exemples de raisonnement, tâches pratiques (plan d’achat, coût complet, revente, message au vendeur, liste de vérification, stratégie de recherche), croisement de toutes vos annonces, statistiques de prix robustes avec top 3 rapport qualité-prix, détection des risques, vérification internet adaptée à la question, alternatives classées, plan de négociation et questions précises au vendeur. Objectif : un niveau pratique très élevé, mais je ne prétends pas être un grand modèle généraliste type DeepSeek : quand le serveur Searchee est configuré, Searchee-2 envoie les questions d’achat, comparatifs et pannes à une IA en ligne côté serveur (avec vos annonces affichées en contexte, et des preuves web filtrées quand un prix actuel est demandé) ; sans serveur, je retombe sur le moteur local enrichi + seconde couche d’auto-critique + web vérifié, en synthèse, jamais en déversement de résultats. Le modèle actif est écrit sous mon nom dans cette conversation.'],
+    [/qui es.tu|qui etes.vous|tu sers|que peux.tu|que pouvez.vous|tu sais faire|vous savez faire|aide|help/,
+      'Je suis Searchee AI, dans votre messagerie. Je vous préviens sans vous envoyer trop de messages : favori vendu ou en baisse, bonne affaire, annonce près de chez vous. Vous pouvez me poser vos questions : fonctionnement de l’application (« comment je connecte Leboncoin ? »), vos données (« mes favoris ? », « mon panier ? »), conseil d’achat (« lequel est le meilleur ? », « c’est une bonne affaire ? »). Je vérifie sur internet lorsque c’est nécessaire, avec les sources.'],
+  ];
+
+
+  /* 4.2.9 : calcul local instantané — « 8 fois 8 » = 64, sans
+     aller chercher n'importe quoi sur internet. Analyseur sûr
+     (aucun eval) : + - × ÷ parenthèses, %, nombres en lettres. */
+  const NOMBRES = { zero:0, un:1, une:1, deux:2, trois:3, quatre:4,
+    cinq:5, six:6, sept:7, huit:8, neuf:9, dix:10, onze:11, douze:12,
+    treize:13, quatorze:14, quinze:15, seize:16, vingt:20, trente:30,
+    quarante:40, cinquante:50, soixante:60, cent:100, cents:100, mille:1000 };
+  function calculer(question) {
+    let s = ' ' + norm(question).replace(/[?!]/g, ' ') + ' ';
+    s = s.replace(/\b(combien (font|fait|vaut|valent)|calcule[rz]?|que vaut|quel est le resultat de|resultat de|ca fait combien|egal a?)\b/g, ' ');
+    for (const [mot, val] of Object.entries(NOMBRES))
+      s = s.replace(new RegExp('\\b' + mot + '\\b', 'g'), ' ' + val + ' ');
+    s = s.replace(/(\d)\s*,\s*(\d)/g, '$1.$2')
+      .replace(/\bfois\b/g, '*').replace(/[x×]/g, '*')
+      .replace(/\bdivise par\b/g, '/').replace(/÷/g, '/')
+      .replace(/\bplus\b/g, '+').replace(/\bmoins\b/g, '-')
+      .replace(/%\s*(de|du|des)\b/g, '/100*').replace(/%/g, '/100')
+      .replace(/=/g, ' ').trim();
+    if (!/^[\d\s.+\-*/()]+$/.test(s) || !/\d/.test(s)
+        || !/[+\-*/]/.test(s.replace(/^-/, ''))) return null;
+    const jetons = s.match(/\d+(?:\.\d+)?|[+\-*/()]/g);
+    if (!jetons || jetons.join('') !== s.replace(/\s/g, '')) return null;
+    let i = 0;
+    const facteur = () => {
+      const j = jetons[i++];
+      if (j === '(') { const v = expr(); if (jetons[i++] !== ')') throw 0; return v; }
+      if (j === '-') return -facteur();
+      if (j === '+') return facteur();
+      const v = Number(j); if (!Number.isFinite(v)) throw 0; return v;
+    };
+    const terme = () => { let v = facteur();
+      while (jetons[i] === '*' || jetons[i] === '/') {
+        const op = jetons[i++]; const d = facteur();
+        if (op === '/' && d === 0) throw 0;
+        v = op === '*' ? v * d : v / d; } return v; };
+    const expr = () => { let v = terme();
+      while (jetons[i] === '+' || jetons[i] === '-') {
+        const op = jetons[i++]; const d = terme();
+        v = op === '+' ? v + d : v - d; } return v; };
+    try {
+      const v = expr();
+      if (i !== jetons.length || !Number.isFinite(v)) return null;
+      const aff = (n) => Number.isInteger(n)
+        ? n.toLocaleString('fr-FR')
+        : String(Math.round(n * 1e10) / 1e10).replace('.', ',');
+      const joli = s.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ')
+        .replace(/\+/g, ' + ').replace(/-/g, ' − ').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
+      return joli + ' = ' + aff(v) + '.';
+    } catch { return null; }
+  }
+
+  function donnees() {
+    return { favoris: lire('searchee-favoris', []), panier: lire('searchee-panier', []),
+      enregistres: lire('searchee-enregistres', []), alertes: lire('searchee-alertes', []),
+      interets: lire('searchee-interets', []), flux: lire('searchee-truc-du-jour', []),
+      recentes: lire('searchee-recentes', []), reglages: lire('searchee-reglages', {}) };
+  }
+  const listeAnnonces = (arr, n = 5) => (arr || []).slice(0, n).map((a) =>
+    '« ' + (a.titre || 'annonce') + ' »' + (a.prix != null ? ' à ' + prixTxt(a.prix) : '')
+    + (a.plateforme ? ' (' + a.plateforme + ')' : '')).join(' · ');
+
+  /* Réponse locale : fonctionnement + données de l'utilisateur +
+     conseil d'achat sur annonces connues. Retourne {texte, reco,
+     sujet} — sujet sert à la vérification web. */
+  function reponseLocale(question, d = donnees(), visibles = [], historique = []) {
+    d = { favoris: [], panier: [], enregistres: [], alertes: [], interets: [], flux: [], recentes: [], reglages: {}, ...d };
+    const calcul = calculer(question);
+    if (calcul) return { texte: calcul, calcul: true };
+    const q = norm(question).replace(/\bbon coin\b/g, 'leboncoin')
+      .replace(/\bsearch ?ai\b/g, 'searchee ai');
+    // 4.3.9 : date/heure directes, jamais de recherche web pour ça.
+    if (/quelle heure|quel jour|quelle date|on est le combien/.test(q)) {
+      const maintenant = new Date();
+      return { texte: 'Nous sommes le ' + maintenant.toLocaleDateString('fr-FR',
+        { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+        + ', il est ' + maintenant.toLocaleTimeString('fr-FR',
+        { hour: '2-digit', minute: '2-digit' }) + '.' };
+    }
+    const prenom = String(d.reglages?.prenom || d.reglages?.nom || '').trim().split(/\s+/)[0];
+    // 4.7.2 : identité et conversation — jamais de recherche web
+    // pour un énoncé personnel. Le créateur est ItZzz (pseudo public,
+    // anonyme) ; on ne cherche pas « ItZzz » sur internet.
+    if (/(je suis|moi,? c.est|c.est moi|je m.appelle).{0,25}itzzz/.test(q)
+        || /(je suis|moi,? c.est).{0,15}(le )?createur/.test(q))
+      return { texte: 'Bonjour ItZzz, créateur de Searchee. Ravi de vous parler directement. Je conserve votre pseudo public et rien d’autre : vous restez anonyme ici. Que souhaitez-vous tester, ou améliorer en premier ?' };
+    if (/qui (a cree|est le createur|t.a cree)|createur de searchee|ton createur|qui est itzzz|c.est qui itzzz|itzzz,? c.est qui/.test(q))
+      return { texte: 'Searchee a été créé par ItZzz, sous ce pseudo public. C’est tout ce que je dirai sur son identité : il tient à rester anonyme. Moi, je suis Searchee AI, l’assistant intégré à l’application.' };
+    if (/ton nom|votre nom|comment tu t.appelles|comment vous vous appelez|tu es qui|qui es.tu|qui etes.vous/.test(q))
+      return { texte: 'Je suis Searchee AI, l’assistant intégré à Searchee, créé par ItZzz. Je réponds sur le fonctionnement de l’application, vos favoris, votre panier, vos alertes et vos achats, et je vérifie sur internet uniquement lorsqu’une question le demande vraiment.' };
+    if (/^(salut|bonjour|hello|coucou|yo|bonsoir)\b.{0,30}(ca va|comment vas|la forme)/.test(q)
+        || /^(ca va|comment vas.tu|comment allez.vous|tu vas bien|vous allez bien|la forme)\s*\??$/.test(q))
+      return { texte: 'Je vais très bien, merci' + (prenom ? ' ' + prenom : '') + ' ! Et vous ? Dites-moi ce que vous cherchez, ou posez-moi une question sur l’application.' };
+    if (/^(au revoir|bonne nuit|bonne journee|a plus|a demain|bye)\b/.test(q))
+      return { texte: 'À bientôt ! Je continue de surveiller vos favoris, alertes et centres d’intérêt en attendant.' };
+    if (/^(bravo|super|genial|excellent|trop bien|nickel|parfait|j.adore|je kiffe)\b/.test(q))
+      return { texte: 'Merci, cela me fait plaisir ! Si vous voyez un point à améliorer, indiquez-le-moi précisément : je préfère un retour concret à un compliment.' };
+    if (/tu es (nul|bete|inutile)|t.es (nul|bete)|reponse de merde|n.importe quoi/.test(q))
+      return { texte: 'Vous avez raison de me le dire, et je suis désolé si ma réponse n’était pas adaptée. Reformulez votre question en une phrase simple, par exemple le produit exact et ce que vous souhaitez savoir, et je répondrai directement, sans fournir une liste de liens.' };
+    if (/raconte.*blague|une blague|fais.moi rire/.test(q))
+      return { texte: 'Pourquoi les bonnes affaires ne dorment-elles jamais ? Parce qu’à peine affichées, quelqu’un les a déjà repérées. Je retourne surveiller vos favoris, c’est là que je suis le plus utile.' };
+    if (/^je (suis|m.appelle|habite|viens de|travaille)\b/.test(q) && !/\?/.test(question))
+      return { texte: 'Noté, merci de me le dire. Souhaitez-vous que je vous aide à chercher quelque chose, ou aviez-vous une question précise sur Searchee ?' };
+    // Négociation : prix cible concret, sans inventer le prix habituel.
+    const nego = q.match(/(?:negocier|negociation|proposer|offrir)[^0-9]{0,40}(\d{2,6})\s*(?:€|euros?)?/)
+      || q.match(/(\d{2,6})\s*(?:€|euros?)[^?]{0,30}(?:negocier|proposer)/);
+    if (nego) {
+      const prix = +nego[1], cible = Math.round(prix * 0.85), plancher = Math.round(prix * 0.9);
+      return { texte: 'Pour une annonce à ' + prixTxt(prix)
+        + ', proposez ' + prixTxt(cible) + ' en premier message, en restant poli et en donnant une raison simple (déplacement, paiement immédiat, enlèvement rapide). '
+        + 'Si le vendeur refuse, montez jusqu’à ' + prixTxt(plancher)
+        + ' maximum si l’état est vraiment bon. Au-delà, laissez passer : une autre annonce viendra. '
+        + 'Ne négociez jamais avant d’avoir vérifié l’état, les accessoires inclus et le lieu de remise.' };
+    }
+    // Relances courtes : on garde le fil de la conversation.
+    const hist = Array.isArray(historique) ? historique : [];
+    const dernierSujet = [...hist].reverse()
+      .find((m) => m && !m.moi && (m.titre || m.lien))?.titre
+      || [...hist].reverse().find((m) => m && m.moi && String(m.texte || '').length > 12)?.texte || '';
+    const relance = /^(et\s+)?(moins cher|plus cher|en (noir|blanc|bleu|rouge|vert|gris|rose)|sous \d+|pour qui|les pieges|pourquoi celui|pourquoi celle|et l.etat|et la livraison|avec livraison)/.test(q)
+      || /^(et\s+)?(moins cher|pour qui|les pieges)\s*\??$/.test(q);
+    if (relance && dernierSujet) {
+      const annoncesRelance = (visibles && visibles.length ? visibles
+        : [...(d.favoris || []), ...(d.flux || [])])
+        .filter((a) => a && typeof a.prix === 'number' && a.prix > 0 && !a.statutAchat
+          && !a.hs && (!a.categorie || a.categorie === 'principal'));
+      const couleur = q.match(/en (noir|blanc|bleu|rouge|vert|gris|rose)/)?.[1];
+      const budgetRelance = q.match(/sous\s*(\d{2,6})/)?.[1];
+      let choix = [...annoncesRelance].sort((a, b) => a.prix - b.prix);
+      if (couleur) choix = choix.filter((a) => norm(a.titre).includes(couleur));
+      if (budgetRelance) choix = choix.filter((a) => a.prix <= +budgetRelance);
+      if (/pour qui/.test(q))
+        return { texte: 'Pour « ' + dernierSujet + ' », tout dépend de l’usage : dites-moi pour qui et pour quel usage (travail, jeu, enfant, cadeau…), et je vous dirai si c’est adapté ou s’il vaut mieux un autre modèle. En attendant, vérifiez l’état réel, les accessoires inclus et la raison de la vente.',
+          sujet: dernierSujet };
+      if (/pieges/.test(q))
+        return { texte: 'Les pièges à éviter pour « ' + dernierSujet + ' » : prix trop beau pour être vrai, photos volées ou floues, vendeur qui refuse la remise en main propre ou pousse à payer hors plateforme, état décrit sans preuve, accessoires « inclus » qui ne le sont pas. Demandez une photo récente avec un détail précis, et ne payez jamais en avance hors de la plateforme.',
+          sujet: dernierSujet };
+      if (choix.length)
+        return { texte: (couleur ? 'En ' + couleur + ', ' : budgetRelance ? 'Sous ' + budgetRelance + ' €, ' : 'Moins cher, ')
+          + 'dans ce que je connais : ' + listeAnnonces(choix, 3)
+          + '. Relancez la recherche depuis l’accueil pour comparer tout le marché.',
+          reco: choix[0], sujet: choix[0].titre || dernierSujet };
+      return { texte: 'Je n’ai rien de ' + (couleur ? 'en ' + couleur : 'moins cher')
+        + ' dans vos annonces connues pour « ' + dernierSujet
+        + ' ». Lancez la recherche depuis l’accueil avec le filtre prix maximum ou couleur, je comparerai ce qui s’affiche.',
+        sujet: dernierSujet };
+    }
+    // Données personnelles d'abord quand la question les vise.
+    if (/(mes|mon|combien).{0,20}favori|favoris \?/.test(q) && !/comment/.test(q)) {
+      return { texte: d.favoris.length
+        ? 'Vous avez ' + d.favoris.length + ' favori(s) : ' + listeAnnonces(d.favoris)
+          + '. Je vous préviendrai ici si l’un est vendu, réservé ou baisse de prix.'
+        : 'Vous n’avez pas encore de favori. Ouvrez une annonce en grand format, puis sélectionnez « Favori » : je la surveillerai pour vous (vente, baisse de prix, rappel si elle reste longtemps enregistrée).',
+        reco: d.favoris[0] || null };
+    }
+    if (/(mon|mes|combien|total).{0,20}panier/.test(q)) {
+      const total = d.panier.reduce((s, a) => s + (typeof a.prix === 'number' ? a.prix : 0), 0);
+      return { texte: d.panier.length
+        ? 'Votre panier : ' + d.panier.length + ' annonce(s), ' + prixTxt(total)
+          + ' au total — ' + listeAnnonces(d.panier) + '. L’achat se fait sur le site du vendeur.'
+        : 'Votre panier est vide pour le moment. Pour y ajouter une annonce, ouvrez-la en grand format, puis sélectionnez « Ajouter au panier ».',
+        reco: d.panier[0] || null };
+    }
+    if (/(mes|mon).{0,20}(alerte|centre|interet)/.test(q)) {
+      const bouts = [];
+      if (d.interets.length) bouts.push('centres d’intérêt : '
+        + d.interets.map((i) => i.q || i).join(', '));
+      if (d.alertes.length) bouts.push('alertes : '
+        + d.alertes.map((a) => a.q || 'recherche').join(', '));
+      return { texte: bouts.length ? 'Vous suivez : ' + bouts.join(' · ')
+        + '. Je vous préviendrai ici et par notification dès qu’il y aura du nouveau.'
+        : 'Aucun centre d’intérêt ni alerte pour l’instant. Ajoutez-en dans Annonces du jour (Menu ☰), je surveillerai pour vous.' };
+    }
+    if (/pres de chez|autour de moi|dans mon secteur|ma ville/.test(q) && !/comment|carte/.test(q)) {
+      const ville = String(d.reglages?.ville || '').trim();
+      const pres = (d.flux || []).filter((a) => a?.url && ville
+        && String(a.lieu || a.ville || a.localisation || '').toLowerCase()
+          .includes(ville.toLowerCase()));
+      if (pres.length) return { texte: 'Près de chez vous à ' + ville + ' : '
+        + listeAnnonces(pres, 3) + '.', reco: pres[0] };
+      return { texte: ville
+        ? 'Rien de repéré près de ' + ville + ' dans vos centres d’intérêt pour le moment. La Carte (Menu ☰) montre annonces, vide-greniers et magasins brocante/seconde main/dépôt-vente autour de vous, et je vous écrirai ici dès qu’une annonce proche apparaîtra.'
+        : 'Indiquez-moi votre ville dans Paramètres (ou à la configuration) et je pourrai repérer les annonces près de chez vous. La Carte (Menu ☰) montre aussi les vide-greniers autour de vous.' };
+    }
+    if (/bonne affaire|affaires du jour|quoi de neuf|nouveaute/.test(q) && !/comment/.test(q)) {
+      const affaires = (d.flux || []).filter((a) => a?.url && !a.statutAchat
+        && a.stock !== 'Rupture de stock');
+      if (affaires.length) return { texte: 'Dans vos centres d’intérêt en ce moment : '
+        + listeAnnonces(affaires, 3) + '. Le détail est dans Annonces du jour (Menu ☰).',
+        reco: affaires[0] };
+    }
+    // Fonctionnement.
+    for (const [motif, texte] of AIDE)
+      if (motif.test(q)) return { texte, fonctionnement: true };
+    if (/^(bonjour|salut|hello|coucou)\b/.test(q))
+      return { texte: 'Bonjour' + (prenom ? ' ' + prenom : '')
+        + ' ! Posez-moi une question : fonctionnement de l’application, vos favoris, un conseil d’achat… Je vérifie sur internet lorsque c’est nécessaire.' };
+    if (/merci/.test(q)) return { texte: 'Avec plaisir ! Je continue de surveiller vos favoris, alertes et centres d’intérêt.' };
+    // Conseil d'achat sur annonces connues (affichées, sinon favoris/flux).
+    const annonces = (visibles && visibles.length ? visibles
+      : [...d.favoris, ...d.flux]).filter((a) => a && typeof a.prix === 'number' && a.prix > 0
+        && !a.statutAchat && !a.hs && a.stock !== 'Rupture de stock'
+        && !a.vetoSanite?.recommandation
+    && (!a.categorie || a.categorie === 'principal'));
+    const demandeAchat = /(lequel|meilleur|moins cher|pas cher|bonne affaire|vaut le coup|rapport|compar|choisir|budget|sous \d|conseil|acheter|piege|risque|pour qui|gaming|jouer|travailler)/.test(q);
+    if (demandeAchat && window.SearcheeDemande?.repondreDemande && visibles?.length) {
+      const r = window.SearcheeDemande.repondreDemande(question, visibles);
+      return { texte: r.texte, reco: r.reco, sujet: r.reco?.titre || question };
+    }
+    if (demandeAchat && annonces.length) {
+      const triees = [...annonces].sort((a, b) => a.prix - b.prix);
+      const budget = q.match(/(?:sous|moins de|max(?:imum)?|budget(?: de)?)\s*(\d{2,6})\s*(?:€|euros?)?/) || q.match(/(\d{2,6})\s*(?:€|euros?)\s*(?:max|maximum)/);
+      if (budget) {
+        const dans = triees.filter((a) => a.prix <= +budget[1]);
+        return dans.length
+          ? { texte: 'Sous ' + budget[1] + ' €, parmi ce que je connais de vos annonces : '
+              + listeAnnonces(dans, 3) + '.', reco: dans[0], sujet: dans[0].titre }
+          : { texte: 'Rien sous ' + budget[1] + ' € dans vos annonces connues ; le moins cher est « '
+              + (triees[0].titre || 'annonce') + ' » à ' + prixTxt(triees[0].prix)
+              + '. Lancez une recherche avec ce budget en filtre prix maximum pour regarder partout.',
+              reco: triees[0], sujet: triees[0].titre };
+      }
+      if (/moins cher|pas cher|petit prix/.test(q))
+        return { texte: 'Le moins cher que je connais : « ' + (triees[0].titre || 'annonce')
+          + ' » à ' + prixTxt(triees[0].prix) + '. Pour comparer tout le marché, lancez la recherche depuis l’accueil.',
+          reco: triees[0], sujet: triees[0].titre };
+      const affaire = [...annonces].filter((a) => typeof (a.prixHabituel ?? a.prixReference) === 'number')
+        .sort((a, b) => (b.prixHabituel ?? b.prixReference) - b.prix
+          - ((a.prixHabituel ?? a.prixReference) - a.prix))[0] || triees[0];
+      return { texte: 'Parmi vos annonces connues, je regarderais d’abord « '
+        + (affaire.titre || 'cette annonce') + ' » à ' + prixTxt(affaire.prix)
+        + (affaire.prixHabituel ? ' (prix habituel ~' + prixTxt(affaire.prixHabituel) + ')' : '')
+        + '. Lancez une recherche pour que je compare tout ce qui est affiché, je serai plus précis.',
+        reco: affaire, sujet: affaire.titre };
+    }
+    const prixQuestion = q.match(/(\d{2,6})\s*(?:€|euros?)/);
+    if (prixQuestion && /(vaut le coup|bonne affaire|bon prix|trop cher|acheter)/.test(q)) {
+      const prix = +prixQuestion[1];
+      return { texte: 'À ' + prixTxt(prix) + ', je ne peux pas trancher sans le prix habituel du modèle exact — je vérifie sur internet ci-dessous. '
+        + 'Repères : si c’est 20 % ou plus sous le prix habituel d’occasion en bon état, c’est une bonne affaire ; à prix égal, l’état, les accessoires inclus et la remise en main propre font la différence. '
+        + 'Méfiez-vous d’un prix très bas sans explication.',
+        sujet: question };
+    }
+    // 4.7.2 : un énoncé n'est pas une question. Sans point
+    // d'interrogation ni mot interrogatif, on répond en conversation
+    // au lieu d'aller chercher n'importe quoi sur internet.
+    const interrogatif = /\?/.test(question)
+      || /\b(qui|quoi|que|quel|quelle|quels|quelles|comment|pourquoi|quand|ou|combien|est.ce|c.est quoi|definition|signifie|explique|dis.moi|cherche|trouve)\b/.test(q);
+    if (!interrogatif)
+      return { texte: 'Compris. Souhaitez-vous que je cherche un produit, que je compare des annonces, ou aviez-vous une question précise ? Indiquez-le-moi en une phrase et je m’en occupe.' };
+    // Sinon : vraie question libre → vérification web filtrée.
+    return { texte: '', sujet: question, libre: true };
+  }
+
+  /* 4.7.2 vérification internet : pertinence d'abord. On ne déverse
+     plus les résultats bruts : extraits nettoyés (ni URL, ni
+     « Traduire cette page », ni « Aucune information… »), résultats
+     hors sujet écartés, synthèse courte + sources compactes. */
+  const MOTS_VIDES = new Set(('le la les un une des de du au aux et ou a en dans sur pour par avec sans est sont ce cet cette ces qui que quoi quel quelle comment pourquoi quand combien je tu il elle on nous vous ils mon ma mes ton ta tes son sa ses se ne pas plus tres aussi mais donc alors comme chez vers entre apres avant pendant tout tous toute toutes meme autre autres faire fait dit dire veut veux peux peut savoir cherche trouver donne moi toi lui y en c d l s n j qu').split(' '));
+  const jetons = (s) => [...new Set(norm(s).replace(/[^a-z0-9]+/g, ' ')
+    .split(' ').filter((m) => m.length >= 3 && !MOTS_VIDES.has(m)))];
+  function nettoyerExtrait(x) {
+    let s = String(x || '')
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/\b\S+\.(fr|com|net|org|be|ch|eu)\b(\s*>\s*\S+)*/gi, ' ')
+      .replace(/traduire cette page/gi, ' ')
+      .replace(/aucune information n.est disponible[^.]*\.?/gi, ' ')
+      .replace(/decouvrir pourquoi/gi, ' ')
+      .replace(/\s*>\s*/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    // Titre répété en tête d'extrait : on le retire.
+    const moitie = Math.floor(s.length / 2);
+    if (moitie > 20 && s.slice(0, moitie).trim() === s.slice(moitie).trim()) s = s.slice(0, moitie).trim();
+    if (s.length > 220) s = s.slice(0, 220).replace(/\s+\S*$/, '') + '…';
+    return s;
+  }
+  function filtrerResultats(resultats, sujet) {
+    const mots = jetons(sujet);
+    if (!mots.length) return [];
+    const notes = (resultats || []).map((x) => {
+      const titre = norm(x.titre), extrait = norm(x.extrait);
+      let score = 0, touches = 0;
+      for (const m of mots) {
+        if (titre.includes(m)) { score += 3; touches++; }
+        else if (extrait.includes(m)) { score += 1; touches++; }
+      }
+      if (norm(sujet).length > 8 && (titre + ' ' + extrait).includes(norm(sujet))) score += 4;
+      return { x, score, touches };
+    }).filter(({ score, touches }) =>
+      // Au moins la moitié des mots du sujet, ou un mot rare en titre.
+      touches >= Math.ceil(mots.length / 2) && score >= 3);
+    notes.sort((a, b) => b.score - a.score);
+    const vus = new Set(), out = [];
+    for (const { x } of notes) {
+      const cle = norm(x.titre).slice(0, 60);
+      if (vus.has(cle)) continue; vus.add(cle);
+      out.push({ ...x, extrait: nettoyerExtrait(x.extrait),
+        titre: nettoyerExtrait(x.titre).slice(0, 110) });
+      if (out.length >= 3) break;
+    }
+    return out;
+  }
+  const domaine = (x) => String(x.source || x.url || '')
+    .replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '');
+  const texteSources = (resultats) => resultats.map((x) =>
+    '• ' + x.titre + (x.extrait ? ' — ' + x.extrait : '')
+    + (domaine(x) ? ' (' + domaine(x) + ')' : '')).join('\n');
+  /* Synthèse d'une question libre : la réponse d'abord, les sources
+     ensuite en une ligne. Jamais la liste brute des résultats. */
+  function syntheseLibre(question, resultats) {
+    const meilleur = resultats.find((x) => x.extrait && x.extrait.length >= 40)
+      || resultats[0];
+    const sources = resultats.map((x) => x.titre
+      + (domaine(x) ? ' (' + domaine(x) + ')' : '')).join(' · ');
+    if (meilleur?.extrait)
+      return 'D’après ce que je trouve : ' + meilleur.extrait
+        + '\nSources : ' + sources + '.';
+    return 'Je trouve des pages sur le sujet, sans réponse nette à en tirer : '
+      + sources + '. Précisez votre question et j’examinerai le point concerné.';
+  }
+  async function verifierWeb(sujet) {
+    const M = window.SearcheeMoteur;
+    if (!M?.rechercheWebIA || !sujet) return null;
+    try {
+      const r = await M.rechercheWebIA(sujet, { onglet: true });
+      const resultats = filtrerResultats(
+        (r?.resultats || []).filter((x) => x.titre && x.url), sujet);
+      return resultats.length ? resultats : null;
+    } catch { return null; }
+  }
+
+  /* 4.7.3 — deux modèles, écart volontairement énorme (demande ItZzz).
+     Searchee-0.1 gratuit = basique : local seulement, réponses courtes,
+     aucun web, aucun croisement, aucun jugement de risque.
+     Searchee-2 Plus = base de connaissances + exemples de raisonnement
+     internes, croisement complet, statistiques, risques, 6 angles web.
+     Ce n'est pas un grand modèle de langage entraîné : c'est un moteur
+     local enrichi, et on ne prétend pas le contraire. */
+  const modele = () => (window.SearcheePlus?.estPlus?.() ? 'Searchee-2' : 'Searchee-0.1');
+  const estDeux = () => modele() === 'Searchee-2';
+  const estUn = estDeux; // compatibilité ancien nom interne
+  const CAPACITES = {
+    'Searchee-0.1': { web: 0, sources: 0, croisement: false, statistiques: false,
+      risques: false, alternatives: 1, negociation: 'simple', baseConnaissances: false },
+    'Searchee-2': { web: 6, sources: 3, croisement: true, statistiques: true,
+      risques: true, alternatives: 3, negociation: 'plan complet', baseConnaissances: true },
+  };
+
+  /* Base de connaissances métier (Searchee-2 uniquement) : contrôles,
+     pièges et questions par famille. Raisonnement par exemples : chaque
+     famille porte un exemple de raisonnement complet réutilisé comme
+     patron (observer -> comparer -> risquer -> décider), jamais comme
+     fait inventé sur l'annonce en cours. */
+  const BASE_CONNAISSANCES = [
+    { famille: 'console', mots: /ps5|ps4|xbox|switch|console|playstation|nintendo/,
+      controles: ['modèle exact et capacité de stockage', 'manettes incluses et leur état (drift des sticks)', 'câbles et alimentation inclus', 'compte déconnecté et console réinitialisée', 'bruit du ventilateur et chauffe après 15 minutes de jeu'],
+      pieges: ['manette seule ou jeu seul présenté comme console', 'console bannie du réseau', 'lecteur disque HS sur modèle avec lecteur'],
+      questions: ['La console est-elle réinitialisée et déconnectée de votre compte ?', 'Combien de manettes sont incluses, et les sticks dérivent-ils ?', 'Pouvez-vous envoyer une vidéo de démarrage jusqu’au menu ?'],
+      exemple: 'Exemple de raisonnement : un vélo moins cher mais à réparer peut coûter plus cher au final ; je tiens donc compte de l’état et des frais à prévoir, pas seulement du prix affiché.' },
+    { famille: 'téléphone', mots: /iphone|smartphone|telephone|galaxy|pixel|samsung|android/,
+      controles: ['capacité de stockage exacte', 'santé de la batterie en pourcentage', 'Face ID / empreinte fonctionnels', 'écran d’origine ou remplacé', 'compte iCloud/Google retiré devant vous', 'IMEI non bloqué'],
+      pieges: ['téléphone verrouillé sur le compte du vendeur', 'écran remplacé par une copie sans True Tone', 'batterie gonflée ou dos décollé'],
+      questions: ['Quelle est la santé de la batterie, en capture d’écran ?', 'L’écran est-il d’origine ?', 'Le compte sera-t-il retiré devant moi à la remise ?'],
+      exemple: 'Exemple de raisonnement : deux iPhone au même prix, celui avec batterie à 78 % coûtera un remplacement ; je déduis ce coût avant de dire lequel est la bonne affaire.' },
+    { famille: 'vélo', mots: /velo|vtt|vae|electrique.*velo|trottinette/,
+      controles: ['taille du cadre adaptée à votre taille', 'état chaîne, cassette et freins', 'jeu dans les roues et la direction', 'pour un électrique : autonomie réelle et chargeur inclus', 'numéro de cadre visible sur la facture ou l’annonce'],
+      pieges: ['batterie électrique en fin de vie (le remplacement coûte le prix du vélo)', 'cadre fissuré près des soudures', 'vélo volé sans preuve d’achat'],
+      questions: ['Quelle est la taille du cadre ?', 'La batterie tient combien de kilomètres en réel, et le chargeur est-il inclus ?', 'Avez-vous la facture ou le numéro de cadre ?'],
+      exemple: 'Exemple de raisonnement : un vélo électrique peu coûteux avec une batterie hors d’usage est plus cher qu’un modèle correct ; j’évalue donc la batterie avant le vélo.' },
+    { famille: 'meuble', mots: /canape|fauteuil|table|chaise|armoire|commode|meuble|buffet|bureau|lit\b/,
+      controles: ['dimensions exactes et passage par votre porte/escalier', 'odeurs (tabac, humidité, animaux)', 'stabilité et jeux dans les assemblages', 'état du tissu/cuir à la lumière du jour', 'démontable ou non, et aide au transport'],
+      pieges: ['photo flatteuse qui cache une assise affaissée', 'meuble trop grand pour l’accès, découvert sur place', 'vers de bois dans l’ancien'],
+      questions: ['Quelles sont les dimensions exactes ?', 'Le meuble se démonte-t-il ?', 'Est-il dans un logement fumeur ou avec animaux ?'],
+      exemple: 'Exemple de raisonnement : un canapé magnifique qui ne passe pas la porte vaut zéro ; je vérifie l’accès avant le prix.' },
+    { famille: 'électroménager', mots: /lave|seche|frigo|refrigerateur|four|plaque|aspirateur|machine a cafe|climatiseur|chauffe.eau/,
+      controles: ['âge et facture/garantie restante', 'fonctionnement complet testé sur place', 'fuites, bruits anormaux, odeurs de brûlé', 'pièces détachées encore disponibles', 'transport : poids, accès, aide nécessaire'],
+      pieges: ['panne intermittente non visible en 2 minutes', 'appareil vendu « à réparer » déguisé en bon état', 'consommation électrique énorme sur l’ancien'],
+      questions: ['Quel âge a l’appareil et avez-vous la facture ?', 'Puis-je le voir fonctionner un cycle complet ?', 'Pourquoi le vendez-vous ?'],
+      exemple: 'Exemple de raisonnement : un lave-linge à moitié prix qui lâche dans 3 mois coûte plus cher qu’un modèle garanti ; je pondère par l’âge et la garantie.' },
+    { famille: 'audio', mots: /casque|enceinte|ampli|platine|ecouteur|airpods|guitare|piano|synthe/,
+      controles: ['tous les canaux/boutons testés', 'état des coussinets et de la batterie', 'accessoires et câbles inclus', 'pour un instrument : manche droit, frettes, électronique sans craquement'],
+      pieges: ['un écouteur seul vendu comme paire', 'batterie qui ne tient plus la charge', 'contrefaçon sur les marques audio connues'],
+      questions: ['La batterie tient combien d’heures en réel ?', 'Tous les boutons et canaux fonctionnent-ils ?', 'La boîte et les accessoires sont-ils inclus ?'],
+      exemple: 'Exemple de raisonnement : un casque premium avec batterie morte perd sa fonction sans fil ; je compare au prix du même modèle batterie saine.' },
+    { famille: 'art et design', mots: /dudouyt|designer|vintage|antique|brocante|art deco|marqueterie|ebeniste/,
+      controles: ['signature, cachet ou étiquette photographiés en gros plan', 'matériaux cohérents avec l’époque annoncée', 'restaurations visibles et leur qualité', 'provenance racontée par le vendeur, sans la prendre pour preuve'],
+      pieges: ['style ou copie vendus comme original', 'restauration lourde qui efface la valeur', 'attribution optimiste sans signature'],
+      questions: ['Y a-t-il une signature ou un cachet, en photo rapprochée ?', 'D’où vient la pièce ?', 'A-t-elle été restaurée, et comment ?'],
+      exemple: 'Exemple de raisonnement : sans signature ni provenance, j’évalue la pièce comme « dans le goût de », jamais comme un original ; la ressemblance ne vaut pas authentification.' },
+    { famille: 'vêtement et luxe', mots: /sac|montre|bijou|louis vuitton|rolex|hermes|chanel|nike|jordan|sneaker/,
+      controles: ['authenticité : facture, boîte, numéro de série', 'état réel des coins, fermetures, semelles', 'taille exacte et mesures à plat', 'odeurs et taches à la lumière du jour'],
+      pieges: ['contrefaçon « style » ou « homage » au prix de l’original', 'photos du site officiel au lieu de l’article réel', 'taille annoncée fausse'],
+      questions: ['Avez-vous la facture ou la preuve d’achat ?', 'Pouvez-vous photographier l’article réel sous tous les angles ?', 'Quelles sont les mesures exactes ?'],
+      exemple: 'Exemple de raisonnement : sans preuve d’achat, un article de luxe s’évalue comme un risque, pas comme un original ; je demande la preuve avant tout prix.' },
+    { famille: 'écran', mots: /ecran|monitor|moniteur|display|pantalla|schermo|gaming.*(hz|pouces)|iiyama|odyssey|predator|optix/,
+      controles: ['taille, résolution et Hz réels dans le menu de l’écran', 'pixels morts et homogénéité sur fond blanc/noir', 'entrées HDMI/DisplayPort testées', 'pied, câbles et alimentation inclus', 'rétroéclairage sans tache ni sifflement'],
+      pieges: ['support, pied ou alimentation seuls vendus comme écran', 'dalle de remplacement présentée comme écran complet', 'Hz annoncés seulement en overclock instable'],
+      questions: ['Pouvez-vous photographier le menu affichant résolution et Hz ?', 'Y a-t-il des pixels morts ?', 'Pied et câbles sont-ils inclus ?'],
+      exemple: 'Exemple de raisonnement : si tout le marché est à 50 €, un écran à 700 € n’est pas le meilleur, c’est un prix aberrant à écarter du top 3.' },
+    { famille: 'ordinateur', mots: /pc|ordinateur|portable|macbook|laptop|tour|processeur|carte graphique|rtx|gtx/,
+      controles: ['processeur, RAM, stockage et carte graphique exacts', 'batterie et chargeur pour un portable', 'températures et bruit en charge', 'licence système et compte retiré', 'ports, Wi-Fi, clavier et écran testés'],
+      pieges: ['boîtier vide ou PC sans carte graphique présenté comme gaming', 'stockage HS ou RAM inférieure à l’annonce', 'compte verrouillé'],
+      questions: ['Pouvez-vous envoyer les informations système en capture ?', 'La batterie tient combien de temps ?', 'Quels accessoires sont inclus exactement ?'],
+      exemple: 'Exemple de raisonnement : j’évalue le coût complet prêt à utiliser (RAM, SSD, chargeur), pas seulement la tour affichée.' },
+    { famille: 'outil et bricolage', mots: /perceuse|visseuse|scie|ponceuse|meuleuse|outil|makita|bosch|dewalt|compresseur/,
+      controles: ['batteries et chargeur inclus, autonomie réelle', 'mandrin, gâchette et vitesses testés', 'état du câble et des sécurités', 'consommables compatibles encore vendus'],
+      pieges: ['outil seul sans batterie au prix du kit complet', 'batterie en fin de vie', 'copie de marque'],
+      questions: ['Combien de batteries, et tiennent-elles la charge ?', 'Le chargeur est-il inclus ?', 'Puis-je l’essayer sur place ?'],
+      exemple: 'Exemple de raisonnement : un outil peu coûteux sans batterie ni chargeur peut coûter plus cher qu’un kit complet.' },
+    { famille: 'sport', mots: /ski|snowboard|raquette|tennis|musculation|haltere|tapis de course|elliptique|paddle|kayak/,
+      controles: ['taille adaptée à la personne', 'fixations, semelles, cordage ou câbles selon le sport', 'fissures et réparations anciennes', 'transport et stockage chez vous'],
+      pieges: ['taille inadaptée revendue comme universelle', 'matériel de sécurité périmé', 'réparation invisible sur photo'],
+      questions: ['Quelle est la taille exacte ?', 'Y a-t-il eu une réparation ou une chute importante ?', 'Les accessoires de sécurité sont-ils inclus et datés ?'],
+      exemple: 'Exemple de raisonnement : en sport, la bonne taille bat le petit prix ; un matériel inadapté ne sert pas.' },
+    { famille: 'enfant', mots: /poussette|siege auto|lit bebe|chaise haute|jouet|lego|console enfant/,
+      controles: ['âge et poids adaptés', 'normes et date de fabrication', 'freins, harnais et pliage testés', 'propreté et odeurs', 'pièces manquantes'],
+      pieges: ['siège auto accidenté ou périmé', 'rappel produit non mentionné', 'accessoire seul présenté comme ensemble'],
+      questions: ['Quelle est la date de fabrication ?', 'A-t-il été accidenté ou rappelé ?', 'Toutes les pièces sont-elles présentes ?'],
+      exemple: 'Exemple de raisonnement : pour un enfant, sécurité et date passent avant l’économie.' },
+    { famille: 'maison et jardin', mots: /tondeuse|taille.haie|barbecue|salon de jardin|parasol|piscine|jardin|terrasse/,
+      controles: ['démarrage et fonctionnement testés', 'rouille, fuites et pièces d’usure', 'dimensions et transport', 'hivernage et entretien'],
+      pieges: ['moteur qui démarre à froid seulement chez le vendeur', 'lame ou membrane à remplacer', 'encombrement découvert sur place'],
+      questions: ['Puis-je le voir démarrer à froid ?', 'Quand a-t-il été entretenu ?', 'Quelles sont les dimensions plié et déplié ?'],
+      exemple: 'Exemple de raisonnement : je compte transport + entretien immédiat dans le vrai prix.' },
+    { famille: 'photo et vidéo', mots: /appareil photo|camera|objectif|reflex|hybride|gopro|drone|canon|nikon|sony alpha/,
+      controles: ['nombre de déclenchements si disponible', 'capteur propre, autofocus et stabilisation testés', 'batteries, chargeur et cartes inclus', 'monture et compatibilité exacte'],
+      pieges: ['boîtier seul présenté comme kit', 'objectif avec champignons ou rayures internes', 'drone verrouillé sur un compte'],
+      questions: ['Quel est le nombre de déclenchements ?', 'Pouvez-vous envoyer une photo test à pleine ouverture ?', 'Le compte est-il dissocié ?'],
+      exemple: 'Exemple de raisonnement : un boîtier peu coûteux sans objectif ni batterie n’est pas un kit prêt à photographier.' },
+  ];
+  const connaissancePour = (texte) => BASE_CONNAISSANCES.find((c) => c.mots.test(norm(texte))) || null;
+
+  const phrasesCourtes = (texte, max = 300) => {
+    const propre = String(texte || '').replace(/\s+/g, ' ').trim();
+    if (propre.length <= max) return propre;
+    const coupe = propre.slice(0, max);
+    const fin = Math.max(coupe.lastIndexOf('. '), coupe.lastIndexOf(' ; '));
+    return (fin > 80 ? coupe.slice(0, fin + 1) : coupe.replace(/\s+\S*$/, '') + '…');
+  };
+  // 4.7.5 : en contexte résultats, le pool est le principal affiché,
+  // rien d'autre (ni accessoires/pièces des volets, ni favoris/panier
+  // d'une autre recherche). Sans résultats affichés (messagerie), on
+  // retombe sur les annonces connues, toujours hors catégories à part.
+  const poolPrincipal = (liste) => (liste || []).filter((a) => a
+    && typeof a.prix === 'number' && a.prix > 0 && !a.statutAchat && !a.hs
+    && !a.prixSuspectVerifie && !a.tropCher && a.stock !== 'Rupture de stock'
+    && (!a.categorie || a.categorie === 'principal'));
+  const annoncesConnues = (d, visibles) => poolPrincipal(
+    visibles && visibles.length ? visibles
+      : [...(d.favoris || []), ...(d.panier || []), ...(d.enregistres || []), ...(d.flux || [])]);
+
+  /* Searchee-0.1 : volontairement basique. Aucun appel web, jamais. */
+  function repondreGratuit(question, locale, d, visibles) {
+    const q = norm(question);
+    const note = '\n(Searchee-0.1 gratuit : réponse basique, sans vérification internet. Searchee-2, avec Plus, croise vos annonces, les prix et les risques.)';
+    if (locale.calcul || /(je suis|moi,? c.est).{0,25}itzzz|qui (a cree|est le createur)|ton nom|votre nom|comment tu t.appelles|comment vous vous appelez/.test(q))
+      return { texte: locale.texte, reco: null, modele: 'Searchee-0.1' };
+    if (locale.libre)
+      return { texte: 'Searchee-0.1 ne vérifie pas internet et ne sait pas répondre à cette question générale. '
+        + 'Je peux aider sur le fonctionnement de Searchee, vos favoris et votre panier. '
+        + 'Pour une vraie réponse vérifiée avec sources, c’est Searchee-2, avec Searchee Plus.',
+        reco: null, modele: 'Searchee-0.1' };
+    if (/(negocier|negociation|proposer|offrir)/.test(q)) {
+      const prix = +(q.match(/(\d{2,6})\s*(?:€|euros?)?/)?.[1] || 0);
+      return { texte: prix
+        ? 'Idée simple : proposez environ ' + prixTxt(Math.round(prix * 0.9))
+          + ', poliment. Je ne sais pas juger si c’est le bon prix pour ce modèle.' + note
+        : 'Proposez un peu moins que le prix affiché, poliment.' + note,
+        reco: null, modele: 'Searchee-0.1' };
+    }
+    if (/(lequel|meilleur|moins cher|bonne affaire|vaut le coup|compar|choisir|acheter|conseil)/.test(q)) {
+      const triees = [...new Map(annoncesConnues(d, visibles)
+        .map((a) => [a.url || a.titre, a])).values()].sort((a, b) => a.prix - b.prix);
+      if (!triees.length) return { texte: 'Je n’ai aucune annonce connue à comparer. Lancez une recherche depuis l’accueil.' + note,
+        reco: null, modele: 'Searchee-0.1' };
+      const a = triees[0];
+      return { texte: 'La moins chère que je connais : « ' + (a.titre || 'annonce')
+        + ' » à ' + prixTxt(a.prix) + '. Je ne sais pas juger son état, ses risques ni si c’est une bonne affaire.' + note,
+        reco: a, modele: 'Searchee-0.1' };
+    }
+    if (locale.texte)
+      return { texte: phrasesCourtes(locale.texte, locale.fonctionnement ? 280 : 340)
+        + (locale.fonctionnement ? note : ''), reco: locale.reco || null, modele: 'Searchee-0.1' };
+    return { texte: 'Searchee-0.1 ne sait pas répondre à cette question. Essayez une question sur le fonctionnement, vos favoris ou votre panier.' + note,
+      reco: null, modele: 'Searchee-0.1' };
+  }
+
+
+  /* 4.8.0 entraînement pratique de Searchee-2 : patrons de
+     raisonnement (few-shot internes), tâches polyvalentes et
+     préférences apprises localement. Objectif de niveau pratique
+     très élevé, sans prétendre être un grand modèle généraliste. */
+  const ENTRAINEMENT_DEUX = [
+    { tache: 'acheter', patron: 'contraintes → marché (médiane/top 3) → risques → coût complet → décision → prochaine action' },
+    { tache: 'comparer', patron: 'même usage → critères pondérés → prix complet → risques → gagnant selon profil' },
+    { tache: 'negocier', patron: 'référence marché → ouverture → cible → plafond → message poli avec raison concrète' },
+    { tache: 'revendre', patron: 'prix d’achat → frais/transport/temps → prix de revente réaliste → marge nette → risque d’invendu' },
+    { tache: 'diagnostiquer', patron: 'symptôme → causes probables → tests sans danger → coût → réparer ou remplacer' },
+    { tache: 'planifier', patron: 'objectif → contraintes → étapes datées → budget → risques → premier geste maintenant' },
+    { tache: 'ton', patron: 'vouvoiement obligatoire (vous, votre, vos, impératifs en vous) → ton professionnel simple → messages au vendeur en vous → jamais de tutoiement' },
+  ];
+  const contraintesQuestion = (question) => {
+    const q = norm(question);
+    return {
+      budget: +(q.match(/(?:budget|sous|moins de|max(?:imum)?)\s*(\d{2,6})/)?.[1] || 0) || null,
+      usage: /gaming|jouer|fps/.test(q) ? 'jeu' : /travail|bureau|teletravail/.test(q) ? 'travail'
+        : /enfant|fils|fille|bebe/.test(q) ? 'enfant' : /cadeau/.test(q) ? 'cadeau'
+        : /revendre|revente|marge/.test(q) ? 'revente' : null,
+      urgent: /urgent|aujourd hui|demain|vite/.test(q),
+      taille: q.match(/(\d{2,3})\s*(pouces|cm|kg|go|to)\b/)?.[0] || null,
+    };
+  };
+  function connaissancesApprises() {
+    const rows = lire('searchee-corrections-serveur', []);
+    return (Array.isArray(rows) ? rows : []).filter(r => r.destination || r.categorieCible);
+  }
+  function reponsePratiqueDeux(question, d, visibles, historique = []) {
+    const q = norm(question), c = contraintesQuestion(question);
+    const pool = annoncesConnues(d, visibles);
+    const M = window.SearcheeMoteur;
+    const top3 = M?.topRapportQualitePrix ? M.topRapportQualitePrix(pool, 3) : [];
+    const stats = M?.statistiquesPrix ? M.statistiquesPrix(pool) : null;
+    const connaissance = connaissancePour(question)
+      || (top3[0] ? connaissancePour(top3[0].annonce.titre) : null);
+    const appris = connaissancesApprises().filter(r =>
+      q.includes(norm(r.famille || '')) || (r.motifs || []).some(m => q.includes(norm(m))));
+    const lignes = [];
+    const estTache = /(plan|strategie|comment (acheter|vendre|revendre|chercher|negocier|choisir)|aide.moi|organise|prepare|checklist|liste|message au vendeur|ecris|redige|marge|rentable|cout complet|budget total|diagnostic|panne|reparer|cadeau|top ?3|rapport qualite)/.test(q);
+    if (!estTache && !top3.length) return null;
+    if (/top ?3|rapport qualite/.test(q) && top3.length) {
+      lignes.push('Top 3 rapport qualité-prix (prix aberrants écartés, médiane '
+        + prixTxt(stats?.mediane) + ') :');
+      top3.forEach((x, i) => lignes.push((i + 1) + '. « ' + x.annonce.titre
+        + ' » — ' + prixTxt(x.annonce.prix) + ' (' + x.ecartMedianePct
+        + ' % vs médiane, score valeur ' + x.score + ').'));
+      lignes.push('Mon choix : le n°1 si ses contrôles passent ; le n°2 si vous souhaitez limiter le risque ; le n°3 seulement après vérification renforcée.');
+    } else if (/(message au vendeur|ecris|redige)/.test(q)) {
+      const a = top3[0]?.annonce;
+      lignes.push('Message prêt à copier : « Bonjour, votre annonce'
+        + (a ? ' « ' + a.titre + ' » à ' + prixTxt(a.prix) : '')
+        + ' m’intéresse. Est-elle toujours disponible ? Pouvez-vous me confirmer l’état exact, les accessoires inclus et le lieu de remise ? Je peux me déplacer rapidement et payer sur place après vérification. Merci ! »');
+      lignes.push('Ne payez rien avant d’avoir vu l’objet ou utilisé le paiement protégé de la plateforme.');
+    } else if (/(revendre|revente|marge|rentable)/.test(q)) {
+      const a = top3[0]?.annonce;
+      const achat = c.budget || a?.prix || 0;
+      const revente = stats?.mediane || achat;
+      if (achat) lignes.push('Calcul revente : achat ' + prixTxt(achat)
+        + ', revente réaliste autour de ' + prixTxt(revente)
+        + ' (médiane observée), marge brute ' + prixTxt(revente - achat)
+        + '. Déduisez le transport, les frais de plateforme, le nettoyage ou la réparation et votre temps : si la marge nette tombe sous 15 % du prix d’achat, le risque d’invendu n’est généralement pas payé.');
+      else lignes.push('Indiquez-moi le prix d’achat et le produit : je calculerai marge nette, prix de revente réaliste et risque d’invendu.');
+    } else if (/(panne|diagnostic|reparer|ne fonctionne|ne marche)/.test(q)) {
+      lignes.push('Diagnostic prudent : 1) notez le symptôme exact et quand il apparaît ; 2) testez l’alimentation, les câbles, la batterie et un redémarrage propre ; 3) cherchez le code d’erreur ou le bruit anormal ; 4) comparez le coût de réparation et le risque à un remplacement d’occasion vérifié. Ne démontez rien sous tension, et arrêtez si vous sentez une odeur de brûlé, si la batterie est gonflée ou en cas de fuite.');
+    } else if (estTache) {
+      lignes.push('Plan pratique' + (c.usage ? ' pour ' + c.usage : '')
+        + (c.budget ? ', budget ' + prixTxt(c.budget) : '') + ' :');
+      lignes.push('1) Définissez les critères qui changent le prix (modèle exact, taille/capacité, état minimum).');
+      lignes.push('2) Comparez au marché : médiane ' + (stats ? prixTxt(stats.mediane) : 'à établir après recherche')
+        + (top3.length ? ', top 3 ci-dessous' : '') + ', prix aberrants écartés.');
+      lignes.push('3) Vérifiez les risques et le coût complet (accessoires, transport, réparation, batterie).');
+      lignes.push('4) Négociez avec une raison concrète, puis remise en main propre ou paiement protégé.');
+      if (top3.length) lignes.push('Top 3 rapport qualité-prix : ' + top3.map((x, i) =>
+        (i + 1) + '. « ' + x.annonce.titre + ' » ' + prixTxt(x.annonce.prix)).join(' · ') + '.');
+    }
+    if (connaissance) lignes.push('Contrôles ' + connaissance.famille + ' : '
+      + connaissance.controles.join(' ; ') + '.');
+    if (appris.length) lignes.push('Connaissance apprise des signalements : '
+      + appris.slice(0, 2).map(r => r.explication || ((r.motifs || []).join(', ')
+        + ' → ' + (r.destination || r.categorieCible))).join(' '));
+    if (historique.length && /^(et|alors|donc|pourquoi)/.test(q))
+      lignes.push('Je garde le fil de notre échange : si vous changez de budget, d’usage ou de taille, indiquez-le et je recalculerai sans repartir de zéro.');
+    return lignes.length ? { texte: lignes.join('\n'),
+      reco: top3[0]?.annonce || null, sujet: top3[0]?.annonce?.titre || question,
+      top3: top3.map(x => x.annonce) } : null;
+  }
+  function apprendreRetour(question, verdict) {
+    const retours = lire('searchee-ai-retours', []);
+    retours.push({ question: String(question || '').slice(0, 240),
+      verdict: String(verdict || '').slice(0, 80), date: Date.now() });
+    try { localStorage.setItem('searchee-ai-retours',
+      JSON.stringify(retours.slice(-100))); } catch {}
+    return retours.length;
+  }
+
+  async function verifierWebDeux(sujet, question = sujet) {
+    const M = window.SearcheeMoteur;
+    if (!M?.rechercheWebIA || !sujet) return [];
+    const qq = norm(question);
+    const angles = /panne|reparer|diagnostic/.test(qq)
+      ? [sujet, sujet + ' panne causes', sujet + ' reparation cout',
+         sujet + ' code erreur', sujet + ' avis fiabilite', sujet + ' remplacer ou reparer']
+      : /compar|versus| ou /.test(qq)
+      ? [sujet, sujet + ' comparatif', sujet + ' avis test',
+         sujet + ' prix occasion', sujet + ' problemes', sujet + ' meilleur choix']
+      : /(acheter|prix|occasion|neuf|affaire|budget)/.test(qq)
+      ? [sujet, sujet + ' prix occasion', sujet + ' prix neuf',
+         sujet + ' avis test', sujet + ' problemes fiabilite', sujet + ' comparatif alternatives']
+      : [sujet, sujet + ' definition', sujet + ' explication',
+         sujet + ' source officielle', sujet + ' exemples', sujet + ' limites'];
+    const lots = await Promise.all(angles.map(async (a) => {
+      try { const r = await M.rechercheWebIA(a, { onglet: true });
+        return (r?.resultats || []).filter((x) => x.titre && x.url); }
+      catch { return []; } }));
+    const vus = new Set(), out = [];
+    for (const x of filtrerResultats(lots.flat(), sujet)) {
+      if (vus.has(x.url)) continue; vus.add(x.url); out.push(x);
+      if (out.length >= 3) break; // synthèse seulement, jamais de déversement
+    }
+    if (out.length < 3) for (const x of lots.flat()) {
+      if (vus.has(x.url) || !nettoyerExtrait(x.extrait)) continue;
+      vus.add(x.url);
+      out.push({ ...x, extrait: nettoyerExtrait(x.extrait),
+        titre: nettoyerExtrait(x.titre).slice(0, 110) });
+      if (out.length >= 3) break;
+    }
+    return out;
+  }
+
+  const mediane = (v) => { const t = [...v].sort((a, b) => a - b);
+    return t.length ? (t.length % 2 ? t[(t.length - 1) / 2]
+      : (t[t.length / 2 - 1] + t[t.length / 2]) / 2) : null; };
+  function risquesAnnonce(a) {
+    const texte = norm((a.titre || '') + ' ' + (a.etat || '') + ' ' + (a.description || ''));
+    const r = [];
+    if (/\bhs\b|pour pieces|en panne|ne fonctionne|defectueux/.test(texte)) r.push('HS ou défaut annoncé');
+    if (/ecran casse|fissur|rayure|bosse|choc/.test(texte)) r.push('dommage visible annoncé');
+    if (/sans (chargeur|manette|cable|boite|accessoire)/.test(texte)) r.push('accessoire manquant');
+    if (/imitation|style |homage|replique|copie/.test(texte)) r.push('imitation possible');
+    if (!a.photo && !a.image) r.push('pas de photo');
+    const ref = a.prixHabituel ?? a.prixReference;
+    if (ref && a.prix < ref * 0.45) r.push('prix anormalement bas, à vérifier avant tout');
+    return r;
+  }
+  function analyseDeux(question, d, visibles) {
+    const pool = annoncesConnues(d, visibles);
+    const uniques = [...new Map(pool.map((a) => [a.url || a.titre, a])).values()];
+    if (!uniques.length) return null;
+    const q = norm(question);
+    const budget = +(q.match(/(?:sous|moins de|max(?:imum)?|budget(?: de)?)\s*(\d{2,6})/)?.[1] || 0);
+    const couleur = q.match(/en (noir|blanc|bleu|rouge|vert|gris|rose)/)?.[1];
+    let candidates = uniques;
+    if (budget) candidates = candidates.filter((a) => a.prix <= budget);
+    if (couleur) candidates = candidates.filter((a) => norm(a.titre).includes(couleur));
+    if (!candidates.length) candidates = uniques;
+    const stats0 = window.SearcheeMoteur?.statistiquesPrix?.(candidates);
+    const sansAberrants = candidates.filter(a =>
+      !a.vetoSanite?.recommandation
+      && !window.SearcheeMoteur?.prixAberrantHaut?.(a, stats0)
+      && !window.SearcheeMoteur?.vetoSanite?.(a, question, { stats: stats0 })?.recommandation);
+    if (sansAberrants.length) candidates = sansAberrants;
+    const prix = candidates.map((a) => a.prix);
+    const med = mediane(prix), min = Math.min(...prix), max = Math.max(...prix);
+    const ville = norm(d.reglages?.ville || '');
+    const M = window.SearcheeMoteur;
+    const statsPrix = M?.statistiquesPrix ? M.statistiquesPrix(candidates) : null;
+    const score = (a) => {
+      if (M?.prixAberrantHaut?.(a, statsPrix)) return -Infinity;
+      const refBrute = a.prixHabituel ?? a.prixReference ?? med;
+      const ref = Math.min(refBrute, med * 1.25); // référence gonflée plafonnée
+      let s = ref ? (ref - a.prix) / ref : 0;
+      s -= Math.max(0, a.prix / med - 1) * 0.35;
+      if (a.photo || a.image) s += 0.03;
+      if (/tres bon|comme neuf|excellent/i.test(a.etat || '')) s += 0.06;
+      if (/bon etat/i.test(a.etat || '')) s += 0.02;
+      if (ville && norm(a.lieu || a.ville || '').includes(ville)) s += 0.04;
+      s -= risquesAnnonce(a).length * 0.12;
+      return s;
+    };
+    const triees = [...candidates].sort((a, b) => score(b) - score(a));
+    const top = triees[0], ref = top.prixHabituel ?? top.prixReference ?? med;
+    const ecart = ref ? Math.round((1 - top.prix / ref) * 100) : 0;
+    const risques = risquesAnnonce(top);
+    const plateformes = [...new Set(uniques.map((a) => a.plateforme).filter(Boolean))];
+    const confiance = uniques.length >= 8 && plateformes.length >= 2 ? 'forte'
+      : uniques.length >= 4 ? 'moyenne' : 'faible (peu d’annonces connues)';
+    const decision = risques.some((r) => /HS|imitation|anormalement/.test(r))
+      ? 'Attendre / vérifier avant tout' : ecart >= 15 ? 'Acheter si les contrôles passent'
+      : ecart >= 0 ? 'Négocier' : 'Attendre une meilleure annonce';
+    const lignes = [
+      'Verdict Searchee-2 : ' + decision + ' — « ' + (top.titre || 'cette annonce')
+        + ' » à ' + prixTxt(top.prix) + (top.plateforme ? ' sur ' + top.plateforme : '') + '.',
+      'Raisonnement : j’ai croisé ' + uniques.length + ' annonce(s) (affichées, favoris, panier, enregistrés, annonces du jour)'
+        + (plateformes.length ? ' sur ' + plateformes.join(', ') : '')
+        + '. Prix observés : de ' + prixTxt(min) + ' à ' + prixTxt(max)
+        + ', médiane ' + prixTxt(med) + '. La retenue est à ' + Math.abs(ecart) + ' % '
+        + (ecart >= 0 ? 'sous' : 'au-dessus de') + ' la référence (' + prixTxt(ref) + '). Confiance : ' + confiance + '.',
+    ];
+    if (triees.length > 1) lignes.push('Alternatives classées : ' + triees.slice(1, 3)
+      .map((a) => '« ' + (a.titre || 'annonce') + ' » à ' + prixTxt(a.prix)
+        + (risquesAnnonce(a).length ? ' (risque : ' + risquesAnnonce(a)[0] + ')' : ''))
+      .join(' · ') + '.');
+    const top3 = window.SearcheeMoteur?.topRapportQualitePrix
+      ? window.SearcheeMoteur.topRapportQualitePrix(candidates, 3) : [];
+    if (top3.length) lignes.push('Top 3 rapport qualité-prix : ' + top3.map((x, i) =>
+      (i + 1) + '. « ' + x.annonce.titre + ' » ' + prixTxt(x.annonce.prix)
+      + ' (' + x.ecartMedianePct + ' % vs médiane)').join(' · ') + '.');
+    lignes.push('Risques : ' + (risques.length ? risques.join(' ; ')
+      : 'aucun signal évident dans les données connues, ce qui ne remplace pas les contrôles ci-dessous') + '.');
+    const connaissance = connaissancePour(top.titre + ' ' + question);
+    if (connaissance) {
+      lignes.push('Contrôles ' + connaissance.famille + ' : ' + connaissance.controles.join(' ; ') + '.');
+      lignes.push('Pièges connus : ' + connaissance.pieges.join(' ; ') + '.');
+      lignes.push(connaissance.exemple);
+      lignes.push('Questions au vendeur : ' + connaissance.questions.map((x) => '« ' + x + ' »').join(' '));
+    } else {
+      lignes.push('À vérifier : état réel en photos récentes, accessoires inclus, raison de la vente, remise en main propre ou paiement protégé par la plateforme.');
+    }
+    const doux = Math.round(top.prix * 0.9), cible = Math.round(top.prix * 0.85);
+    lignes.push('Plan de négociation : commencez à ' + prixTxt(cible)
+      + ' avec une raison concrète (déplacement, paiement immédiat), visez ' + prixTxt(doux)
+      + ', et ne dépassez pas ' + prixTxt(top.prix) + ' sans preuve d’état exceptionnel.');
+    lignes.push('Message prêt à copier : « Bonjour, votre annonce m’intéresse. Seriez-vous d’accord pour '
+      + prixTxt(cible) + ' avec enlèvement rapide et paiement immédiat ? Pouvez-vous aussi me confirmer l’état et les accessoires inclus ? Merci ! »');
+    return { texte: lignes.join('\n'), reco: top, sujet: top.titre || question };
+  }
+
+
+  /* Seconde couche de raisonnement interne (4.8.0) : ce n'est pas
+     une recherche de plus et pas une autre IA externe. Après la
+     première réponse, Searchee-2 se relit comme un contradicteur :
+     hypothèses, preuves pour/contre, incertitude, auto-critique
+     (prix aberrant ? référence incohérente ? contrainte oubliée ?),
+     puis décision et vérification qui changerait la conclusion. */
+  function secondeCoucheRaisonnement(question, texte, reco, visibles = [], resultats = []) {
+    const M = window.SearcheeMoteur;
+    const pool = (visibles || []).filter(a => a?.prix > 0);
+    const stats = M?.statistiquesPrix ? M.statistiquesPrix(pool) : null;
+    const c = contraintesQuestion(question);
+    const pour = [], contre = [], incertitudes = [];
+    if (reco?.prix && stats) {
+      if (M.prixAberrantHaut?.(reco, stats))
+        contre.push('la recommandation serait un prix aberrant par rapport à la médiane '
+          + prixTxt(stats.mediane) + ' : je la rejette');
+      else pour.push('prix cohérent avec le marché observé (médiane '
+        + prixTxt(stats.mediane) + ')');
+    }
+    if (c.budget && reco?.prix > c.budget)
+      contre.push('le prix dépasse le budget annoncé de ' + prixTxt(c.budget));
+    else if (c.budget) pour.push('budget respecté');
+    if (!c.usage && /(acheter|choisir|meilleur|compar)/.test(norm(question)))
+      incertitudes.push('usage exact non précisé : le classement peut changer selon jeu, travail ou revente');
+    if (pool.length < 3) incertitudes.push('peu d’annonces comparables : médiane fragile');
+    if (!resultats.length) incertitudes.push('pas de preuve web pertinente retenue : conclusion locale seulement');
+    else pour.push(resultats.length + ' source(s) web pertinente(s) filtrée(s), consensus retenu plutôt que résultats bruts');
+    const confiance = contre.length ? 'faible tant que le point contre n’est pas levé'
+      : incertitudes.length >= 2 ? 'moyenne' : 'bonne';
+    return '\n\nSeconde couche de raisonnement (auto-critique interne, sans recherche supplémentaire) :'
+      + '\n• Pour : ' + (pour.join(' ; ') || 'aucun argument fort supplémentaire') + '.'
+      + '\n• Contre / vigilance : ' + (contre.join(' ; ') || 'rien de rédhibitoire dans les données lues') + '.'
+      + '\n• Incertitude : ' + (incertitudes.join(' ; ') || 'faible sur les données disponibles') + '.'
+      + '\n• Confiance : ' + confiance + '. Ce qui changerait ma conclusion : un défaut confirmé, un accessoire manquant, ou un prix complet supérieur au marché.';
+  }
+
+
+  /* Routeur de recherche (4.8.0) : savoir QUAND chercher.
+     Local seulement : calcul, identité, fonctionnement, conversation,
+     données personnelles, top 3/plan/message/marge depuis les annonces
+     affichées. Web seulement : fait externe, prix/avis/comparatif,
+     actualité, modèle précis, panne spécifique. En cas de doute sans
+     fait externe identifiable : raisonner localement et le dire,
+     plutôt que déverser des résultats hors sujet. */
+  function decisionRecherche(question, locale = {}, visibles = []) {
+    const q = norm(question);
+    if (locale.calcul || locale.fonctionnement || locale.identite)
+      return { besoin: false, raison: 'réponse locale certaine' };
+    if (/^(bonjour|salut|merci|au revoir|ca va|ok|d accord)\b/.test(q)
+        || !/[?]/.test(question) && !/^(qui|quoi|quel|quelle|comment|pourquoi|quand|ou|combien|est.ce|peux.tu|donne|prepapre|prepare|ecris|redige)/.test(q)
+        && !/(acheter|prix|meilleur|compar|avis|panne)/.test(q))
+      return { besoin: false, raison: 'conversation ou affirmation, pas un fait à vérifier' };
+    if (/(top ?3|rapport qualite|message au vendeur|ecris un message|redige|marge|rentable|checklist|plan|prepare|strategie|organise|mes favoris|mon panier|mes alertes)/.test(q))
+      return { besoin: false, raison: 'tâche pratique traitée depuis les annonces et la base locale' };
+    if (/(prix neuf|prix occasion|avis|test|comparatif|fiabilite|problemes connus|meilleur|lequel|vaut le coup|acheter|negocier|budget)/.test(q))
+      return { besoin: true, raison: 'prix, avis ou choix produit à vérifier' };
+    if (/(panne|reparer|diagnostic|code erreur|ne fonctionne|ne marche)/.test(q)
+        && /[a-z]{3,}.*\d|\d.*[a-z]{3,}|ps5|xbox|iphone|samsung|dyson|makita|bosch/.test(q))
+      return { besoin: true, raison: 'panne spécifique à un modèle' };
+    if (/(capitale|president|actualite|meteo|date|loi|reglement|qui est|qu est.ce que|c est quoi|definition|histoire|population|distance entre)/.test(q))
+      return { besoin: true, raison: 'fait externe à vérifier' };
+    if (visibles.length && /(celui|celle|annonce|affiche|ici|dessus)/.test(q))
+      return { besoin: false, raison: 'réponse depuis les annonces affichées' };
+    return { besoin: false,
+      raison: 'aucun fait externe identifiable : raisonnement local, pas de recherche hors sujet' };
+  }
+
+
+  /* Routeur Searchee-2 (4.8.0) : local instantané pour calcul,
+     identité, fonctionnement, conversation, données personnelles et
+     tâches depuis les annonces affichées (top 3, message, plan) ;
+     IA serveur pour achat/comparatif/panne ; IA + preuves web
+     filtrées (3 sources max) pour prix actuel, avis, fait externe.
+     Searchee-0.1 ne passe jamais par ici : aucun appel IA, aucun web. */
+  function routeurQuestion(question, locale = {}, visibles = []) {
+    const q = norm(question);
+    if (/(itzzz|createur de searchee|qui t.a cree)/.test(q))
+      return { route: 'local', besoinWeb: false, raison: 'identité : réponse locale instantanée' };
+    if (/(prix (neuf )?actuel|combien (coute|vaut)|prix du moment)/.test(q))
+      return { route: 'web-ia', besoinWeb: true, raison: 'prix actuel : IA avec preuves web filtrées' };
+    if (locale.calcul || locale.fonctionnement || locale.identite)
+      return { route: 'local', besoinWeb: false, raison: 'calcul, identité ou fonctionnement : réponse locale instantanée' };
+    if (/^(bonjour|salut|merci|au revoir|ca va|comment vas|qui es|ton nom|createur|itzzz)\b/.test(q)
+        || /(mes favoris|mon panier|mes alertes|mes centres|pres de chez)/.test(q))
+      return { route: 'local', besoinWeb: false, raison: 'conversation ou données personnelles locales' };
+    if (/(top ?3|rapport qualite|message au vendeur|ecris un message|redige|marge|rentable|checklist)/.test(q))
+      return { route: 'local', besoinWeb: false, raison: 'tâche traitée depuis les annonces affichées et les statistiques locales' };
+    if (/(prix neuf|prix actuel|prix occasion|combien (coute|vaut)|avis|test|fiabilite|problemes connus|actualite|meteo|capitale|president|qui est|qu est.ce que|c est quoi|definition)/.test(q))
+      return { route: 'web-ia', besoinWeb: true, raison: 'prix actuel, avis ou fait externe : IA avec preuves web filtrées' };
+    if (/(panne|diagnostic|reparer|ne fonctionne|ne marche|code erreur|compar|versus|lequel|meilleur|choisir|acheter|vaut le coup|bonne affaire|negocier|budget|conseil|pour qui|piege|risque)/.test(q))
+      return { route: 'ia', besoinWeb: false, raison: 'achat, comparatif ou panne : IA serveur avec contexte annonces' };
+    if (!/[?]/.test(question))
+      return { route: 'local', besoinWeb: false, raison: 'affirmation, pas une question à vérifier' };
+    return { route: 'ia', besoinWeb: false, raison: 'question libre : IA serveur, repli local si indisponible' };
+  }
+  /* Vouvoiement obligatoire : instruction transmise à l'IA
+     serveur dans chaque charge, et filet de conversion appliqué à
+     toute réponse générée avant affichage. */
+  const INSTRUCTION_VOUVOIEMENT = 'Vouvoiement obligatoire : adressez-vous toujours à l’utilisateur en « vous » (vous, votre, vos), avec des impératifs à la forme « vous » et un ton professionnel simple. N’utilisez jamais le tutoiement (tu, ton, ta, tes, toi, te). Les messages préparés pour un vendeur sont aussi rédigés en « vous ».';
+  const vouvoiementIA = (x) => {
+    const verbes = { peux: 'pouvez', veux: 'voulez', as: 'avez', es: 'êtes',
+      cherches: 'cherchez', termines: 'terminez', touches: 'touchez',
+      cliques: 'cliquez', sors: 'sortez', utilises: 'utilisez', vois: 'voyez',
+      changes: 'changez', montes: 'montez', préfères: 'préférez',
+      envisages: 'envisagez', achètes: 'achetez', vends: 'vendez',
+      connais: 'connaissez', sais: 'savez', retrouves: 'retrouvez',
+      envoies: 'envoyez', modifies: 'modifiez', pars: 'partez',
+      restes: 'restez', avais: 'aviez', pourras: 'pourrez', relis: 'relisez',
+      copies: 'copiez', ouvres: 'ouvrez', dois: 'devez', devrais: 'devriez',
+      vas: 'allez', viens: 'venez', dis: 'dites', fais: 'faites',
+      regardes: 'regardez', choisis: 'choisissez', prends: 'prenez',
+      demandes: 'demandez', compares: 'comparez', négocies: 'négociez',
+      paies: 'payez', vérifies: 'vérifiez', testes: 'testez',
+      notes: 'notez', proposes: 'proposez', écris: 'écrivez' };
+    const imperatifs = { Vérifie: 'Vérifiez', Regarde: 'Regardez',
+      Écris: 'Écrivez', Touche: 'Touchez', Ouvre: 'Ouvrez', Dis: 'Dites',
+      Pose: 'Posez', Ajoute: 'Ajoutez', Essaie: 'Essayez',
+      Réessaie: 'Réessayez', Lance: 'Lancez', Clique: 'Cliquez',
+      Cherche: 'Cherchez', Utilise: 'Utilisez', Prends: 'Prenez',
+      Choisis: 'Choisissez', Demande: 'Demandez', Paie: 'Payez',
+      Teste: 'Testez', Note: 'Notez', Relis: 'Relisez', Compare: 'Comparez',
+      Précise: 'Précisez', Reformule: 'Reformulez', Propose: 'Proposez',
+      Négocie: 'Négociez', Pense: 'Pensez', Enlève: 'Enlevez',
+      Retire: 'Retirez', Garde: 'Gardez', Évite: 'Évitez',
+      Commence: 'Commencez', Termine: 'Terminez', Envoie: 'Envoyez',
+      Copie: 'Copiez', Colle: 'Collez', Fais: 'Faites', Va: 'Allez',
+      Reviens: 'Revenez', vérifie: 'vérifiez', regarde: 'regardez',
+      écris: 'écrivez', touche: 'touchez', ouvre: 'ouvrez', dis: 'dites',
+      pose: 'posez', ajoute: 'ajoutez', essaie: 'essayez',
+      réessaie: 'réessayez', lance: 'lancez', clique: 'cliquez',
+      cherche: 'cherchez', utilise: 'utilisez', prends: 'prenez',
+      choisis: 'choisissez', demande: 'demandez', paie: 'payez',
+      teste: 'testez', note: 'notez', relis: 'relisez', compare: 'comparez',
+      précise: 'précisez', reformule: 'reformulez', propose: 'proposez',
+      négocie: 'négociez', pense: 'pensez', enlève: 'enlevez',
+      retire: 'retirez', garde: 'gardez', évite: 'évitez',
+      commence: 'commencez', termine: 'terminez', envoie: 'envoyez',
+      copie: 'copiez', colle: 'collez', fais: 'faites' };
+    return String(x || '')
+      .replace(/\b(Dis|Pose|Donne|Montre|Envoie|Écris|dis|pose|donne|montre|envoie|écris)-moi\b/g,
+        (m, v) => imperatifs[v] + '-moi')
+      .replace(/\b(Colle|Relis|Retouche|Termine|Ouvre|colle|relis|retouche|termine|ouvre)-(le|la|les)\b/g,
+        (m, v, p) => (imperatifs[v] || (v === 'Retouche' ? 'Retouchez' : 'retouchez')) + '-' + p)
+      .replace(/\b(Ajoute|ajoute)-en\b/g, (m, v) => imperatifs[v] + '-en')
+      .replace(/\bconnecte-toi\b/gi, 'connectez-vous')
+      .replace(/\bméfie-toi\b/gi, 'méfiez-vous')
+      .replace(/\brapproche-toi\b/gi, 'rapprochez-vous')
+      .replace(/\btoi-même\b/gi, 'vous-même')
+      .replace(/\b(Tu|tu) (ne |n['’])([a-zà-ÿ]+)\b/g, (m, sujet, neg, verbe) =>
+        (sujet === 'Tu' ? 'Vous' : 'vous') + ' ' + neg + (verbes[verbe] || verbe))
+      .replace(/\b(Tu|tu) (le|la|les) ([a-zà-ÿ]+)\b/g, (m, sujet, objet, verbe) =>
+        (sujet === 'Tu' ? 'Vous' : 'vous') + ' ' + objet + ' ' + (verbes[verbe] || verbe))
+      .replace(/\b(Tu|tu) ([a-zà-ÿ]+)\b/g, (m, sujet, verbe) =>
+        (sujet === 'Tu' ? 'Vous' : 'vous') + ' ' + (verbes[verbe] || verbe))
+      .replace(/\b(Ton|Ta)\b/g, 'Votre').replace(/\b(ton|ta)\b/g, 'votre')
+      .replace(/\bTes\b/g, 'Vos').replace(/\btes\b/g, 'vos')
+      .replace(/\btoi\b/gi, 'vous')
+      .replace(/\bte\b/gi, 'vous')
+      .replace(/\bt['’]/gi, 'vous ')
+      .replace(/(^|[.!?]\s+|:\s+)([A-Za-zÀ-ÖØ-öø-ÿ]+)(?=[\s,;])/g,
+        (m, avant, mot) => avant + (imperatifs[mot] || mot));
+  };
+  const propreIA = (x) => vouvoiementIA(String(x || '')
+    .replace(/[^.]*\b\d{3,}\s*%[^.]*\./g, '')
+    .replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim());
+  function rendreReponseIA(r, pool = [], question = '') {
+    if (!r || typeof r !== 'object') return null;
+    const lignes = [];
+    const principal = propreIA(r.texte || r.reponse || r.resume || '');
+    if (r.verdict) lignes.push('Verdict Searchee-2 : ' + propreIA(r.verdict)
+      + (principal ? ' — ' + principal : ''));
+    else if (principal) lignes.push(principal);
+    const section = (titre, liste) => {
+      if (Array.isArray(liste) && liste.length)
+        lignes.push(titre + ' : ' + liste.slice(0, 4).map(propreIA).filter(Boolean).join(' ; ') + '.');
+    };
+    section('Pourquoi', r.raisons);
+    section('Risques', r.risques);
+    section('Questions au vendeur', r.questions);
+    if (Array.isArray(r.sources) && r.sources.length)
+      lignes.push('Sources : ' + r.sources.slice(0, 3)
+        .map((x) => propreIA(typeof x === 'string' ? x : (x.titre || x.source || '')))
+        .filter(Boolean).join(' · ') + '.');
+    if (!lignes.length) return null;
+    let reco = pool.find((a) => r.recoId && (a.url === r.recoId || a.id === r.recoId))
+      || pool.find((a) => r.recoTitre && norm(a.titre).includes(norm(r.recoTitre).slice(0, 30)))
+      || null;
+    // Veto de bon sens : même recommandée par l'IA, une annonce
+    // absurde (prix aberrant, HS, nature incohérente) n'est pas reco.
+    if (reco) {
+      const M = window.SearcheeMoteur;
+      const statsPool = M?.statistiquesPrix?.(pool);
+      const veto = reco.vetoSanite
+        || M?.vetoSanite?.(reco, question || r.question || '', { stats: statsPool });
+      if (veto?.recommandation) {
+        lignes.push('Veto de bon sens : la recommandation « ' + (reco.titre || 'annonce')
+          + ' » est refusée (' + veto.raisons.join(' ; ') + ').');
+        reco = null;
+      }
+    }
+    return { texte: lignes.join('\n'), reco };
+  }
+  async function questionIA(question, locale, d, visibles, historique, contexte, route) {
+    const M = window.SearcheeMoteur;
+    const injection = typeof contexte?.appelIA === 'function' ? contexte.appelIA : null;
+    if (!injection && !(M?.iaDisponible?.('question') && M?.appelIA)) return null;
+    const pool = [...new Map(annoncesConnues(d, visibles)
+      .map((a) => [a.url || a.titre, a])).values()].slice(0, 12);
+    const sujet = locale.sujet || question;
+    let preuves = [];
+    if (route.besoinWeb) {
+      const resultats = await verifierWeb(sujet).catch(() => null);
+      preuves = (resultats || []).slice(0, 3).map((x) => ({
+        titre: x.titre, extrait: nettoyerExtrait(x.extrait).slice(0, 300),
+        source: domaine(x) }));
+    }
+    const stats = M?.statistiquesPrix?.(pool);
+    const top3 = M?.topRapportQualitePrix?.(pool, 3) || [];
+    const charge = {
+      instruction: INSTRUCTION_VOUVOIEMENT,
+      question, recherche: sujet,
+      annonces: pool.map((a) => ({ id: a.url || a.titre, titre: a.titre || '',
+        prix: a.prix ?? null, plateforme: a.plateforme || '',
+        description: (a.description || '').slice(0, 300),
+        image: a.photo || a.image || null, etat: a.etat || null })),
+      contexte: { instruction: INSTRUCTION_VOUVOIEMENT,
+        historique: (historique || []).slice(-6)
+          .map((m) => ({ moi: !!m.moi, texte: String(m.texte || '').slice(0, 300) })),
+        contraintes: contraintesQuestion(question),
+        mediane: stats?.mediane ?? null, q1: stats?.q1 ?? null, q3: stats?.q3 ?? null,
+        top3: top3.map((x) => x.annonce.url || x.annonce.titre) },
+      ...(preuves.length ? { preuves } : {}),
+    };
+    const r = injection ? await injection('question', charge).catch(() => null)
+      : await M.appelIA('question', charge, contexte || {});
+    const rendu = rendreReponseIA(r, pool, question);
+    if (!rendu) return null;
+    return { texte: rendu.texte, reco: rendu.reco || top3[0]?.annonce || null,
+      modele: 'Searchee-2', route: route.route, sources: preuves.length };
+  }
+
+  async function repondreDeux(question, locale, d, visibles, historique = [], contexte = {}) {
+    const q = norm(question);
+    const route = routeurQuestion(question, locale, visibles);
+    if (route.route === 'ia' || route.route === 'web-ia') {
+      const viaIA = await questionIA(question, locale, d, visibles, historique, contexte, route)
+        .catch(() => null);
+      if (viaIA) return viaIA;
+      if (route.route === 'web-ia') {
+        // Sans IA serveur : une seule vérification web filtrée, en
+ 
