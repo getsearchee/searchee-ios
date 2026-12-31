@@ -1,0 +1,1152 @@
+il ou filaire, et la disposition AZERTY ou QWERTY.'],
+  [/apex pro/, 'Clavier gaming SteelSeries Apex Pro, switches magnétiques OmniPoint réglables. Vérifiez le format (TKL, Mini ou grand format), la génération et la disposition AZERTY ou QWERTY.'],
+  [/g915/, 'Clavier gaming Logitech G915, fin et sans fil. Vérifiez la disposition AZERTY ou QWERTY et l’état de la batterie.'],
+  [/soundcore p41i/, 'Écouteurs sans fil Soundcore (Anker) avec boîtier de charge qui peut également servir de chargeur de téléphone, selon les annonces. Bon rapport qualité-prix ; vérifiez l’autonomie et les embouts fournis.'],
+  [/airpods pro/, 'Écouteurs Apple avec réduction de bruit, particulièrement adapté à un iPhone. Vérifiez l’autonomie réelle et l’état du boîtier.'],
+  [/airpods/, 'Écouteurs sans fil Apple, particulièrement adapté à un iPhone. Vérifiez l’autonomie réelle, le boîtier et les embouts.'],
+  [/iphone \d+/, 'Smartphone Apple : la photo, l’écran et la batterie font la différence selon l’état. Vérifiez la santé de la batterie, Face ID et le stockage.'],
+  [/charles dudouyt|dudouyt/, 'Mobilier français des années 30-40, souvent chêne massif, pieds tournés en chapelet et motifs sculptés. De nombreuses annonces ne mentionnent pas son nom : la signature au dos fait foi.'],
+  [/canape cuir/, 'Canapé en cuir : confort et patine, mais l’état du cuir est déterminant (craquelures, assise affaissée). Vérifiez les dimensions, le nombre de places et la livraison avant de vous décider.'],
+  [/canape/, 'Canapé : vérifiez les dimensions exactes, le nombre de places, l’état de l’assise et la possibilité de livraison.'],
+  [/imprimante/, 'Imprimante : le coût réel est celui des cartouches ou du toner. Laser pour un usage texte important, jet d’encre pour la couleur et la photo ; vérifiez le Wi-Fi et le recto-verso si vous en avez besoin.'],
+  [/guitare/, 'Guitare : vérifiez l’état du manche, des frettes et de l’électronique, et demandez si un étui est inclus.'],
+  [/peugeot 208|renault clio|citroen c3/, 'Citadine française répandue, pièces faciles à trouver. Vérifiez l’année, le kilométrage, le carburant et le contrôle technique.'],
+];
+function descriptionProduit(q, annonces=[], mode='occasion'){
+  const qs = sansAccents(q).trim();
+  const analyse = analyserRequete(q);
+  const age = etatElectronique(qs);
+  const connue = DESCRIPTIONS_CONNUES.find(([re])=>re.test(qs));
+  const idnDesc = identiteRecherche(q);
+  const precis = analyse.tech || analyse.pepites || !!modeleConnu(q) || /\d/.test(qs) || !!connue
+    || idnDesc.precise || (idnDesc.categories.length && (idnDesc.marques.length || idnDesc.tokens.length >= 2))
+    || MARQUES_FILTRE.some(m=>qs.includes(sansAccents(m)));
+  if (!precis && !connue) return null;
+  let texte = connue ? connue[1] : null;
+  if (!texte){
+    // Repli honnête, construit depuis les annonces : on ne devine pas de specs.
+    const couleurs = [...new Set(annonces.flatMap(a=>a.attributs?.couleur||[]))].slice(0,4);
+    const stockages = [...new Set(annonces.flatMap(a=>a.attributs?.stockage||[]))].slice(0,4);
+    const details = [stockages.length?'stockages vus : '+stockages.join(', '):'', couleurs.length?'couleurs vues : '+couleurs.join(', '):''].filter(Boolean).join(' · ');
+    const catDesc = idnDesc.categories[0] || '';
+    const CONSEILS = {
+      guitare:'Vérifiez manche, frettes, électronique et étui inclus.',
+      montre:'Vérifiez mouvement, révision, bracelet et authenticité.',
+      parfum:'Vérifiez contenance, concentration et flacon plein ou entamé.',
+      lego:'Vérifiez set complet, notice, boîte et pièces manquantes.',
+      carte:'Vérifiez édition, langue, état des bords et gradation éventuelle.',
+      moto:'Vérifiez année, kilométrage, entretien et carte grise.',
+      voilier:'Vérifiez coque, gréement, moteur, place de port et papiers.',
+      piano:'Vérifiez accord, mécanique, touches et coût du transport.',
+      vinyle:'Vérifiez pressage, état du disque et de la pochette.',
+      drone:'Vérifiez batteries, hélices, crashs et réglementation.',
+      frigo:'Vérifiez volume, froid réel, joints et dimensions de passage.',
+      refrigerateur:'Vérifiez volume, froid réel, joints et dimensions de passage.',
+      four:'Vérifiez dimensions d’encastrement, pyrolyse et accessoires.',
+      climatiseur:'Vérifiez puissance, type split ou mobile et installation.',
+      perceuse:'Vérifiez batteries, chargeur, mandrin et couple.',
+      tondeuse:'Vérifiez batterie, fil ou sans fil, lames et surface couverte.',
+      poussette:'Vérifiez pliage, roues, harnais et âge de l’enfant.',
+      siege:'Vérifiez norme, groupe, fixation Isofix et accident éventuel.',
+      tente:'Vérifiez places réelles, étanchéité, arceaux et montage.',
+      ski:'Vérifiez taille, fixations, semelles et carres.',
+      surf:'Vérifiez longueur, volume, pains et réparations.',
+      planche:'Vérifiez longueur, volume, état et réparations.',
+      selle:'Vérifiez taille, arçon, cuir et adaptation au cheval.',
+      aquarium:'Vérifiez volume, fuites, filtration, éclairage et meuble.',
+      plante:'Vérifiez taille, racines, parasites et pot inclus.',
+      bague:'Vérifiez métal, poinçon, taille et pierres.',
+      lunette:'Vérifiez modèle, verres, branches et étui.',
+      casque:'Vérifiez taille, norme, date et chute éventuelle.',
+      trottinette:'Vérifiez autonomie réelle, batterie, freins et pneus.',
+      skateboard:'Vérifiez plateau, trucks, roues et roulements.',
+      machine:'Vérifiez système de capsules ou grain, détartrage et fuites.',
+      cafe:'Vérifiez système de capsules ou grain, détartrage et fuites.',
+      chaussure:'Vérifiez pointure, usure des semelles et authenticité.',
+      robe:'Vérifiez taille, matière, longueur et état.',
+      sac:'Vérifiez matière, fermetures, coins et authenticité.',
+      velo:'Vérifiez taille du cadre, batterie, moteur et freins.',
+      appareil:'Vérifiez obturateur, capteur, objectif et accessoires.',
+      camera:'Vérifiez capteur, objectif, batteries et accessoires.',
+    };
+    texte = analyse.tech
+      ? `Produit électronique précis. Comparez l’état, accessoires inclus et prix total avant de choisir${details?' ('+details+')':''}.`
+      : `${CONSEILS[catDesc] || 'Comparez l’état, dimensions, accessoires inclus et prix total avant de choisir.'}${details?' ('+details+')':''}`;
+  }
+  if (age) texte += ' ' + age.texte;
+  else if (analyse.tech) texte += ' Âge exact du modèle non confirmé ici : vérifiez sa date de sortie et les mises à jour avant d’acheter, afin d’éviter un modèle obsolète.';
+  return { titre: q.trim(), texte, ageNiveau: age?.niveau || (analyse.tech?'inconnu':null), ageTexte: age?.texte || null };
+}
+
+function analyserRequete(q) {
+  const intention = normaliserRequete(q);
+  const qNet = intention.requeteNettoyee;
+  const qSans = sansAccents(qNet);
+  const designer = DESIGNERS_PEPITES.find(d => d.cles.some(c => qSans.includes(sansAccents(c))));
+  const vintage = MOTS_VINTAGE.some(m => qSans.includes(sansAccents(m)));
+  const tech = MARQUES_TECH.some(m => new RegExp(`(^|[^a-z0-9])${m.replace(/ /g, '\\s+')}([^a-z0-9]|$)`).test(qSans));
+  let pepites = null;
+  if (designer) pepites = { nom: designer.nom, requetes: requetesPoussee(designer), profil: profilDesigner(designer.nom), references: referencesDesigner(designer.nom) };
+  else if (!tech && vintage) pepites = { nom: qNet.trim(), requetes: requetesPoussee(null, qNet), profil: profilDesigner(null), references: referencesDesigner(qNet) };
+  return { tech, vintage, pepites, inclureAussi: inclureAussiPour(qSans), ageTexte: ageProduit(qSans),
+    precise: intention.precise, generique: intention.generique,
+    intention, budgetMax: intention.budgetMax, budgetMin: intention.budgetMin,
+    exclusions: intention.exclusions, variantes: intention.variantes,
+    typeProduit: intention.typeProduit, requeteNettoyee: qNet };
+}
+// Mots qui disent que l'annonce n'est PAS le produit cherché (tech).
+const PAS_LE_PRODUIT = ['jeu','jeux','game pass','abonnement','compte','code de telechargement','code digital','dlc','skin','sticker','autocollant','coque','housse','etui','support','stand','ventilateur','refroidisseur','batterie','cable','chargeur seul','adaptateur','boite seule','boite vide','notice','manuel','pour pieces','hs','defectueux','ne fonctionne pas','a reparer','reparation','manette seule','controller only','lot de jeux','figurine','poster','t-shirt','casquette','sac de transport','protection ecran','verre trempe','station de charge','dock seul','joy-con seul','volant','casque seul','micro seul','carte cadeau','gift card'];
+const JEUX_CONNUS = /(tetris|pac ?man|football manager|\bfm 2[0-9]\b|sports? manager|farming simulator|euro truck|flight simulator|age of empires|civilization|total war|crusader kings|europa universalis|hearts of iron|stellaris|cities skylines|planet (zoo|coaster)|two point|transport fever|railway empire|snowrunner|mudrunner|assetto corsa|efootball|pro evolution|\bpes 2[0-9]\b|top spin|pro cycling|super smash|smash bros|dark souls|bloodborne|sekiro|fallout|skyrim|elder scrolls|wolfenstein|dishonored|warhammer|tony hawk|riders republic|trackmania|hot wheels|fifa|ea sports fc|ea fc|\bfc 2[0-9]\b|call of duty|\bcod\b|\bgta\b|grand theft|minecraft|fortnite|god of war|gran turismo|forza|\bhalo\b|assassin|elden ring|cyberpunk|red dead|zelda|mario kart|pokemon|animal crossing|the witcher|hogwarts|spider-?man|ratchet|horizon forbidden|last of us|uncharted|battlefield|apex legends|rocket league|fall guys|overwatch|diablo|starfield|baldur|astro bot|silent hill|demon'?s souls|stellar blade|black myth|final fantasy|resident evil|tekken|street fighter|mortal kombat|nba 2k|wwe 2k|just dance|\bsonic\b|crash bandicoot|spyro|helldivers|death stranding|ghost of (tsushima|yotei)|returnal|sackboy|\bkena\b|\bstray\b|it takes two|overcooked|lego (star wars|harry|marvel|batman|jurassic)|star wars (outlaws|jedi)|dragon age|kingdom come|indiana jones|\bdoom\b|persona|yakuza|like a dragon|metaphor|lies of p|suicide squad|avatar frontiers|f1 2[0-9]|\bwrc\b|tour de france|rugby|tennis world|pga tour|mlb the show|roblox|genshin|warzone|destiny 2|rainbow six|ghost recon|far cry|watch dogs|the crew|need for speed|nfs|dirt|grid legends|motogp|super mario|luigi|kirby|metroid|fire emblem|xenoblade|pikmin|splatoon|\barms\b|ring fit|nintendo switch sports|everybody 1-2|princess peach|paper mario|mario party|mario vs|donkey kong)/;
+function tokensModele(q) {
+  return sansAccents(q).split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !['de','la','le','les','avec','pour','console'].includes(w));
+}
+// --- 1.7.0 : identité stricte du modèle ---
+// Principal = modèle exact uniquement. Un autre modèle de la même marque
+// (Logitech G613 quand on cherche G915, iPhone 13 Pro quand on cherche
+// iPhone 13, PS5 Pro quand on cherche PS5) n'est JAMAIS principal : il va
+// dans « Autres modèles ». Recherche générique (clavier, imprimante,
+// canapé cuir) : catégorie principale, regroupée par modèle à l'affichage.
+const MOTS_CATEGORIE = new Set(['clavier','keyboard','souris','mouse','casque','headset','ecouteurs','earbuds','imprimante','printer','multifonction','console','telephone','smartphone','tablette','ordinateur','pc','portable','laptop','ecran','moniteur','guitare','canape','sofa','table','chaise','fauteuil','buffet','commode','armoire','bureau','lampe','velo','voiture','aspirateur','cafetiere','montre','enceinte','camera','drone','trottinette','chaussures','baskets','sneakers','robe','pantalon','veste','manteau','jean','pull','miroir','tapis','meuble','meubles','machine','appareil','objectif','micro','enceintes','haut','parleur','four','lave','linge','vaisselle','refrigerateur','frigo','televiseur','tv','jeu','jeux','societe','manette','coque','housse','etui','chargeur','cable','support','cartouche','toner','accessoire','accessoires']);
+const MARQUES_CONNUES = new Set(['logitech','steelseries','razer','corsair','hyperx','soundcore','anker','sony','bose','jbl','marshall','apple','samsung','xiaomi','huawei','oneplus','nothing','google','pixel','nintendo','microsoft','xbox','playstation','hp','canon','epson','brother','lexmark','lenovo','asus','dell','acer','msi','dyson','philips','rowenta','tefal','moulinex','nespresso','thermomix','garmin','fitbit','canon','nikon','fujifilm','gopro','ikea','peugeot','renault','citroen','volkswagen','toyota','fender','gibson','yamaha','keychron','ducky','wooting','glorious','keychron','endgame','pulsar','zowie','benq','lg','aoc','iiyama','viewsonic','sennheiser','audio','technica','beyerdynamic','shure','rode','elgato','streamdeck','oculus','meta','valve','steam','kindle','kobo','airpods','iphone','ipad','macbook','imac','galaxy','switch','ps5','ps4','ps3','ps2','ps1']);
+const MOTS_DESCRIPTIFS = new Set(['gaming','gamer','mecanique','bluetooth','sans','fil','wireless','rgb','azerty','qwerty','noir','noire','blanc','blanche','gris','grise','bleu','bleue','rouge','vert','verte','jaune','rose','orange','violet','marron','beige','cuir','velours','tissu','lin','coton','laine','bois','massif','chene','noyer','metal','verre','marbre','rotin','ancien','ancienne','vintage','occasion','neuf','neuve','pas','cher','bon','etat','tres','comme','avec','pour','de','la','le','les','du','des','un','une','et','en','a','au','aux','sur','annees','annee','ans','pouces','go','to','gb','tb','litres','litre','kg','cm','mm','places','place','laser','jet','encre','wifi','wi','fi','electrique','essence','diesel','hybride','automatique','manuelle','rond','ronde','carre','rectangulaire','grand','grande','petit','petite','haut','basse','profond','convertible','angle','droit','gauche','fixe','reglable','pliable','electrique','numerique','argentique','optique','zoom','grand','angle','stabilise','waterproof','etanche','sport','running','ville','route','electrique','assistance']);
+
+// 2.3.0 : vocabulaire général élargi après essai sur 50 thèmes très
+// différents. Une catégorie connue n'est jamais un « modèle » : « montre
+// automatique », « robe été », « tente camping » sont des recherches
+// génériques réfléchies, pas des modèles exacts imaginaires.
+['montre','sac','parfum','lego','carte','moto','voilier','bateau','piano','lampe','tapis','livre','vinyle','disque','frigo','refrigerateur','climatiseur','clim','perceuse','tondeuse','poussette','siege','tente','ski','surf','planche','canne','selle','aquarium','plante','bague','bijou','lunette','skateboard','skate','longboard','cafe','chaussure','basket','sneaker','ecouteur','enceinte','aspirateur','guitare','velo','trottinette','casque','robe','jupe','chemise','sweat','chapeau','gant','botte','sandale','bijoux','collier','bracelet','boucle','pendentif','valise','sacoche','portefeuille','ceinture','echarpe','bonnet','maillot','combinaison','veste','manteau','pantalon','jean','pull','tshirt','short','legging','pyjama','sous','vetement','jouet','peluche','figurine','puzzle','jeu','console','manette','clavier','souris','ecran','moniteur','televiseur','enceinte','amplificateur','platine','microphone','objectif','trepied','flash','batterie','chargeur','cable','adaptateur','disque','ssd','memoire','processeur','carte','graphique','boitier','ventilateur','radiateur','climatisation','chauffe','ballon','chaudiere','poele','cheminee','four','plaque','hotte','lave','seche','congelateur','cave','cafetiere','bouilloire','grille','mixeur','blender','robot','cuisine','aspirateur','nettoyeur','perceuse','visseuse','scie','ponceuse','meuleuse','debroussailleuse','tronconneuse','taille','haie','souffleur','karcher','nettoyeur','piscine','spa','trampoline','toboggan','balanfoire','poussette','landau','berceau','lit','matelas','sommier','couette','oreiller','drap','serviette','rideau','store','volet','porte','fenetre','escalier','parquet','carrelage','peinture','papier','peint','outil','coffret','echelle','echafaudage','remorque','caravane','camping','car','van','fourgon','utilitaire','camion','scooter','quad','jet','ski','paddle','kayak','canoe','bateau','voilier','moteur','hors','bord','annexe','bouée','bouee','gilet','sauvetage','peche','chasse','equitation','cheval','poney','chien','chat','oiseau','poisson','rongeur','terrarium','cage','niche','laisse','collier','harnais','museliere','gamelle','litiere','arbre','griffoir'].forEach(w=>MOTS_CATEGORIE.add(w));
+['dior','chanel','guerlain','lego','pokemon','nike','adidas','puma','new','balance','vans','converse','ray','ban','oakley','seiko','tissot','casio','swatch','rolex','omega','cartier','quechua','decathlon','cybex','chicco','bebe','confort','husqvarna','gardena','bosch','makita','dewalt','milwaukee','ryobi','black','decker','karcher','rowenta','moulinex','tefal','seb','philips','braun','oral','dyson','shark','irobot','roborock','ecovacs','samsung','lg','whirlpool','electrolux','brandt','fagor','smeg','miele','siemens','neff','aeg','beko','indesit','hotpoint','candy','haier','hisense','tcl','thomson','grundig','panasonic','toshiba','sharp','jvc','pioneer','denon','marantz','yamaha','onkyo','harman','kardon','bose','jbl','sonos','marshall','fender','gibson','epiphone','squier','ibanez','cort','taylor','martin','kawai','roland','korg','casio','nord','moog','arturia','native','instruments','dji','parrot','autel','gopro','insta360','canon','nikon','sony','fujifilm','olympus','lumix','leica','hasselblad','sigma','tamron','samyang','viltrox','peugeot','renault','citroen','dacia','volkswagen','audi','bmw','mercedes','toyota','honda','nissan','hyundai','kia','ford','opel','fiat','alfa','romeo','jeep','land','rover','volvo','skoda','seat','cupra','mini','smart','tesla','yamaha','honda','kawasaki','suzuki','ducati','triumph','ktm','harley','davidson','beneteau','jeanneau','hanse','bavaria','dufour','lagoon','fountaine','pajot','zodiac','bombard','quicksilver','bayliner','sea','ray','rossignol','salomon','atomic','head','dynastar','elan','volkl','fischer','k2','burton','dc','quiksilver','billabong','ripcurl','oneill','mystic','ion','north','duotone','cabrinha','f-one','naish','gaastra','seiko','citizen','orient','longines','tissot','hamilton','certina','mido','rado','tag','heuer','breitling','iwc','panerai','hublot','audemars','piguet','patek','philippe','vacheron','constantin','jaeger','lecoultre','zenith','oris','tudor','grand','seiko'].forEach(w=>MARQUES_CONNUES.add(w));
+['ete','hiver','printemps','automne','design','persan','berbere','oriental','encastrable','robot','camping','main','auto','equitation','automatique','quartz','connectee','connecte','mecanique','electrique','thermique','hybride','essence','diesel','manuel','manuelle','pliant','pliable','gonflable','rigide','souple','leger','legere','compact','compacte','portable','fixe','mobile','split','monobloc','reversible','inverter','pyrolyse','catalyse','chaleur','tournante','vapeur','induction','vitroceramique','gaz','bois','granules','pellet','fioul','solaire','geothermie','aerothermie','cuir','tissu','velours','lin','coton','laine','soie','satin','dentelle','jean','denim','polaire','nylon','polyester','elastique','impermeable','respirant','chaud','froid','frais','sec','humide','ancien','ancienne','antique','vintage','retro','moderne','contemporain','scandinave','industriel','rustique','campagne','boheme','minimaliste','luxe','premium','haut','gamme','entree','milieu','professionnel','amateur','debutant','confirme','expert','enfant','bebe','adulte','homme','femme','fille','garcon','mixte','unisexe','grand','petit','moyen','large','etroit','long','court','haut','bas','profond','epais','fin','leger','lourd','solide','resistant','durable','ecologique','bio','naturel','synthetique','artificiel','veritable','authentique','original','copie','replique','imitation','occasion','neuf','reconditionne','renove','restaure','patine','use','abime','casse','defectueux','hs','pour','pieces','a','reparer','fonctionnel','teste','garanti','facture','boite','notice','accessoires','complet','incomplet','lot','pack','bundle','set','kit','ensemble','paire','double','simple','triple','quadruple','x2','x3','x4','or','argent','plaque','dore','argente'].forEach(w=>MOTS_DESCRIPTIFS.add(w));
+
+const MOTS_VARIANTE = new Set(['pro','max','plus','mini','lite','oled','ultra','fe','tkl','tenkeyless','xl','se','neo','edge','fold','flip','air','studio','elite','core','prime','advanced','x','s','e','v2','v3','gen2','gen3']);
+const SYNONYMES_CATEGORIE = {
+  imprimante: ['imprimante','multifonction','printer','stampante','drucker','skrivare','drukarka','deskjet','envy','pixma','ecotank','laserjet','officejet','expression','maxify','workforce','dcp','mfc','hl','uprint','smart','tank'],
+  clavier: ['clavier','keyboard','tastatur','teclado','tastiera'],
+  souris: ['souris','mouse','maus','raton'],
+  casque: ['casque','headset','headphones','kopfhorer'],
+  ecouteurs: ['ecouteurs','earbuds','true','wireless','airpods','buds'],
+  canape: ['canape','sofa'],
+  aspirateur: ['aspirateur','vacuum','staubsauger'],
+  guitare: ['guitare','guitar','gitarre'],
+  velo: ['velo','bike','bicicleta','fahrrad'],
+  ecran: ['ecran','moniteur','monitor','bildschirm','pantalla','ecra','schermo','scherm','display','g master','odyssey','predator','ultragear'],
+  moniteur: ['moniteur','ecran','monitor','bildschirm','pantalla','ecra','schermo','scherm','display'],
+  telephone: ['telephone','smartphone','iphone','galaxy','pixel'],
+  smartphone: ['smartphone','telephone','iphone','galaxy','pixel'],
+  montre: ['montre','watch','smartwatch'],
+  enceinte: ['enceinte','speaker','haut'],
+  camera: ['camera','appareil','gopro'],
+  table: ['table'], chaise: ['chaise','chair'], fauteuil: ['fauteuil','armchair'],
+  meuble: ['meuble','buffet','commode','armoire','table','chaise','fauteuil','bureau'],
+};
+Object.assign(SYNONYMES_CATEGORIE, {
+  frigo:['frigo','refrigerateur'], refrigerateur:['refrigerateur','frigo'],
+  vinyle:['vinyle','disque','33','tours','lp'], disque:['disque','vinyle','33','tours'],
+  skateboard:['skateboard','skate'], skate:['skate','skateboard'],
+  surf:['surf','board'], planche:['planche','board','surf','skate'],
+  selle:['selle'], equitation:['equitation','cheval'],
+  tente:['tente'], camping:['camping'],
+  ski:['ski','skis'], chaussure:['chaussure','basket','sneaker','pointure','jordan','dunk','samba','gazelle','converse','force'],
+  lunette:['lunette','lunettes'], plante:['plante','monstera'],
+  machine:['machine','cafetiere'], cafe:['cafe','cafetiere','nespresso'],
+  siege:['siege'], auto:['auto','voiture'],
+  voilier:['voilier','bateau'], bateau:['bateau','voilier'],
+  piano:['piano','clavier'], montre:['montre'],
+  sac:['sac'], parfum:['parfum','eau','toilette','sauvage'],
+  carte:['carte'], lego:['lego'], moto:['moto'],
+  four:['four'], climatiseur:['climatiseur','clim'],
+  perceuse:['perceuse','visseuse'], tondeuse:['tondeuse','robot'],
+  poussette:['poussette','landau'], aquarium:['aquarium'],
+  bague:['bague'], chaise:['chaise','fauteuil'], fauteuil:['fauteuil','chaise'], casque:['casque'],
+  trottinette:['trottinette'], canne:['canne'], peche:['peche'],
+});
+const _cacheTokens = new Map();
+function tokensTitre(s) {
+  const cle = String(s || '');
+  const enCache = _cacheTokens.get(cle);
+  if (enCache) return enCache.slice();
+  const resultat = sansAccents(s || '').replace(/['’]/g, ' ')
+    .replace(/\b(skis|chaussures|lunettes|ecouteurs|baskets|sneakers|places|tours|cartes|jeux|roues|lames|gants|bottes|chaussettes|lacets|piquets|batons|leurres|embouts|coussinets|touches|capsules|dosettes|cartouches|filtres|piles|ampoules|vis|boulons|ecrous)\b/g,
+      w => ({skis:'ski',chaussures:'chaussure',lunettes:'lunette',ecouteurs:'ecouteur',baskets:'basket',sneakers:'sneaker',places:'place',tours:'tour',cartes:'carte',jeux:'jeu',roues:'roue',lames:'lame',gants:'gant',bottes:'botte',chaussettes:'chaussette',lacets:'lacet',piquets:'piquet',batons:'baton',leurres:'leurre',embouts:'embout',coussinets:'coussinet',touches:'touche',capsules:'capsule',dosettes:'dosette',cartouches:'cartouche',filtres:'filtre',piles:'pile',ampoules:'ampoule',vis:'vis',boulons:'boulon',ecrous:'ecrou'}[w] || w))
+    .replace(/steel\s+series/g, 'steelseries')
+    .replace(/\bgen\s*([0-9])\b/g, 'gen $1')
+    .replace(/\bwl\b/g, 'wireless')
+    .split(/[^a-z0-9]+/).filter(Boolean);
+  if (_cacheTokens.size > 4000) _cacheTokens.clear();
+  _cacheTokens.set(cle, resultat);
+  return resultat.slice();
+}
+// Modèles connus : marque et type déduits même si ItZzz tape seulement
+// « Apex pro TKL ». Un clavier MAGIC-REFINER qui cite Apex Pro TKL, ou
+// des protèges-cartes Magic, ne sont jamais le SteelSeries cherché.
+const MODELES_CONNUS = [
+  { re:/\bapex (pro|[3579])\b/, marque:'steelseries', categorie:'clavier' },
+  { re:/\barctis\b/, marque:'steelseries', categorie:'casque' },
+  { re:/\b(g915|g613|g815|g pro|mx master|mx keys|mx mechanical)\b/, marque:'logitech', categorie:'clavier' },
+  { re:/\b(blackwidow|huntsman|deathstalker)\b/, marque:'razer', categorie:'clavier' },
+  { re:/\b(k70|k95|k100)\b/, marque:'corsair', categorie:'clavier' },
+  { re:/\bairpods\b/, marque:'apple', categorie:'ecouteurs' },
+  { re:/\bwh 1000xm\d\b/, marque:'sony', categorie:'casque' },
+];
+function modeleConnu(q){ const qs=tokensTitre(q).join(' '); return MODELES_CONNUS.find(m=>m.re.test(qs)) || null; }
+const MOTS_REMPLISSAGE = new Set(['a','au','aux','de','des','du','la','le','les',
+  'pour','vendre','vend','vente','occasion','france','livraison','urgent',
+  'cher','pas','bon','etat','comme','petit','prix','recherche','cherche',
+  'achat','acheter','annonce','annonces','pres','chez','moi','svp','merci']);
+function identiteRecherche(q) {
+  // 4.3.9 (1000 tests) : « écran gaming à vendre », « Peugeot 208
+  // France » vidaient le principal — vendre/France/occasion… sont du
+  // remplissage, jamais un modèle exigé dans le titre.
+  const tokens = tokensTitre(q).filter(w => !MOTS_REMPLISSAGE.has(w));
+  const marques = tokens.filter(w => MARQUES_CONNUES.has(w));
+  const categories = tokens.filter(w => MOTS_CATEGORIE.has(w));
+  const codes = [], modeles = [];
+  tokens.forEach((w, i) => {
+    if (MARQUES_CONNUES.has(w) || MOTS_CATEGORIE.has(w) || MOTS_DESCRIPTIFS.has(w)) return;
+    if (/^\d+$/.test(w) && (tokens[i-1] === 'annees' || /^(19|20)\d\d$/.test(w)
+        || ['go','to','gb','tb','pouces','litres','kg','cm','mm','places'].includes(tokens[i+1]))) return;
+    if (/\d/.test(w)) codes.push(w); else modeles.push(w);
+  });
+  // « G Pro », « Apex Pro », « MX Keys » : mots modèle sans chiffre.
+  const precise = codes.length > 0 || modeles.length > 0
+    || tokens.some(w => ['ps1','ps2','ps3','ps4','ps5','switch'].includes(w))
+    || /playstation \d|xbox (series|one)/.test(tokens.join(' '));
+  return { tokens, marques, categories, codes, modeles, precise,
+    generique: !precise };
+}
+// Position du code/modèle dans le titre (token exact, ou collé/espacé :
+// « P41i » = « P 41i », jamais « P40i » ni « G915X » pour « G915 »).
+function positionCode(tTokens, code) {
+  for (let i = 0; i < tTokens.length; i++) {
+    if (tTokens[i] === code) return i;
+    if (i + 1 < tTokens.length && tTokens[i] + tTokens[i+1] === code) return i + 1;
+    if (i + 2 < tTokens.length && tTokens[i] + tTokens[i+1] + tTokens[i+2] === code) return i + 2;
+  }
+  return -1;
+}
+function varianteEnConflit(tTokens, pos, qTokens, autorisees = []) {
+  if (pos < 0) return false;
+  const apres = tTokens[pos + 1];
+  const avant = tTokens[pos - 1];
+  const conflit = (w) => !!(w && MOTS_VARIANTE.has(w)
+    && !qTokens.includes(w) && !autorisees.includes(w));
+  return conflit(apres) || (avant && ['tkl','tenkeyless','oled','lite','mini'].includes(avant) && conflit(avant));
+}
+function correspondExact(titre, q, analyse = analyserRequete(q)) {
+  const tTokens = tokensTitre(titre);
+  const t = ' ' + tTokens.join(' ') + ' ';
+  const qSans = sansAccents(q);
+  const idn = identiteRecherche(q);
+  // Consoles : génération exacte, variante précisée respectée.
+  // PS5 cherchée : Slim/Digital/lecteur = PS5, Pro = autre modèle.
+  if (/xbox series s/.test(qSans)) return /xbox/.test(t) && /series s/.test(t) && !/series x/.test(t.replace(/series s/g,''));
+  if (/xbox series x/.test(qSans)) return /xbox/.test(t) && /series x/.test(t) && !/series s/.test(t.replace(/series x/g,''));
+  if (/xbox one s/.test(qSans)) return /xbox one s/.test(t) && !/series/.test(t);
+  if (/xbox one x/.test(qSans)) return /xbox one x/.test(t) && !/series/.test(t);
+  if (/\bps5 pro\b|playstation 5 pro/.test(qSans)) return /\bps5 pro\b|playstation 5 pro/.test(t);
+  if (/\bps5 slim\b|playstation 5 slim/.test(qSans))
+    return /\bps5\b|playstation 5/.test(t) && /\bslim\b/.test(t) && !/\bpro\b/.test(t);
+  if (/\bps5 (digital|digitale)\b|playstation 5 (digital|digitale)/.test(qSans))
+    return /\bps5\b|playstation 5/.test(t) && /(digital|digitale|sans lecteur|all digital)/.test(t) && !/\bpro\b/.test(t);
+  if (/\bps5 (avec )?lecteur\b|playstation 5 (avec )?lecteur|\bps5 edition disque\b/.test(qSans))
+    return /\bps5\b|playstation 5/.test(t)
+      && /(lecteur de disque|avec lecteur|edition disque|disc edition|version disque|standard)/.test(t)
+      && !/(digital|digitale|sans lecteur)/.test(t) && !/\bpro\b/.test(t);
+  if (/\bps4 slim\b|playstation 4 slim/.test(qSans))
+    return /\bps4\b|playstation 4/.test(t) && /\bslim\b/.test(t) && !/\bpro\b/.test(t);
+  if (/\bps5\b|playstation 5/.test(qSans))
+    return /\bps5\b|playstation 5/.test(t)
+      && !/\bps5 pro\b|playstation 5 pro/.test(t)
+      && !/\bps4\b|playstation 4/.test(t.replace(/ps5|playstation 5/g,''));
+  if (/\bps4 pro\b|playstation 4 pro/.test(qSans)) return /\bps4 pro\b|playstation 4 pro/.test(t);
+  if (/\bps4\b|playstation 4/.test(qSans))
+    return /\bps4\b|playstation 4/.test(t)
+      && !/\bps4 pro\b|playstation 4 pro/.test(t)
+      && !/\bps5\b|playstation 5/.test(t.replace(/ps4|playstation 4/g,''));
+  if (/switch lite/.test(qSans)) return /switch lite/.test(t);
+  if (/switch oled/.test(qSans)) return /switch/.test(t) && /oled/.test(t) && !/switch lite/.test(t);
+  if (/switch 2/.test(qSans)) return /switch 2/.test(t);
+  if (/\bswitch\b/.test(qSans) && !/lite|oled/.test(qSans))
+    return /\bswitch\b/.test(t) && !/switch (lite|oled|2)\b/.test(t);
+  // iPhone : numéro exact ET variante exacte (13 ≠ 13 Pro ≠ 13 mini).
+  const ip = qSans.match(/iphone (\d+)( pro max| pro| plus| mini| max)?/);
+  if (ip) {
+    const variante = (ip[2] || '').trim();
+    const numeros = [...t.matchAll(/iphone ?(\d+)/g)].map(x => x[1]);
+    if (!numeros.length || numeros.some(n => n !== ip[1])) return false;
+    const m = t.match(new RegExp(`iphone ?${ip[1]}( pro max| pro| plus| mini| max)?(?= |\\b)`));
+    if (!m) return false;
+    return (m[1] || '').trim() === variante;
+  }
+  // Designer / nom précis : le nom doit être dans le titre, sinon pépite
+  // ou autre modèle, jamais principal.
+  if (analyse.pepites) {
+    const nom = tokensTitre(analyse.pepites.nom).filter(w => w.length >= 3);
+    return nom.length > 0 && nom.every(w => tTokens.includes(w));
+  }
+  if (idn.generique) {
+    // Catégorie (+ marque si précisée) : « clavier Logitech » = claviers
+    // Logitech, regroupés par modèle ; « imprimante » = imprimantes.
+    if (idn.marques.length && !idn.marques.some(m => tTokens.includes(m))) return false;
+    if (!idn.categories.length)
+      return idn.tokens.every(w => MOTS_DESCRIPTIFS.has(w) || tTokens.includes(w));
+    if (!idn.categories.some(c =>
+      (SYNONYMES_CATEGORIE[c] || [c]).some(syn => tTokens.includes(syn) || t.includes(' ' + syn + ' ')))) return false;
+    if (idn.categories.length >= 2) {
+      const [teteCat, ...contexte] = idn.categories;
+      const teteOk = (SYNONYMES_CATEGORIE[teteCat] || [teteCat])
+        .some(syn => tTokens.includes(syn) || t.includes(' ' + syn + ' '))
+        || (teteCat === 'planche' && tTokens.includes('surf'));
+      const contexteOk = contexte.every(c =>
+        (SYNONYMES_CATEGORIE[c] || [c]).some(syn => tTokens.includes(syn) || t.includes(' ' + syn + ' ')));
+      if (!teteOk || !contexteOk) return false;
+    }
+    // Format différent = autre produit (CD quand on cherche un vinyle…)
+    if (idn.categories.includes('vinyle') && /\b(cd|dvd|blu ray|cassette)\b/.test(t)
+        && !/\b(vinyle|33 tours|lp)\b/.test(t)) return false;
+    if (idn.tokens.includes('cd') && /\b(vinyle|33 tours)\b/.test(t)
+        && !/\bcd\b/.test(t)) return false;
+    // Descriptifs forts tapés par ItZzz : ils font partie de la demande.
+    // « canapé cuir » ≠ canapé tissu, « montre automatique » ≠ quartz,
+    // « robe été » ≠ robe de soirée, « tapis persan » ≠ berbère.
+    const REQUIS = { cuir:['cuir'], automatique:['automatique'], electrique:['electrique'],
+      persan:['persan'], ancien:['ancien','ancienne','antique'], ancienne:['ancienne','ancien','antique'],
+      ete:['ete'], encastrable:['encastrable'], robot:['robot'], marbre:['marbre'],
+      basse:['basse'], main:['main'], design:['design','designer','annees'], vintage:['vintage','ancien','ancienne','annees'],
+      thermique:['thermique'], pliant:['pliant','pliable'], gonflable:['gonflable'], or:['or'], argent:['argent'] };
+    for (const w of idn.tokens)
+      if (REQUIS[w] && !REQUIS[w].some(syn => tTokens.includes(syn))) return false;
+    return true;
+  }
+  if (idn.categories.includes('vinyle') && /\b(cd|dvd|blu ray|cassette)\b/.test(t)
+      && !/\b(vinyle|33 tours|lp)\b/.test(t)) return false;
+  // Modèle connu sans marque tapée (« Apex pro TKL ») : la vraie marque
+  // est exigée, les copies / compatibles d'autres marques sortent.
+  const connu = modeleConnu(q);
+  if (connu && !tTokens.includes(connu.marque)
+      && !idn.tokens.some(w => MARQUES_CONNUES.has(w) && tTokens.includes(w))) return false;
+  // Génération précisée (« Gen 3 ») : seule cette génération.
+  const genQ = qSans.match(/gen ?(\d)/);
+  if (genQ && !new RegExp('gen ?'+genQ[1]+'\\b').test(t)) return false;
+  // Modèle précis : chaque code exact, chaque mot modèle exact.
+  let dernierePos = -1;
+  for (const code of idn.codes) {
+    const pos = positionCode(tTokens, code);
+    if (pos < 0) return false;
+    dernierePos = Math.max(dernierePos, pos);
+  }
+  for (const mot of idn.modeles) {
+    const pos = tTokens.indexOf(mot);
+    if (pos < 0) return false;
+    dernierePos = Math.max(dernierePos, pos);
+  }
+  // Variante non demandée juste après le modèle = autre modèle
+  // (G915 TKL / G915 X quand on cherche G915, P41i Pro, Envy 6032e…).
+  if (varianteEnConflit(tTokens, dernierePos, idn.tokens)) return false;
+  // Marque précisée : exigée, sauf code distinctif présent (« P41i |… »
+  // sur la boutique officielle, « G915 » sans Logitech dans le titre).
+  if (idn.marques.length && !idn.marques.some(m => tTokens.includes(m))) {
+    const codeDistinctif = idn.codes.some(c => c.length >= 4 && /[a-z]/.test(c));
+    const phraseModele = idn.modeles.length >= 2;
+    if (!codeDistinctif && !phraseModele) return false;
+  }
+  return true;
+}
+// Accessoire / jeu / consommable / pièce : compatible seulement si le
+// modèle exact cherché est dans le titre. Générique sans modèle =
+// pas compatible (décidé), autre modèle = Autres modèles.
+function compatiblePour(titre, q, analyse = analyserRequete(q)) {
+  const idn = identiteRecherche(q);
+  if (idn.generique) {
+    const tTokens = tokensTitre(titre);
+    if (idn.marques.length && !idn.marques.some(m => tTokens.includes(m))) return false;
+    return true; // catégorie générique : accessoires de la catégorie OK
+  }
+  return correspondExact(titre, q, analyse);
+}
+function autreModelePresent(titre, q) {
+  const idn = identiteRecherche(q);
+  const tTokens = tokensTitre(titre);
+  if (idn.marques.some(m => tTokens.includes(m))
+      && tTokens.some(w => (/[a-z]/.test(w) && /\d/.test(w) || /^\d{3,}$/.test(w))
+        && !idn.codes.includes(w)))
+    return true;
+  return /\b(ps[1-5]|playstation [1-5]|xbox|switch|iphone \d+)\b/.test(' ' + tTokens.join(' ') + ' ');
+}
+// Recherche générique : regrouper par modèle, moins cher d'abord.
+function modeleDeAnnonce(a, q) {
+  const tTokens = tokensTitre(a.titre);
+  const idn = identiteRecherche(q);
+  const marque = tTokens.find(w => MARQUES_CONNUES.has(w));
+  const code = tTokens.find(w => /\d/.test(w) && w.length >= 3
+    && !/^(19|20)\d\d$/.test(w));
+  const mots = [];
+  if (marque) mots.push(marque);
+  // Mots modèle entre marque et code (DeskJet, Envy, G, MX…)
+  const debut = marque ? tTokens.indexOf(marque) + 1 : 0;
+  for (let i = debut; i < Math.min(tTokens.length, debut + 3); i++) {
+    const w = tTokens[i];
+    if (w === code) break;
+    if (!MOTS_CATEGORIE.has(w) && !MOTS_DESCRIPTIFS.has(w) && w.length >= 2) mots.push(w);
+    if (mots.length >= 3) break;
+  }
+  if (code && !mots.includes(code)) mots.push(code);
+  if (!mots.length) {
+    const utiles = tTokens.filter(w => !MOTS_DESCRIPTIFS.has(w)).slice(0, 3);
+    mots.push(...utiles);
+  }
+  const label = mots.map(w => w.length <= 3 ? w.toUpperCase()
+    : w[0].toUpperCase() + w.slice(1)).join(' ');
+  return label || 'Autres';
+}
+function grouperParModele(principal, q) {
+  const parModele = new Map();
+  for (const a of principal) {
+    a.modeleGroupe = modeleDeAnnonce(a, q);
+    if (!parModele.has(a.modeleGroupe)) parModele.set(a.modeleGroupe, []);
+    parModele.get(a.modeleGroupe).push(a);
+  }
+  const prix = (a) => a.prixTotal ?? a.prix ?? 1e9;
+  return [...parModele.entries()]
+    .map(([modele, annonces]) => ({ modele,
+      annonces: annonces.sort((x, y) => prix(x) - prix(y)),
+      moinsCher: Math.min(...annonces.map(prix)) }))
+    .sort((x, y) => x.moinsCher - y.moinsCher);
+}
+
+function filtrerPertinence(annonces, q, analyse = analyserRequete(q)) {
+  const qSans = sansAccents(q);
+  const chercheAccessoire = /(jeu|manette|coque|chargeur|cable|housse|casque|support)/.test(qSans);
+  return annonces.filter(a => {
+    const t = sansAccents(a.titre);
+    if (estEchangeRecherche(a.titre, a.description)) return false;
+    if (!correspondExact(a.titre, q, analyse)) return false;
+    if (analyse.tech && !chercheAccessoire) {
+      if (PAS_LE_PRODUIT.some(w => t.includes(w))) {
+        // « console + jeu offert », « avec manette » restent le produit.
+  const produitAussi = /(console|pack|bundle|avec manette|\+ *\d+ jeux|edition)/.test(t) && !/^(jeu|manette|coque|housse|support)/.test(t);
+        if (!produitAussi) return false;
+        if (/^(jeu|manette seule|coque|housse|support|chargeur)/.test(t)) return false;
+      }
+      if (estJeuVideo(t, sansAccents(a.url || '')) && !packConsoleAvecJeu(t)) return false;
+      if (/manette|dualshock|dualsense|controller|joy-con/.test(t) && !/(console|pack|bundle|avec|\+)/.test(t)) return false;
+    }
+    return true;
+  });
+}
+
+// --- 1.5.0 : tri intelligent par catégories ---
+// On regarde TOUTES les annonces, on réfléchit, puis on affiche :
+// le produit principal d'abord, le reste en catégories en dessous
+// (jeux, accessoires, consommables, pièces, lots, services, voisins).
+// Rien n'est supprimé sauf doublons ; prix habituel, méfiance et
+// sélection ne sont calculés que sur la catégorie principale.
+const CATEGORIES = [
+  ['principal', null], ['jeux', 'Jeux'], ['accessoires', 'Accessoires'],
+  ['textiles', 'Housses et textiles'],
+  ['consommables', 'Consommables'], ['hs', 'Hors service / pour pièces'],
+  ['pieces', 'Pièces / réparation'],
+  ['lots', 'Lots'], ['services', 'Services'],
+  ['echanges', 'Échanges / recherches'],
+  ['voisins', 'Autres modèles / générations'], ['exclu', null],
+];
+// --- 2.2.0 : onglets/catégories réfléchis selon la recherche ---
+// Produit précis (tech, marque, modèle) : classement produit sensé
+// (accessoires compatibles, jeux, consommables, HS, échanges, autres
+// modèles), seulement si le volet a un contenu réel.
+// Art, mobilier, designer, vintage, recherche large : PAS de classement
+// produit. Résultats directs, pépites/recherche poussée à part. Jamais
+// « Accessoires pour Charles Dudouyt » ni accessoires pour une personne.
+// Seuls HS et échanges restent séparés : ce n'est pas un classement
+// produit, c'est un état / une nature d'annonce, utile partout.
+const MOTS_ART_MOBILIER = /\b(meuble|meubles|mobilier|canape|sofa|fauteuil|chaise|table|buffet|commode|armoire|bibliotheque|bureau|secretaire|chevet|console murale|etagere|vitrine|paravent|lampe|applique|suspension|lustre|miroir|tapis|vase|tableau|peinture|sculpture|statue|oeuvre|art|deco|decoration|antiquite|brocante|ebeniste|designer|vintage|ancien|ancienne|art deco|annees (30|40|50|60|70))\b/;
+const MOTS_MODE_LIBRE = /\b(robe|pantalon|veste|manteau|jean|pull|chemise|jupe|chaussures|baskets|sneakers|sac a main)\b/;
+function planClassement(q, analyse = analyserRequete(q)) {
+  const qSans = sansAccents(q || '').replace(/['’]/g, ' ');
+  const idn = identiteRecherche(q || '');
+  const produitPrecis = !!(idn.precise || analyse.tech || modeleConnu(q || ''));
+  const artMobilier = !!(analyse.pepites || analyse.vintage || MOTS_ART_MOBILIER.test(qSans));
+  if (artMobilier && !analyse.tech)
+    return { type: 'libre', raison: 'art-mobilier' };
+  if (!produitPrecis && MOTS_MODE_LIBRE.test(qSans))
+    return { type: 'libre', raison: 'mode' };
+  // Recherche large sans produit ni catégorie produit identifiable
+  // (« cadeau », « objet design », « truc ancien ») : résultats directs.
+  const tokens = tokensTitre(qSans);
+  const categorieProduit = tokens.some(w => MOTS_CATEGORIE.has(w)
+    && !MOTS_ART_MOBILIER.test(w) && !MOTS_MODE_LIBRE.test(w));
+  if (!produitPrecis && !analyse.tech && !categorieProduit)
+    return { type: 'libre', raison: 'recherche-large' };
+  return { type: 'produit', raison: produitPrecis ? 'produit-precis' : 'categorie-produit' };
+}
+function labelPrincipal(q) {
+  const qSans = sansAccents(q);
+  if (planClassement(q).type === 'libre') return q.trim();
+  if (/\bps[1-5]\b|playstation|xbox|nintendo switch|switch lite|switch oled/.test(qSans) && !/(jeu|manette|coque|etui)/.test(qSans))
+    return 'Consoles ' + q.trim() + ' — modèle exact';
+  if (identiteRecherche(q).precise) return q.trim() + ' — modèle exact';
+  if (/imprimante/.test(qSans)) return 'Imprimantes';
+  if (/canape|sofa/.test(qSans)) return 'Canapés';
+  if (/ecouteurs|airpods|soundcore/.test(qSans)) return 'Écouteurs ' + q.trim();
+  return q.trim();
+}
+function typeCherche(qSans) {
+  if (/\b(hs|hors service|pour pieces)\b/.test(qSans)) return 'hs';
+  if (/^(echange|troc|swap|trade)\b/.test(qSans)) return 'echanges';
+  if (/(^|\s)(jeu|jeux)(\s|$)/.test(qSans) && !/jeu de societe/.test(qSans)) return 'jeux';
+  if (/(cartouche|toner|encre|papier|capsule|filtre)/.test(qSans)) return 'consommables';
+  if ((/(^|\s)(piece|pieces|ecran)(\s|$)|reparation|ecran seul|batterie seule/.test(qSans) || (/\bbatterie\b/.test(qSans) && !/(electronique|lithium|externe|voiture|moto|velo|solaire|station)/.test(qSans))) && !/(ecran (pc|gaming|de projection|plat|oled|led|tactile|24|27|32)|moniteur)/.test(qSans)) return 'pieces';
+  if (/(reparation|location|installation|abonnement|nettoyage|service)/.test(qSans) && !/(piece|pieces)/.test(qSans)) return 'services';
+  if (/(^|\s)lot(\s|$)/.test(qSans)) return 'lots';
+  if (/(manette|coque|etui|housse|chargeur|cable|support|dock|protection|embouts|coussinets|boitier de charge|keycaps?|touches de clavier|repose-?poignets|wrist rest)/.test(qSans)) return 'accessoires';
+  return 'principal';
+}
+// 1.6.1 : tri strict pour TOUT produit, TOUS modes (occasion, neuf,
+// annonces du jour). Principal d'abord ; accessoires, jeux, consommables,
+// pièces, lots, services, autres modèles en volets fermés en dessous,
+// jamais mélangés au principal. Pour une console cherchée, le principal
+// est une liste blanche : seule une vraie console y entre.
+const MOTS_ACCESSOIRE = /(manette|controller|dualshock|dualsense|joy-?con|pro controller|casque|headset|pulse (elite|explore|3d)|station de charge|charging station|chargeur|charger|ladestation|cable|kabel|cavo|coque|cover|facades?|faceplates?|plaques? (ps5|console)|housse|etui|case|schutzhulle|funda|custodia|beschermhoes|hoesje|oslona|fodral|support(?![a-z])|stand(?![a-z])|holder|mount|dock(?![a-z])|ventilateur|refroidisseur|cooler|ssd|disque dur|extension (de )?stockage|carte (memoire|microsd|sd)|lecteur de disque (amovible|externe|seul)|disc drive|telecommande|remote control|volant|racing wheel|micro|clavier|souris|skin|sticker|autocollant|sac (a dos|de transport)|sacoche|backpack|protection|verre trempe|base de chargement|kit (d )?accessoires|accessoires|accessories|zubehor|accesorios|accessori|adaptateur|adapter|batterie|grips?|thumbsticks?|joystick (de remplacement|seul)|boutons (de remplacement|seuls)|coussinets|embouts|boitier de charge|hub usb|multiprise|figurine|poster|peluche|porte-?cles|tapis de souris|repose-?poignets|station d accueil|nakladki|uchwyty|oordopjes|vervangende|ersattnings|stacja ladujaca|thumb|grip caps|joystick caps|silicone caps|hoes\b|skal\b|skyddande|beschermhoes|schutzhulle)/;
+
+// 1.7.0 : accessoire contextuel. « clavier » est le produit quand on
+// cherche un clavier, un accessoire quand on cherche une PS5. Avant,
+// un mot accessoire dans la recherche désactivait toute la détection :
+// « repose-poignets G915 » et « touches G915 » polluaient le principal.
+const PHRASES_ACCESSOIRE = ['halterung','wandhalterung','teline','jalusta','ohjaimen','standaard','controllerstandaard','suoja','caixa','pecas','filter set','polarizer','mochila','bateria','batteria','akku','batterij','pantalla','ecra','schermo','display','pied ecran','pied moniteur','alimentation ecran','bloc alimentation','sling handle','gimbal','nettoyage','surchauffe','deodorant','gel douche','apres rasage','lait corporel','creme mains','sac','chaussure','combinaison','epuisette','gants','visiere','bracelet montre','boite montre','boite vide','flacon vide','echantillon','notice seule','notice','pochette','jantes','jante','echappement','voile de','remorque','moteur hors bord','tabouret','ampoule','abat jour','sous tapis','marque page','t shirt','brosse','clayette','grille four','fil peripherique','lames','piquets','batons','leash','moulinet','leurres','tapis de selle','bombe equitation','bottes equitation','eclairage aquarium','engrais','coffret','visiere','roues','lacets','chaussettes','ceinture','bandouliere','pot plante','poissons','filtre aquarium','housse pluie','protege','dessous de verre','sous verre','cirage','baume cuir','creme cuir','entretien cuir','nettoyant cuir','pions','cordon','sangle','fermeture eclair','boutons','doublure','semelles','talons','brides','boucles','fermoir','chaine','pendentif seul','perles','aiguilles','bobine','canette','pied de biche','aiguille','fil a coudre','tissu au metre','coupon','patron','grille pain','verseuse','porte filtre','moulin a cafe seul','reservoir','bac recuperateur','joint','membrane','soupape','thermostat','sonde','capteur','interrupteur','bouton poussoir','telecommande','antenne','parabole','decodeur','box internet','routeur','modem','switch reseau','hub','dock','station','station accueil','support mural','bras articule','bras ecran','bras moniteur','fixation','visserie','chevilles','clous','vis','boulons','ecrous','rondelles','charniere','poignee','serrure','cylindre','cle','cadenas','chaine antivol','antivol','alarme','camera surveillance','detecteur','sirene','station de charge','charging station','base de chargement','boitier de charge','repose-poignets','repose poignets','wrist rest','tapis de souris','verre trempe','kit accessoires','kit d accessoires','lecteur de disque amovible','lecteur de disque externe','extension de stockage','carte memoire','disque dur','sac de transport','sac a dos','pro controller','pulse elite','pulse explore','pulse 3d','manette','controller','dualshock','dualsense','joy-con','joycon','casque','headset','chargeur','charger','cable','kabel','coque','cover','facade','facades','faceplate','faceplates','plaques','housse','etui','case','support','stand','holder','mount','dock','ventilateur','refroidisseur','cooler','ssd','telecommande','volant','micro','clavier','souris','skin','sticker','autocollant','sacoche','backpack','protection','accessoires','accessories','zubehor','adaptateur','adapter','batterie','grips','grip','thumbsticks','thumbstick','coussinets','embouts','hub usb','figurine','poster','peluche','porte-cles','keycaps','keycap','touches','dongle','recepteur usb','switches','interrupteurs','stabilisateur','plaque','plate','coussin','oreillettes de rechange','handycover','schutzhulle','handyhulle','custodia','funda','hoesje','beschermhoes','lcd','austausch','reparatur','displaytausch','ersatzdisplay','scherm','ecran de remplacement','kuori','suojakuori','suojakalvo','naytonsuojakalvo','naytonsuoja','panssarilasi','quad lock','fodral','skal','hoes','beschermglas','screen protector','protector de pantalla','vetro temperato','displayschutz','panzerglas','screenprotector','gehard glas','camera protector','lens protector','protecteur','hard case','travel case','keyboard case','futeral','twardy','etui rigide','sacoche clavier','tasche','proteges cartes','protege cartes','card sleeves','deck box','tangentbordsvaska','vaska','kompatibel','vastaanotin','vaihto','echange contre','tausche','keyboard bag','sac clavier','recepteur seul','oordopjesetui','siliconen','silicone tips','ear tips','eartips','embouts silicone','almohadillas','ohrstopsel','koncowki','nakladki silikonowe','geekria','earbud case','earbuds case','charging case cover','etui de charge','ladehulle','ladeetui','opbergdoos','bewaarhoes','carcasa','vervangende oordopjes','replacement ear','oreillettes silicone','skyddsfodral','skyddsskal','hardcase','travelcase','opbergtas','bewaartas','schutzhuelle','ladehuelle','fodralet','skalet','etuiet','hoesje voor','case voor','cover voor','hulle fur','huelle fuer','funda para','custodia per','capa para','pokrowiec','etui do','futerał','futeral do','ochranny obal','puzdro'];
+function accessoireContextuel(t, qSans) {
+  const qTokens = tokensTitre(qSans);
+  const tTokens = tokensTitre(t);
+  for (const phrase of PHRASES_ACCESSOIRE) {
+    const pTokens = tokensTitre(phrase);
+    // Si ItZzz cherche précisément cet accessoire, ce n'est pas un piège.
+    if (pTokens.length && pTokens.every(w => qTokens.includes(w))) continue;
+    // Le mot de la catégorie cherchée n'est pas un accessoire
+    // (« clavier Logitech G915 » cherché, titre « clavier … G915 »).
+    if (pTokens.length === 1 && MOTS_CATEGORIE.has(pTokens[0])
+        && (qTokens.includes(pTokens[0]) || modeleConnu(qSans)?.categorie === pTokens[0])) continue;
+    // 4.7.5 : synonyme étranger de la catégorie cherchée = le produit,
+    // pas un accessoire (« Pantalla gaming » cherché « écran gaming »,
+    // « Gaming scherm » idem). Hors recherche écran, ces mêmes mots
+    // restent des pièces (« Pantalla iPhone 13 » ≠ iPhone 13).
+    if (pTokens.length === 1 && !MOTS_CATEGORIE.has(pTokens[0])
+        && qTokens.some(w => (SYNONYMES_CATEGORIE[w] || []).includes(pTokens[0]))) continue;
+    // « touches » seul ne suffit pas (« touches mécaniques » = descriptif
+    // d'un clavier) : il faut touches de remplacement / keycaps / pour.
+    if (phrase === 'touches' && !/(touches (de remplacement|seules|pour)|jeu de touches|set de touches)/.test(t)) continue;
+    if (phrase === 'plaque' && !/(plaque (pour|de remplacement|clavier)|plate)/.test(t)) continue;
+    if (phrase === 'switches' && !/(switches (pour|de remplacement|seuls)|lot de switches)/.test(t)) continue;
+    if (phrase === 'coussin' && !/(coussin (pour|de remplacement)|coussinets)/.test(t)) continue;
+    if (phrase === 'case' && !/(case (pour|for)|carrying case|travel case)/.test(t)) continue;
+    if (phrase === 'support' && /(supporte|supportant)/.test(t)) continue;
+    const idx = tTokens.findIndex((w, i) =>
+      pTokens.every((p, j) => tTokens[i + j] === p));
+    if (idx >= 0) {
+      // 3.4.0 : « avec chargeur et boîte », « manette incluse » =
+      // accessoire FOURNI avec le produit, pas l'objet vendu seul.
+      const avant = tTokens.slice(Math.max(0, idx - 4), idx);
+      const apres = tTokens.slice(idx + pTokens.length, idx + pTokens.length + 3);
+      if (avant.some(w => ['avec','inclus','incluse','incluses','fourni','fournie','fournis','plus'].includes(w))
+          && !apres.some(w => ['uniquement','seul','seule','only'].includes(w))) continue;
+      // 4.7.5 : batterie INTÉGRÉE / santé batterie = caractéristique du
+      // produit complet (« écran gaming portable batterie intégrée »,
+      // « iPhone 13 santé batterie 100 % »), pas une batterie seule.
+      if (['batterie','bateria','batteria','akku','batterij'].includes(phrase)
+          && (apres.some(w => ['integree','integre','integrada','integrado','inclusa','incluso','built','sante','health'].includes(w))
+            || avant.some(w => ['sante','health','etat'].includes(w)))) continue;
+      return phrase;
+    }
+  }
+  return null;
+}
+
+// 1.8.0 : HS / hors service — jamais principal sérieux, jamais sélection.
+const MOTIFS_HS = [
+  /hors service/, /\bhs\b/, /pour pieces/, /en panne/,
+  /ne (fonctionne|marche) (pas|plus)/, /ne s allume (pas|plus)/,
+  /ne demarre (pas|plus)/, /ecran noir/, /defectueux/, /a reparer/,
+  /pour bricoleur/, /ne charge plus/, /batterie (hs|morte|a changer)/,
+  /(carte mere|lecteur|disque dur|moteur) hs/, /bloque sur (le )?(logo|demarrage)/,
+  /probleme de fonctionnement/, /vendu en l etat.*(panne|defaut|hs|reparer)/,
+  /out of order/, /for parts/, /not working/, /does not work/, /wont turn on/, /won t turn on/,
+  /broken/, /faulty/, /spares or repair/, /black screen/,
+  /defekt/, /kaputt/, /beschadigt/, /funktioniert nicht/, /geht nicht an/,
+  /startet nicht/, /schaltet nicht ein/, /nur ersatzteile/, /ersatzteil/,
+  /bastler/, /reparaturbedurftig/, /displayschaden/,
+  /roto/, /averiado/, /no funciona/, /para piezas/, /para repuestos/,
+  /guasto/, /rotto/, /difettoso/, /non funziona/, /per ricambi/, /da riparare/,
+  /kapot/, /werkt niet/, /voor onderdelen/, /defect\b/,
+  /uszkodzona/, /uszkodzony/, /niesprawna/, /niesprawny/, /na czesci/, /do naprawy/,
+  /avariado/, /avariada/, /nao funciona/, /nie dziala/, /para pecas/, /estragado/,
+];
+function estHS(a) {
+  let txt = sansAccents([a?.titre, a?.description, a?.etat].filter(Boolean).join(' '))
+    .replace(/['’]/g, ' ');
+  // Négations : « pas HS », « non défectueux », « pas pour pièces »
+  txt = txt.replace(/\b(pas|non|aucun|sans|nao|nie|not|kein|keine|sin|senza|geen) (hs|defectueux|pour pieces|en panne|avariado|avariada|uszkodzony|uszkodzona|defekt|kaputt|roto|rotto|kapot)\b/g, ' ');
+  const motif = MOTIFS_HS.find(re => re.test(txt));
+  return motif ? { hs: true, motif: (txt.match(motif) || [])[0] || 'hors service' } : { hs: false };
+}
+// 1.8.0 : corrections apprises localement (bouton « Signaler un problème »).
+// Règle = {q, url, titre, plateforme, motCle, type, date}. Appliquée tout
+// de suite et aux recherches suivantes, sur cet appareil seulement.
+function reglesApprises() {
+  let locales = [], serveur = [];
+  try { locales = JSON.parse(localStorage.getItem('searchee-corrections') || '[]'); } catch {}
+  try { serveur = JSON.parse(localStorage.getItem('searchee-corrections-serveur') || '[]'); } catch {}
+  // Corrections approuvées par l'admin sur le serveur : motif + destination.
+  const partagees = (Array.isArray(serveur) ? serveur : []).map((r) => ({
+    ...r, motCle: r.motif || r.motCle || (r.motifs || [])[0] || '',
+    motifs: r.motifs || (r.motif ? [r.motif] : []),
+    exceptions: r.exceptions || [],
+    categorieCible: r.destination || r.categorieCible || '' }));
+  return [...(Array.isArray(locales) ? locales : []), ...partagees];
+}
+// 4.0.0 panneau admin : « Modifier » le classement d'une annonce ou d'un
+// type d'annonce. La règle est apprise localement (cet appareil) et
+// auto-corrige le classement tout de suite et aux recherches suivantes,
+// sans modifier le code publié. categorieCible = principal, jeux,
+// accessoires, consommables, hs, pieces, lots, services, echanges,
+// voisins, exclu.
+function correctionClassement(a, q) {
+  const cibles = CATEGORIES.map(([id]) => id);
+  const titre = sansAccents(a?.titre || '');
+  const qNorm = sansAccents(q || '');
+  const qTokens = tokensTitre(q || '');
+  // Règles les plus précises/confiantes d'abord ; une connaissance
+  // serveur ne s'applique que dans son contexte (famille/recherche),
+  // avec ses exceptions, jamais comme un mot-clé universel.
+  const regles = [...reglesApprises()].sort((x, y) =>
+    (y.confiance || 0) - (x.confiance || 0));
+  for (const r of regles) {
+    if (!r.categorieCible || !cibles.includes(r.categorieCible)) continue;
+    if (r.url && a?.url === r.url) return r.categorieCible;
+    const exceptions = (r.exceptions || []).map(x => sansAccents(x));
+    if (exceptions.some(x => x.length >= 3 && titre.includes(x))
+        && r.categorieCible === 'principal') continue;
+    const motifs = (r.motifs?.length ? r.motifs : [r.motCle])
+      .map(x => sansAccents(x || '').trim()).filter(x => x.length >= 3);
+    if (!motifs.some(m => titre.includes(m))) continue;
+    const contexte = sansAccents(r.q || r.recherche || '');
+    const contexteTokens = tokensTitre(contexte);
+    const familleOk = !r.famille || r.famille === 'general'
+      || qNorm.includes(r.famille)
+      || (r.famille === 'ecran' && /\b(ecran|monitor|moniteur|display|gaming)\b/.test(qNorm));
+    const contexteOk = !contexteTokens.length
+      || contexteTokens.some(w => qTokens.includes(w)) || familleOk;
+    const plateformeOk = !r.plateforme || a?.plateforme === r.plateforme;
+    if (contexteOk && (plateformeOk || r.source === 'serveur-apprentissage'))
+      return r.categorieCible;
+  }
+  return null;
+}
+
+// 4.1.1 panneau admin avancé (25 outils) : règles automatiques, vendeurs,
+// mots, prix forcé, plateformes désactivées, réseau forcé, santé/stats,
+// alertes admin, interrupteurs cachés. Tout est local (localStorage),
+// rien n'est envoyé, et sans réglage admin le moteur ne change pas.
+let _adminCache = { t: 0, v: {} };
+function adminLire(cle, defaut) {
+  const now = Date.now();
+  if (now - _adminCache.t > 400) _adminCache = { t: now, v: {} };
+  if (!(cle in _adminCache.v)) {
+    try { _adminCache.v[cle] = JSON.parse(localStorage.getItem(cle) || 'null') ?? defaut; }
+    catch { _adminCache.v[cle] = defaut; }
+  }
+  return _adminCache.v[cle];
+}
+function adminEcrire(cle, v) {
+  _adminCache.v[cle] = v;
+  try { localStorage.setItem(cle, JSON.stringify(v)); } catch {}
+}
+const adminNorm = (s) => sansAccents(String(s || '')).trim();
+function adminRegleAuto(a) {
+  const vendeurs = adminLire('searchee-admin-vendeurs', {});
+  const vendeur = adminNorm(a?.vendeur || a?.seller || '');
+  if (vendeur && (vendeurs.masques || []).some(v => adminNorm(v) && vendeur.includes(adminNorm(v))))
+    return { cible: 'exclu', raison: 'vendeur masqué (admin)' };
+  if (vendeur && (vendeurs.confiance || []).some(v => adminNorm(v) && vendeur.includes(adminNorm(v))))
+    a.vendeurConfiance = true;
+  const titre = adminNorm(a?.titre);
+  const mots = adminLire('searchee-admin-mots', {});
+  const accepte = (mots.acceptes || []).some(m => adminNorm(m).length >= 3 && titre.includes(adminNorm(m)));
+  if (!accepte && (mots.interdits || []).some(m => adminNorm(m).length >= 3 && titre.includes(adminNorm(m))))
+    return { cible: 'exclu', raison: 'mot interdit (admin)' };
+  for (const r of adminLire('searchee-admin-regles-auto', [])) {
+    const contient = adminNorm(r.contient);
+    if (contient.length < 3 || !r.cible) continue;
+    const champ = r.champ === 'vendeur' ? vendeur
+      : r.champ === 'plateforme' ? adminNorm(a?.plateforme) : titre;
+    if (champ.includes(contient)) return { cible: r.cible, raison: `règle automatique admin : ${r.champ || 'titre'} contient « ${r.contient} »` };
+  }
+  return null;
+}
+function prixForceAdmin(q) {
+  const forces = adminLire('searchee-admin-prix-forces', {});
+  const cle = adminNorm(q);
+  const v = Number(forces[cle]);
+  return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+}
+function plateformeDesactiveeAdmin(nomOuId) {
+  const off = adminLire('searchee-admin-plateformes-off', {});
+  const jusqua = Number(off[adminNorm(nomOuId)] || 0);
+  return jusqua > Date.now() ? jusqua : 0;
+}
+function reseauAdmin() { return adminLire('searchee-admin-reseau', 'normal'); }
+function signatureAdmin() {
+  try { return ['searchee-admin-regles-auto','searchee-admin-vendeurs','searchee-admin-mots',
+    'searchee-admin-prix-forces','searchee-admin-plateformes-off','searchee-admin-reseau',
+    'searchee-admin-flags','searchee-corrections']
+    .map(k => (localStorage.getItem(k) || '').length).join('.'); } catch { return ''; }
+}
+function flagAdmin(nom, defaut = true) {
+  const f = adminLire('searchee-admin-flags', {});
+  return nom in f ? !!f[nom] : defaut;
+}
+function alerteAdmin(type, texte) {
+  const alertes = adminLire('searchee-admin-alertes', []);
+  const derniere = alertes[alertes.length - 1];
+  if (derniere && derniere.texte === texte && Date.now() - derniere.date < 3600000) return;
+  alertes.push({ date: Date.now(), type, texte, lu: false });
+  adminEcrire('searchee-admin-alertes', alertes.slice(-100));
+}
+function noterSanteStats(resultats, annonces, med) {
+  try {
+    const sante = adminLire('searchee-admin-sante', {});
+    for (const r of resultats) {
+      const s = sante[r.site] || { succes: 0, echecs: 0 };
+      s.etat = r.statut; s.latenceMs = r.dureeMs ?? null; s.nb = r.nb ?? 0;
+      s.dernierTest = Date.now();
+      if (['ok', 'partiel'].includes(r.statut) || (r.nb || 0) > 0) { s.succes++; s.dernierSucces = Date.now(); }
+      else if (['bloque', 'erreur', 'lent'].includes(r.statut)) {
+        s.echecs++;
+        if (r.statut === 'bloque') alerteAdmin('plateforme', `${r.site} semble bloquer la lecture.`);
+        if (s.echecs >= 3 && s.echecs % 3 === 0)
+          alerteAdmin('erreur-repetee', `${r.site} : ${s.echecs} échecs de lecture cumulés.`);
+      }
+      sante[r.site] = s;
+    }
+    adminEcrire('searchee-admin-sante', sante);
+    const stats = adminLire('searchee-admin-stats', {});
+    for (const a of annonces || []) {
+      if (!a.plateforme) continue;
+      const s = stats[a.plateforme] || { annonces: 0, affaires: 0, meilleurEcartPct: 0 };
+      s.annonces++;
+      if (med && a.prix && a.prix < med * 0.8) {
+        s.affaires++;
+        s.meilleurEcartPct = Math.max(s.meilleurEcartPct, Math.round((1 - a.prix / med) * 100));
+      }
+      stats[a.plateforme] = s;
+    }
+    adminEcrire('searchee-admin-stats', stats);
+  } catch {}
+}
+// 4.1.1 « Pourquoi cette annonce est là ? » : classement + raisons,
+// preuves lisibles et doutes, sans inventer de certitude.
+function expliquerClassement(a, q, mode = 'occasion') {
+  const copie = { ...a };
+  const categorie = categoriser(copie, q, analyserRequete(q), mode);
+  const raisons = [], doutes = [];
+  const copieAuto = { ...a }; const auto = adminRegleAuto(copieAuto);
+  const corr = correctionClassement(a, q);
+  if (corr) raisons.push(`Classement modifié dans le panneau admin → ${corr}.`);
+  else if (auto) raisons.push(auto.raison + ` → ${auto.cible}.`);
+  const hs = estHS(a);
+  if (hs.hs) raisons.push(`Signal hors service détecté : « ${hs.motif} ».`);
+  if (estEchangeRecherche(a.titre, a.description)) raisons.push('Titre d’échange / recherche, pas une vente du produit.');
+  if (copieAuto.vendeurConfiance) raisons.push('Vendeur de confiance (admin).');
+  if (!a.photo) doutes.push('Pas de photo lisible : modèle et état non vérifiés par l’image.');
+  if (a.prix == null) doutes.push('Prix absent ou illisible.');
+  try { if (annonceDouteusePrincipal(a, q)) doutes.push('Annonce jugée douteuse pour le principal (titre/prix/nature à vérifier).'); } catch {}
+  if (!raisons.length) raisons.push(categorie === 'principal'
+    ? 'Le titre affirme le produit cherché, sans signal contraire détecté.'
+    : `Classée « ${categorie} » par les règles de nature/compatibilité du moteur.`);
+  let classement = a.classement || null;
+  try { classement = scorerAnnonce({ ...a }, q, analyserRequete(q),
+    { voletRegles: categorie, mode }); } catch {}
+  if (classement?.raisons) raisons.push(...classement.raisons);
+  if (classement?.douteux) doutes.push('Classement douteux (confiance '
+    + Math.round((classement.confiance || 0) * 100)
+    + ' %) : candidat à la vérification IA serveur si elle est configurée.');
+  return { categorie: classement?.volet || categorie, raisons: [...new Set(raisons)], doutes,
+    confiance: classement?.confiance ?? null, douteux: !!classement?.douteux,
+    signaux: classement?.signaux || null,
+    preuves: [a.plateforme, a.prix != null ? a.prix + ' €' : null, a.etat, a.lieu].filter(Boolean) };
+}
+
+function correctionMatch(a, q) {
+  const titre = sansAccents(a.titre || '');
+  const qTokens = tokensTitre(q || '');
+  for (const r of reglesApprises()) {
+    if (r.categorieCible) continue; // classement modifié : ranger, pas écarter
+    if (r.url && a.url === r.url) return r;
+    const mot = sansAccents(r.motCle || '').trim();
+    if (mot.length >= 6 && titre.includes(mot)) {
+      // Même famille de recherche ou même marchand : on écarte ce type.
+      const rTokens = tokensTitre(r.q || '');
+      if (!rTokens.length || rTokens.some(w => qTokens.includes(w))
+          || (r.plateforme && a.plateforme === r.plateforme)) return r;
+    }
+  }
+  return null;
+}
+
+// --- 1.9.0 : analyse annonce par annonce, titre d'abord ---
+// Un titre doit AFFIRMER la vente du produit exact. Mention de plateforme
+// (« Football Manager 26, Console PS5 »), compatibilité (« pour PS5 »),
+// échange ou recherche (« Suche iPhone 16, biete PS5 Slim oder iPhone 15 »)
+// ne sont jamais le produit principal, dans aucune langue courante.
+function estEchangeRecherche(titre, description = '') {
+  let t = sansAccents([titre, description].filter(Boolean).join(' ')).replace(/['’]/g, ' ');
+  // Négations : vente normale, échange refusé.
+  t = t.replace(/\b(sans echange|pas d echange|aucun echange|vente uniquement|echange (non|refuse|impossible)|kein tausch|no (swap|trade|trades)|geen ruil|sin intercambio|niente scambi|bez wymiany)\b/g, ' ');
+  if (/\bswap\b/.test(t.replace(/hot[- ]swap/g,' '))) return true;
+  if (/\b(suche|gesucht|gesuch|tausche|tauschen|tausch|zum tausch|nur tausch|kein verkauf|nicht zu verkaufen|swapping|for trade|trade only|only trade|trade for|trading for|wanted|wtb|looking for|in search of|not for sale|je recherche|je cherche|j achete|rachat|echange|echanger|a echanger|troc|troquer|permuta|scambio|scambiare|cerco|cercasi|busco|busca|intercambio|cambio por|gezocht|zoek|ruilen|ruil|te koop gevraagd|szukam|kupie|zamienie|wymiana|wymienie|procuro|troca|troco|pas de vente)\b/.test(t)) return true;
+  if (/^(recherche|cherche|achète|achete|suche|cerco|busco|zoek|szukam|wanted|looking for|iso|lf)\b/.test(t.trim())) return true;
+  if (/\brecherche (un|une|des|d occasion)\b/.test(t)) return true;
+  // « biete » seul = je vends (annonce normale) ; avec suche/oder/gegen
+  // = échange. « oder » entre deux produits différents = alternative,
+  // pas l'affirmation de vente du produit exact.
+  if (/\bbiete\b/.test(t) && /\b(suche|oder|tausche|gegen|tausch)\b/.test(t)) return true;
+  if (/\bgegen\b/.test(t) && /\b(tausche|tausch|biete|suche)\b/.test(t)) return true;
+  if (/\boder\b/.test(t)) {
+    const familles = [/iphone/, /\bps[1-5]\b|playstation/, /xbox/, /switch/, /galaxy/, /macbook/, /ipad/, /airpods/]
+      .filter(re => re.test(t)).length;
+    if (familles >= 2) return true;
+  }
+  if (/\b(contre|against|gegen)\b[^,]{0,30}\b(iphone|ps[1-5]|playstation|xbox|switch|galaxy|macbook)\b/.test(t)
+      && /\b(echange|tausche|swap|trade|scambio|intercambio|ruil|wymiana)\b/.test(t)) return true;
+  return false;
+}
+// Jeu vidéo, tous formats et langues : jamais la console principale,
+// même si le titre dit « Console PS5 » (plateforme du jeu).
+function estJeuVideo(t, url = '') {
+  // « Game Boy » est le nom d'une console, pas un jeu (« Game Boy
+  // originale Nintendo DMG » ne va jamais dans Jeux).
+  t = t.replace(/\b(game ?boy( color| advance( sp)?| pocket| micro)?|gamecube|game gear|game ?watch)\b/g, 'console retro');
+  if (JEUX_CONNUS.test(t)) return true;
+  if (/\b(jeu|jeux|game|games|spiel|spiele|juego|juegos|gioco|giochi|spel|gra|gry|video ?game|videogame|videojuego|videogioco|computerspiel|consolenspiel|ps[1-5] ?spiel|xbox ?spiel)\b/.test(t)
+      && !/\b(console de jeux?|jeux? inclus|avec \d+ jeux?|\+ ?\d+ jeux?)\b/.test(t)) return true;
+  if (/\b(pegi|usk|esrb)\b/.test(t)) return true;
+  if (/(jeux-(autre|sony|video)|\/jeux-video\/jeux\/|\/games?\/|spiele|juegos|giochi)/.test(url)) return true;
+  // Nom + année + plateforme = jeu de sport/manager (« Football Manager 26 »,
+  // « FC 26 PS5 », « F1 25 Xbox »), sauf affirmation console explicite.
+  if (/\b(20)?2[0-9]\b/.test(t) && /\b(ps[1-5]|playstation ?[1-5]|xbox|switch|nintendo)\b/.test(t)
+      && !/^(console|pack|sony|microsoft|nintendo|playstation|ps[1-5]|xbox|switch)\b/.test(t.trim())
+      && !/\b(console|pack|slim|oled|lite|digital|digitale|lecteur de disque|825 ?go|1 ?to|2 ?to)\b/.test(t.replace(/console ?(ps[1-5]|playstation ?[1-5]|xbox|switch)?\s*$/, '')))
+    return true;
+  // Suffixe plateforme : « <nom>, Console PS5 », « <nom> (PS5) »,
+  // « <nom> pour/für/para/per/voor PS5 » = jeu ou accessoire compatible,
+  // pas la vente de la console.
+  if (/[,(\-–]\s*(console\s*)?(ps[1-5]|playstation ?[1-5]|xbox( series [sx])?|nintendo switch|switch)\)?\s*$/.test(t.trim())
+      && !/^(console|pack|sony|microsoft|nintendo|playstation|ps[1-5]|xbox|switch)\b/.test(t.trim())) return true;
+  if (/\b(pour|for|fur|fuer|para|per|voor|do|a)\s+(la\s+|le\s+)?(console\s*)?(ps[1-5]|playstation ?[1-5]|xbox|switch)\b/.test(t)
+      && !/^(console|pack)\b/.test(t.trim())) return true;
+  // Éditions de jeu avec plateforme, sans console affirmée.
+  if (/\b(edition (deluxe|ultimate|gold|complete|standard)|deluxe edition|ultimate edition|gold edition|game of the year|goty|steelbook)\b/.test(t)
+      && /\b(ps[1-5]|playstation|xbox|switch)\b/.test(t)
+      && !/\bconsole\b/.test(t.replace(/console ?(ps[1-5]|playstation ?[1-5])?\s*$/, ''))) return true;
+  return false;
+}
+// Pack console + jeu(x) affirmé : le produit reste la console.
+function packConsoleAvecJeu(t) {
+  return /^(vente |vends |biete |verkaufe |console|pack|sony|microsoft|nintendo|playstation|ps[1-5]|xbox|switch)\b/.test(t.trim())
+    && /(\b(console|pack|bundle|slim|oled|lite|digital|digitale|lecteur de disque|edition disque|825 ?go|1 ?to|2 ?to)\b|avec (1 |2 |une |deux )?manettes?|\+ ?(1 |2 )?manettes?)/.test(t)
+    && /(\+|avec|inclu|mit|con|com|met)/.test(t);
+}
+// --- 2.3.8 : compatibilité plateforme / écosystème, universelle ---
+// Une recherche précise une plateforme (PS5, Xbox Series, Switch,
+// iPhone, Galaxy, Pixel…). Une annonce qui ne porte que les marqueurs
+// d'une AUTRE plateforme n'a rien à faire dans les résultats : ni
+// principal, ni Jeux, ni Accessoires — exclue partout. Ce n'est pas un
+// patch par exemple (« protège Joy-Con » dans une recherche PS5) mais
+// une règle d'écosystème : génération de console, manette liée à sa
+// console (DualSense = PS5, DualShock = PS4/PS3, Joy-Con = Switch),
+// famille de téléphone (Apple / Samsung Galaxy / Google Pixel…).
+// Exceptions : accessoire générique multiplateforme qui cite vraiment
+// la plateforme cherchée (casque PS5/Xbox/Switch), pack console qui
+// affirme la console cherchée, lot contenant l'objet cherché, et les
+// échanges (traités avant, ils citent forcément l'autre produit).
+// Marqueur : { id, famille, pos, exclusif, generique }.
+// exclusif = objet lié à une seule plateforme (manette constructeur…) :
+// un simple « pour PS5 » bourré de mots-clés ne le rend pas compatible.
+// generique = famille sans génération/modèle (« PlayStation », « Xbox »,
+// « Nintendo », « Apple », « Samsung ») : compatible avec toute la
+// famille, mais ne prouve pas la génération précise.
+const MARQUEURS_PLATEFORME = [
+  // PlayStation, par génération
+  ['ps5', 'playstation', /\b(ps5|playstation ?5)\b/],
+  ['ps5', 'playstation', /\b(dualsense|pulse (3d|elite|explore))\b/, true],
+  ['psvr2', 'playstation', /\b(psvr ?2|playstation vr ?2|vr2)\b/, true],
+  ['psportal', 'playstation', /\b(playstation portal|ps portal|ps5 portal|portal ps5)\b/, true],
+  ['ps4', 'playstation', /\b(ps4|playstation ?4)\b/],
+  ['ps4', 'playstation', /\bdualshock ?(4|v2)\b/, true],
+  ['ps3', 'playstation', /\b(ps3|playstation ?3)\b/],
+  ['ps3', 'playstation', /\bdualshock ?3\b/, true],
+  ['ps4', 'playstation', /\bdualshock\b/, true],
+  ['ps2', 'playstation', /\b(ps2|playstation ?2)\b/],
+  ['ps1', 'playstation', /\b(ps1|psx|playstation ?1)\b/],
+  ['psvita', 'playstation', /\b(ps ?vita|playstation vita)\b/],
+  ['psp', 'playstation', /\bpsp\b/],
+  ['playstation', 'playstation', /\b(playstation|psn)\b/, false, true],
+  // Xbox, par génération
+  ['xbox-series', 'xbox', /\bxbox series( [sx])?\b/],
+  ['xbox-one', 'xbox', /\bxbox one( [sx])?\b/],
+  ['xbox-360', 'xbox', /\bxbox ?360\b/],
+  ['xbox-og', 'xbox', /\bxbox (originale|original|classic|classique|premiere)\b/],
+  ['xbox', 'xbox', /\b(elite controller|manette elite)\b/, true],
+  ['xbox', 'xbox', /\bxbox\b/, false, true],
+  // Nintendo, par console
+  ['switch2', 'nintendo', /\b(nintendo )?switch ?2\b/],
+  ['switch2', 'nintendo', /\bjoy-?con ?2\b/, true],
+  ['switch', 'nintendo', /\bjoy-?con\b/, true],
+  ['switch', 'nintendo', /\b(nintendo|switch)[^,]{0,24}\bpro controller\b|\bpro controller\b[^,]{0,24}\b(nintendo|switch)\b/, true],
+  ['switch', 'nintendo', /\b(nintendo switch|switch( lite| oled)?)\b(?!\s*(reseau|ethernet|network|2\b))/],
+  ['wiiu', 'nintendo', /\bwii ?u\b/],
+  ['wii', 'nintendo', /\bwii\b(?!\s*u\b)/],
+  ['gamecube', 'nintendo', /\bgame ?cube\b/],
+  ['gameboy', 'nintendo', /\bgame ?boy( color| advance( sp)?| pocket| micro)?\b/],
+  ['n64', 'nintendo', /\b(nintendo ?64|n64)\b/],
+  ['snes', 'nintendo', /\b(super nintendo|snes)\b/],
+  ['3ds', 'nintendo', /\b(nintendo )?(3ds|2ds)( xl)?\b/],
+  ['ds', 'nintendo', /\bnintendo ds(i| lite)?\b|\bds lite\b/],
+  ['nintendo', 'nintendo', /\bnintendo\b/, false, true],
+  // Autres consoles / casques VR
+  ['steamdeck', 'steamdeck', /\bsteam ?deck\b/],
+  ['quest', 'quest', /\b(meta quest|oculus quest|quest ?[23](s)?|oculus)\b/],
+  ['rogally', 'rogally', /\brog ally\b/],
+  // Apple, par appareil (une coque iPad n'est pas un accessoire iPhone)
+  ['iphone', 'apple', /\biphone\b/],
+  ['ipad', 'apple', /\bipad\b/],
+  ['airpods', 'apple', /\bairpods\b/],
+  ['applewatch', 'apple', /\bapple watch\b/],
+  ['mac', 'apple', /\b(macbook|imac|mac mini|mac studio|mac pro)\b/],
+  ['appletv', 'apple', /\bapple tv\b/],
+  ['apple', 'apple', /\b(apple|ios)\b/, false, true],
+  // Samsung Galaxy, par appareil
+  ['galaxy-tab', 'samsung', /\bgalaxy tab\b/],
+  ['galaxy-buds', 'samsung', /\bgalaxy buds\b/],
+  ['galaxy-watch', 'samsung', /\bgalaxy watch\b/],
+  ['galaxy-phone', 'samsung', /\bgalaxy (s|a|z|m|f) ?\d|\bgalaxy (fold|flip|note)\b/],
+  ['galaxy', 'samsung', /\bgalaxy\b/, false, true],
+  ['samsung', 'samsung', /\bsamsung\b/, false, true],
+  // Google Pixel, par appareil
+  ['pixel-buds', 'google', /\bpixel buds\b/],
+  ['pixel-watch', 'google', /\bpixel watch\b/],
+  ['pixel-tab', 'google', /\bpixel tablet\b/],
+  ['pixel-phone', 'google', /\bpixel ?\d|\bpixel fold\b/],
+  ['pixel', 'google', /\bpixel\b/, false, true],
+  // Autres téléphones Android + Android générique
+  ['xiaomi', 'xiaomi', /\b(xiaomi|redmi|poco)\b/],
+  ['huawei', 'huawei', /\bhuawei\b/],
+  ['oneplus', 'oneplus', /\bone ?plus\b/],
+  ['oppo', 'oppo', /\boppo\b/],
+  ['honor', 'honor', /\bhonor (magic|\d)/],
+  ['realme', 'realme', /\brealme\b/],
+  ['motorola', 'motorola', /\b(motorola|moto g\d)/],
+  ['android', 'android', /\bandroid\b/, false, true],
+];
+const FAMILLES_ANDROID = ['samsung', 'google', 'xiaomi', 'huawei', 'oneplus',
+  'oppo', 'honor', 'realme', 'motorola', 'android'];
+const FAMILLES_CONSOLE = ['playstation', 'xbox', 'nintendo', 'steamdeck',
+  'quest', 'rogally'];
+function detecterPlateformes(texte) {
+  const t = sansAccents(texte || '').replace(/['’]/g, ' ');
+  const trouves = [];
+  for (const [id, famille, re, exclusif, generique] of MARQUEURS_PLATEFORME) {
+    const m = t.match(re);
+    if (!m) continue;
+    // « switch réseau » = commutateur Ethernet, pas la Nintendo.
+    if (id === 'switch' && /\bswitch (reseau|ethernet|network)\b/.test(t)
+        && !/\b(nintendo|joy-?con|switch (lite|oled|2))\b/.test(t)) continue;
+    trouves.push({ id, famille, pos: m.index, exclusif: !!exclusif,
+      generique: !!generique });
+  }
+  // Un marqueur générique de famille (« PlayStation » dans « PlayStation
+  // 5 », « Nintendo » dans « Nintendo Switch », « Samsung » dans
+  // « Samsung Galaxy S23 ») ne doit pas rendre l'annonce compatible
+  // avec toutes les générations : le précis écrase le générique.
+  const precises = trouves.filter(m => !m.generique);
+  const gardes = trouves.filter(m => !m.generique
+    || !precises.some(p => p.famille === m.famille));
+  // Un seul marqueur par id : le plus tôt, l'exclusif d'abord à égalité.
+  const parId = new Map();
+  for (const m of gardes.sort((x, y) => x.pos - y.pos
+      || (y.exclusif - x.exclusif))) {
+    const deja = parId.get(m.id);
+    if (!deja || (m.exclusif && !deja.exclusif && m.pos <= deja.pos + 24))
+      parId.set(m.id, m);
+  }
+  return [...parId.values()].sort((x, y) => x.pos - y.pos
+    || (y.exclusif - x.exclusif));
+}
+// q = marqueur cherché, m = marqueur de l'annonce.
+function plateformesCompatibles(q, m) {
+  if (q.id === m.id) return true;
+  if (q.generique && q.famille === m.famille) return true;
+  if (m.generique && m.famille === q.famille) return true;
+  // « Galaxy » générique couvre les appareils Galaxy, et inversement.
+  if (q.id === 'galaxy' && m.id.startsWith('galaxy-')) return true;
+  if (m.id === 'galaxy' && q.id.startsWith('galaxy-')) return true;
+  if (q.id === 'pixel' && m.id.startsWith('pixel-')) return true;
+  if (m.id === 'pixel' && q.id.startsWith('pixel-')) return true;
+  // Android générique : compatible avec les téléphones Android, jamais
+  // avec Apple ; un accessoire « Android » peut servir un Galaxy/Pixel.
+  if (q.id === 'android' && FAMILLES_ANDROID.includes(m.famille)) return true;
+  if (m.id === 'android' && FAMILLES_ANDROID.includes(q.famille)) return true;
+  return false;
+}
+// Forme d'annonce liée à UNE plateforme : un jeu, une coque/protection,
+// une façade, une console/un téléphone en tête ne sont pas
+// multiplateformes, même si le titre cite plusieurs plateformes.
+function formePlateformeExclusive(t, url = '') {
+  const tete = t.trim();
+  if (/^(protege|proteges|protection|coque|housse|etui|facades?|plaques?|skin|verre trempe|pochette)\b/.test(tete)) return true;
+  if (/^(jeu|jeux|pack|kit|set) (de |d )?(protege|protection|coque|housse|etui|facades?|plaques?|skin)\b/.test(tete)) return true;
+  if (/^(console|pack|bundle)\b/.test(tete)) return true;
+  if (/^(iphone|ipad|airpods|apple watch|macbook|samsung|galaxy|pixel|xiaomi|redmi|huawei|one ?plus|oppo|steam ?deck|meta quest|nintendo|playstation|ps[1-5]|xbox|switch|wii|game ?boy|game ?cube)\b/.test(tete)) return true;
+  if (estJeuVideo(t, url)) return true;
+  return false;
+}
+// Le titre affirme-t-il la vente du produit cherché (pack console en
+// tête, marqueur compatible dominant) malgré un autre marqueur cité ?
+function affirmationProduitCherche(t, compatibles, autres) {
+  const tete = t.trim();
+  const premierCompat = Math.min(...compatibles.map(m => m.pos));
+  const premierAutre = autres.length
+    ? Math.min(...autres.map(m => m.pos)) : Infinity;
+  if (/^(vente |vends |biete |verkaufe |for sale |vendo |se vende |te koop )?(console|pack|bundle)\b/.test(tete)
+      && premierCompat < premierAutre) return true;
+  if (packConsoleAvecJeu(t) && premierCompat <= premierAutre) return true;
+  // Lot/pack contenant l'objet exclusif cherché : il est bien dedans.
+  if (/\b(lot|pack|bundle)\b/.test(t)
+      && compatibles.some(m => m.exclusif)) return true;
+  return false;
+}
+// true = annonce d'une autre plateforme/écosystème : exclue partout.
+function plateformeIncompatible(t, qSans, url = '') {
+  const cherches = detecterPlateformes(qSans);
+  if (!cherches.length) return false;
+  const marqueurs = detecterPlateformes(t);
+  if (!marqueurs.length) return false;
+  const compatibles = marqueurs.filter(m =>
+    cherches.some(q => plateformesCompatibles(q, m)));
+  const autres = marqueurs.filter(m => !compatibles.includes(m));
+  if (!autres.length) return false;
+  // Que des marqueurs d'une autre plateforme : exclue, point.
+  if (!compatibles.length) return true;
+  // Les deux cités : le produit cherché affirmé (pack console, lot)
+  // reste ; sinon l'objet décide, pas le bourrage de mots-clés.
+  if (affirmationProduitCherche(t, compatibles, autres)) return false;
+  // Objet lié à l'autre plateforme (Joy-Con, DualSense…) sans l'objet
+  // cherché : « Protège Joy-Con pour PS5 » n'est pas un accessoire PS5.
+  if (autres.some(m => m.exclusif)
+      && !compatibles.some(m => m.exclusif)) return true;
+  // Forme exclusive (jeu, coque, console…) : le marqueur dominant, le
+  // premier cité, est celui de l'objet vendu.
+  if (formePlateformeExclusive(t, url)
+      || marqueurs.some(m => m.exclusif)) {
+    const dominant = marqueurs[0];
+    if (!compatibles.includes(dominant)) return true;
+  }
+  // Sinon accessoire générique multiplateforme citant la plateforme
+  // cherchée (casque/support/chargeur PS5 + Xbox + Switch) : il reste.
+  return false;
+}
+// 3.3.0 (test 10000 recherches) : nature explicite en tête de titre,
+// multilingue, générique — service, notice seule, boîte vide, boîtier
+// seul, pièce, écouteur seul, carte cadeau/abonnement/code, accessoire
+// ou chargeur en tête ne sont jamais le produit principal, quelle que
+// soit la recherche (précise ou libre), sauf si c'est ce qui est cherché.
+function natureExplicite(t, qSans, cherche) {
+  const tete = t.trim();
+  const qTete = qSans.trim().split(' ')[0];
+  const teteMot = tete.split(' ')[0];
+  // 4.5.3 (full test) : imitation/hommage/style de marque ≠ produit
+  // de la marque, même en recherche précise (« Montre style Rolex
+  // homage », « Sac imitation Louis Vuitton » jamais en principal).
+  if (!/\b(imitation|homage|replique|style|contrefacon)\b/.test(qSans)
+      && (/\b(homage|imitation|replique|contrefacon)\b/.test(t)
+        || (/\bstyle\b/.test(t) && qSans.split(' ')
+          .some(w => w.length >= 4 && new RegExp('\\bstyle\\b[^,]{0,25}\\b' + w + '\\b').test(t)))))
+    return 'voisins';
+  // 4.5.3 : tête d'accessoire/pièce d'un autre produit — ampli ou
+  // cordes pour une guitare, méthode pour un piano, bracelet pour une
+  // montre, dust bag seul pour un sac : jamais le produit cherché.
+  // 4.7.5 : pièce étrangère en tête hors recherche écran/batterie —
+  // « Pantalla iPhone 13 », « Ecra iPhone 13 », « Bateria Xiaomi… »
+  // ne sont jamais le produit complet cherché.
+  if (cherche !== 'pieces' && !/\b(ecran|moniteur|monitor|pantalla|ecra|schermo|scherm|display)\b/.test(qSans)
+      && /^(pantalla|ecra|schermo|scherm|display)\b/.test(tete))
+    return 'pieces';
+  if (cherche !== 'accessoires' && !/\b(batterie|bateria|batteria|akku|batterij)\b/.test(qSans)
+      && /^(bateria|batteria|akku|batterij)\b/.test(tete))
+    return 'accessoires';
+  if (cherche !== 'accessoires' && qTete !== teteMot
+      && /^(ampli|amplificateur|cordes|mediator|sangle|accordeur|capodastre|dust bag|bracelet|fermoir)\b/.test(tete)
+      && !new RegExp('\\b' + teteMot + '\\b').test(qSans))
+    return 'accessoires';
+  if (cherche !== 'voisins' && /^(methode|livre de|partition)\b/.test(tete)
+      && !/^(methode|livre|partition)\b/.test(qSans))
+    return 'voisins';
+  if (cherche !== 'pieces' && qTete !== teteMot
+      && /^(plateau|pieds|pied)\b[^,]{0,40}\b(seule?|seuls|uniquement)\b/.test(tete))
+    return 'pieces';
+  // 4.5.3 : type de vélo opposé ≠ produit (« vélo de route » ≠ VTT).
+  if (/\broute\b/.test(qSans) && !/\bvtt\b/.test(qSans) && /\bvtt\b/.test(t))
+    return 'voisins';
+  if (/\bvtt\b/.test(qSans) && /\bde route\b/.test(t) && !/\bvtt\b/.test(t))
+    return 'voisins';
+  if (cherche !== 'services' && qTete !== teteMot
+      && /^(reparation|reparer|reparateur|repair|reparatur|reparacion|riparazione|conserto|reparo|naprawa|aluguer|wynajem|prestation|prestacao|entretien|nettoyage|deblocage|location|installation|depannage|formation|cours|montage|demenagement|service|technicien|abonnement|assinatura|abonament|code)\b/.test(tete))
+    return 'services';
+  if (cherche !== 'services'
+      && /\b(abonnement|assinatura|abonament|carte cadeau|carte prepayee|cartao presente|gift card|game pass|playstation plus|code de telechargement|code digital|code psn)\b/.test(t)
+      && !/\b(avec|inclu|\+)\b[^,]{0,30}\b(abonnement|carte cadeau|gift card)\b/.test(t))
+    return 'services';
+  // 3.4.0 (test 100000) : nature en suffixe aussi — « PS5 notice
+  // uniquement », « iPhone coque seule », « Switch disque de jeu
+  // uniquement », « service de réparation » après le produit.
+  const qContient = (mot) => new RegExp('\\b' + mot + '\\b').test(qSans);
+  if (cherche !== 'services' && !qContient('reparation')
+      && /\b(service de reparation|depannage a domicile|reparation a domicile|reparation express|prestation a domicile|service apres vente|atelier de reparation)\b/.test(t))
+    return 'services';
+  if (cherche !== 'jeux' && !qContient('jeu') && !qContient('societe') && !qContient('jogo') && !qContient('gra')
+      && (/^jeu\b/.test(tete) && !/^jeu de societe\b/.test(tete)
+        || /\b(jeu|disque de jeu|cartouche de jeu|jogo|gra)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
+        || /^(jogo para|gra na)\b/.test(tete)))
+    return 'jeux';
+  if (cherche !== 'pieces'
+      && /\b(notice|manuel|documentation|livret|emballage|boite|boitier|etui de charge|coque de charge|carton|packaging|estojo|dalle|moteur|ecouteur|carte mere|pieces detachees|cartouche|disque de jeu)\b[^,]{0,35}\b(uniquement|seule?|vide|only|empty|apenas|tylko|sans produit|sans appareil|sans ecouteurs)\b/.test(t)
+      && !/\b(avec|inclus|incluse|fourni|fournie)\b[^,]{0,25}\b(boite|notice|manuel)\b(?![^,]{0,20}\b(vide|uniquement)\b)/.test(t))
+    return 'pieces';
+  if (cherche !== 'accessoires'
+      && (/\b(coque|housse|accessoire|accessoires|chargeur|cable|adaptateur|capa|pokrowiec|sacoche|protection ecran|pochette|support)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
+        || /^pour\b[^:]{0,40}:\s*(housse|coque|chargeur|cable|etui|protection)\b/.test(tete))
+      && !qContient('coque') && !qContient('housse') && !qContient('chargeur'))
+    return 'accessoires';
+  if (cherche !== 'pieces'
+      && (/^(notice|manuel|mode d emploi|manual|anleitung|libretto|boite vide|boite seule|emballage vide|empty box|leerkarton|caja vacia|scatola vuota|boitier seul|etui seul|nur gehause|solo custodia|piece detachee|pieces detachees|pieces|ecran de remplacement|batterie de remplacement|carte mere|spare part|ersatzteil|repuesto|ricambio|un seul ecouteur|ecouteur droit|ecouteur gauche|right earbud|left earbud|nur rechter kopfhorer|auricular derecho solo|auricular izquierdo solo|auricular esquerdo|auricular direito|sluchawka|caixa vazia|puste pudelko|estojo|instrukcja|peca de reposicao|czesc zamienna|livret|documentation)\b/.test(tete)
+        || /\b(boite|boitier|etui)\b[^,]{0,40}\bsans (produit|ecouteurs|les ecouteurs)\b/.test(t)
+        || /\b(notice|manuel)\b[^,]{0,40}\b(seule?|uniquement|sans produit)\b/.test(t))
+      && qTete !== teteMot)
+    return 'pieces';
+  if (cherche !== 'accessoires' && qTete !== teteMot
+      && /^(coque|housse|etui|protection ecran|film de protection|support|case for|hulle fur|huelle fuer|funda para|custodia per|hoesje|capa para|etui para|pokrowiec|futeral|sacoche|range-cables|chargeur|cable|adaptateur|charger|ladegerat|cargador|caricatore|carregador|ladowarka|bloc chargeur|station de charge|pochette|protege)\b/.test(tete))
+    return 'accessoires';
+  if (cherche !== 'jeux' && /^(jeu pour|jeux pour|disque de jeu|game for|spiel fur)\b/.test(tete))
+    return 'jeux';
+  if (cherche !== 'consommables' && qTete !== 'cartouche'
+      && /^cartouche\b/.test(tete))
+    return 'consommables';
+  // 3.7.0 (1000 recherches thèmes ultra différents) : une représentation
+  // de l'objet n'est pas l'objet. Affiche, miniature, maquette, jouet
+  // imitation, photo encadrée, autocollant, vêtement imprimé, décoration
+  // seule : voisins, sauf si c'est exactement ce qui est cherché.
+  const qRepresentation = /\b(affiche|poster|miniature|maquette|replique|imitation|jouet|autocollant|sticker|decoration|decoratif|photo encadree|t shirt|tee shirt)\b/.test(qSans);
+  if (!qRepresentation && (/^(affiche|poster|photo encadree|miniature|maquette|replique miniature|replique|jouet imitation|jouet|autocollant|sticker|t[- ]shirt imprime|tee[- ]shirt imprime|sweat imprime|mug imprime|tasse imprimee)\b/.test(tete)
+      || /\b(decoration seulement|pour decoration|decoration vitrine|gonflable decoratif|objet decoratif uniquement|replique miniature|miniature de collection)\b/.test(t)
+      || /\b(miniature|maquette|replique|imitation)\b[^,]{0,30}\b(uniquement|seule?|only)\b/.test(t)))
+    return 'voisins';
+  // Service autour de l'objet : expertise, estimation, transport,
+  // location en suffixe, cours. Sauf recherche de ce service.
+  if (cherche !== 'services' && !/\b(location|louer|cours|expertise
