@@ -171,7 +171,12 @@
       const bouton = document.createElement('button'); bouton.type = 'button';
       bouton.className = 'banniere-serveur-action'; bouton.textContent = action.libelle;
       bouton.addEventListener('click', () => action.fn(bouton));
-      el.append(txt, bouton, fermer);
+      const jauge=document.createElement('div');jauge.className='banniere-serveur-jauge';jauge.hidden=true;
+      jauge.setAttribute('role','progressbar');jauge.setAttribute('aria-label','Progression de la mise à jour');
+      jauge.setAttribute('aria-valuemin','0');jauge.setAttribute('aria-valuemax','100');jauge.setAttribute('aria-valuenow','0');
+      const barre=document.createElement('div');barre.className='banniere-serveur-jauge-barre';jauge.appendChild(barre);
+      bouton._jauge=jauge;bouton._barre=barre;
+      el.append(txt, bouton, fermer, jauge);
     } else el.append(txt, fermer);
     document.body.prepend(el);
   }
@@ -192,8 +197,14 @@
      part directement : aucune preuve d'achat, aucune référence,
      aucun blabla. Android : téléchargement + installation dans
      l'application. Extension : téléchargement direct du zip. */
+  function majJauge(bouton,pourcent,libelle){
+    if(!bouton)return;const p=Math.max(0,Math.min(100,Math.round(pourcent||0)));
+    if(bouton._jauge){bouton._jauge.hidden=false;bouton._jauge.setAttribute('aria-valuenow',String(p));}
+    if(bouton._barre)bouton._barre.style.width=p+'%';
+    bouton.textContent=(libelle||'Téléchargement')+'… '+p+' %';
+  }
   async function telechargerMiseAJour(bouton) {
-    if (bouton) { bouton.disabled = true; bouton.textContent = 'Téléchargement…'; }
+    if (bouton) { bouton.disabled = true; majJauge(bouton,2,'Préparation'); }
     const acces = lire('searchee-acces-application', null) || {};
     const abo = lire('searchee-abo-stripe', null) || {};
     const r = await appel('/api/vente/mise-a-jour/autoriser',
@@ -207,15 +218,29 @@
         appareil: appareilActuel(),
         preuve_maj: lire('searchee-preuve-maj', '') }, 8000);
     if (!r?.ok || !r.telechargement) {
-      if (bouton) { bouton.disabled = false; bouton.textContent = 'Mettre à jour'; }
+      if (bouton) { bouton.disabled = false; bouton.textContent = 'Mettre à jour'; if(bouton._jauge)bouton._jauge.hidden=true; }
       bandeauServeur('mise-a-jour-refus',
         r?.message || 'Mise à jour impossible. Réessayez.');
       return r;
     }
     if (r.preuve_maj) ecrire('searchee-preuve-maj', r.preuve_maj);
     if (window.SearcheeAndroid?.installerMiseAJour) {
-      if (bouton) bouton.textContent = 'Installation…';
+      majJauge(bouton,5,'Téléchargement');
+      const surProgression=(e)=>{const p=Number(e.detail?.pourcent);if(Number.isFinite(p))majJauge(bouton,p,p>=100?'Installation':'Téléchargement');};
+      window.addEventListener('searchee-maj-progression',surProgression);
       window.SearcheeAndroid.installerMiseAJour(r.telechargement);
+    } else if (window.fetch && window.ReadableStream) {
+      try{
+        const rep=await fetch(r.telechargement);if(!rep.ok||!rep.body)throw new Error('dl');
+        const total=Number(rep.headers.get('content-length'))||0;const lecteur=rep.body.getReader();const morceaux=[];let recu=0;
+        for(;;){const {done,value}=await lecteur.read();if(done)break;morceaux.push(value);recu+=value.length;
+          majJauge(bouton,total?recu/total*100:Math.min(95,recu/30000),'Téléchargement');}
+        const blob=new Blob(morceaux);const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+        a.download=surface()==='extension'?'searchee-extension.zip':'Searchee.apk';
+        document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+        majJauge(bouton,100,'Téléchargé');
+        if(surface()==='extension')bandeauServeur('mise-a-jour-lancee','Téléchargée : décompressez-la dans chrome://extensions.');
+      }catch(e){ if(bouton){bouton.disabled=false;bouton.textContent='Mettre à jour';if(bouton._jauge)bouton._jauge.hidden=true;} }
     } else {
       const a = document.createElement('a');
       a.href = r.telechargement;

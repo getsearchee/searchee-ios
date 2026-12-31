@@ -1,6 +1,6 @@
 # Searchee iOS — vraie app iPhone (coquille Swift + WKWebView)
 
-Version alignée sur l'extension/Android : **4.9.19** (lue dans
+Version alignée sur l'extension/Android : **4.9.20** (lue dans
 `extension/manifest.json` par `generer-projet.py`).
 
 ## Principe
