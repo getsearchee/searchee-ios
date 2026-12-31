@@ -1,0 +1,121 @@
+/* Searchee 3.6.0 — Searchee Plus */
+.plus-btn{position:fixed;top:14px;left:66px;z-index:60;border:1px solid var(--accent,#e07b39);color:var(--accent,#e07b39);background:var(--surface,#171310);border-radius:999px;padding:9px 14px;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer}
+.plus-btn:hover{background:var(--accent,#e07b39);color:var(--on-accent,#171310)}
+.plus-panneau{position:fixed;inset:0;z-index:12000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+.plus-boite{background:var(--surface,#171310);color:var(--text,var(--text,#f5efe8));border:1px solid var(--border,var(--border,#3a332c));border-radius:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:24px;box-sizing:border-box}
+.plus-boite h2{font-family:'Playfair Display',Georgia,serif;font-size:1.7rem;margin:0 0 4px}
+.plus-boite h2 em{color:var(--accent,#e07b39)}
+.plus-prix{font-family:'Playfair Display',Georgia,serif;font-size:2rem;margin:10px 0 2px}
+.plus-prix small{font-size:.95rem;opacity:.8}
+.plus-etat{border:1px solid var(--accent,#e07b39);border-radius:12px;padding:10px 12px;margin:14px 0;font-size:.94rem}
+.plus-achat{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px 0}
+.plus-achat-note{grid-column:1/-1}
+.plus-achat .plus-achat-btn{font:inherit;width:100%;box-sizing:border-box;border-radius:12px;padding:14px;cursor:pointer;border:1px solid var(--accent,#e07b39);background:var(--accent,#e07b39);color:var(--on-accent,#171310);font-weight:800;font-size:1rem;line-height:1.35}
+.plus-achat-note{margin:0;font-size:.86rem;line-height:1.45;opacity:.85}
+.plus-avantages{list-style:none;padding:0;margin:14px 0}
+.plus-avantages li{padding:7px 0 7px 28px;position:relative;border-bottom:1px solid var(--border,var(--border,#3a332c));font-size:.96rem}
+.plus-avantages li::before{content:'✓';position:absolute;left:2px;color:var(--accent,#e07b39);font-weight:800}
+.plus-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:.92rem}
+.plus-table th,.plus-table td{padding:8px 6px;border-bottom:1px solid var(--border,var(--border,#3a332c));text-align:left}
+.plus-table td:not(:first-child),.plus-table th:not(:first-child){text-align:center}
+.plus-actions{display:grid;gap:9px;margin-top:16px}
+.plus-actions button{font:inherit;border-radius:12px;padding:13px;cursor:pointer;border:1px solid var(--border,var(--border,#3a332c));background:transparent;color:inherit}
+.plus-actions .plus-principal{background:var(--accent,#e07b39);border-color:var(--accent,#e07b39);color:var(--on-accent,#171310);font-weight:800;font-size:1.02rem}
+.plus-actions .plus-discret{border:none;opacity:.85;text-decoration:underline;padding:6px}
+.plus-note{font-size:.82rem;opacity:.75;line-height:1.45;margin-top:14px}
+.plus-boite{position:relative}.plus-fermer{position:absolute;top:14px;right:14px;width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid var(--border,#3a332c);background:var(--surface,#171310);color:var(--dim,#a99);cursor:pointer;font-size:1rem;line-height:1}.plus-fermer:hover{color:var(--accent,#e07b39);border-color:var(--accent,#e07b39)}
+.plus-badge{display:inline-block;background:var(--accent,#e07b39);color:var(--on-accent,#171310);border-radius:999px;padding:1px 8px;font-size:.72rem;font-weight:800;vertical-align:middle;margin-left:6px}
+@media(max-width:480px){.plus-btn{left:60px;padding:8px 11px;font-size:.82rem}.plus-boite{padding:18px}}
+
+.plus-cle{border:1px solid var(--border,var(--border,#3a332c));border-radius:14px;padding:14px;margin:16px 0}
+.plus-cle h3{font-family:'Playfair Display',Georgia,serif;margin:0 0 6px;font-size:1.12rem}
+.plus-cle p{margin:6px 0;font-size:.94rem}
+.plus-cle-ligne{display:grid;gap:9px;margin-top:10px}
+.plus-cle-label{font-size:.86rem;font-weight:700}
+.plus-cle input{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--border,var(--border,#3a332c));border-radius:12px;padding:12px;background:transparent;color:inherit}
+.plus-cle input:focus{outline:2px solid var(--accent,#e07b39);outline-offset:1px}
+.plus-cle button{font:inherit;border-radius:12px;padding:12px;cursor:pointer;border:1px solid var(--border,var(--border,#3a332c));background:transparent;color:inherit}
+.plus-cle .plus-principal{background:var(--accent,#e07b39);border-color:var(--accent,#e07b39);color:var(--on-accent,#171310);font-weight:800}
+.plus-cle-message{min-height:1.2em}
+.plus-cle-erreur{color:#e5484d;font-weight:700}
+.plus-cle-succes{color:#3d9970;font-weight:700}
+@keyframes plus-secoue{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.plus-cle-secoue{animation:plus-secoue .18s ease-in-out 2}
+
+.plus-famille{border:1px solid var(--accent,#e85d2a);border-radius:16px;padding:14px 16px;margin:16px 0}
+.plus-famille h3{margin:0 0 6px;font-family:Georgia,serif}
+.plus-famille p{margin:0 0 10px;opacity:.9}
+
+/* 4.0.1 : extension bloquée sans clé — panneau d'ouverture obligatoire */
+html.plus-extension-bloquee{overflow:hidden}
+.plus-panneau-cle-obligatoire{z-index:30000;background:rgba(5,4,3,.78);backdrop-filter:blur(6px)}
+.plus-boite-cle{max-width:460px;animation:plus-cle-monte .38s cubic-bezier(.22,1,.36,1) both}
+.plus-cle-logo{width:3rem;height:3rem;display:grid;place-items:center;border-radius:12px;background:var(--accent,#e85d2a);color:#fff;font:normal 800 1.6rem/1 "Playfair Display",Georgia,serif;margin-bottom:1rem}
+.plus-boite-cle .plus-cle-ligne{margin-top:1rem}
+.plus-boite-cle input{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--border,#3a332c);border-radius:12px;padding:12px;background:transparent;color:inherit}
+.plus-boite-cle input:focus{outline:2px solid var(--accent,#e85d2a);outline-offset:1px}
+.plus-boite-cle .plus-principal{font:inherit;border-radius:12px;padding:13px;cursor:pointer;border:1px solid var(--accent,#e85d2a);background:var(--accent,#e85d2a);color:var(--on-accent,#fff7f0);font-weight:800}
+.plus-boite-cle .plus-principal:disabled,.plus-boite-cle input:disabled{opacity:.65;cursor:default}
+.plus-cle-aide{margin-top:1rem;border-top:1px solid var(--border,#3a332c);padding-top:.8rem}
+.plus-cle-aide summary{cursor:pointer;font-weight:700;color:var(--accent,#e85d2a)}
+.plus-cle-aide ol{margin:.7rem 0;padding-left:1.3rem;line-height:1.55}
+.plus-cle-aide p{margin:.5rem 0 0;opacity:.88;line-height:1.5}
+@keyframes plus-cle-monte{from{opacity:0;transform:translateY(22px) scale(.985)}}
+@media (prefers-reduced-motion:reduce){.plus-boite-cle{animation:none}.plus-cle-secoue{animation:none}}
+
+/* 4.1.7 : bouton extension ordinateur répété sous la clé (même que l'accueil) */
+.lien-extension-pc{text-align:center;margin:.9rem 0 0}
+.btn-extension-pc{border:1px solid var(--accent,#e07b39);border-radius:999px;
+  padding:.55rem 1rem;background:transparent;color:var(--accent,#e07b39);
+  font:inherit;font-weight:600;cursor:pointer}
+.btn-extension-pc:hover{background:var(--accent,#e07b39);color:var(--on-accent,#171310)}
+
+/* 4.2.8 : sans Plus, les fonctions Plus sont invisibles (pas juste
+   verrouillées) ; elles apparaissent après l'achat. Admin exempté
+   via estPlus(). Mon abonnement reste visible pour s'abonner. */
+.plus-masque{display:none!important}
+.menu-android.sans-plus{grid-template-columns:1fr auto 1fr}
+
+/* Serveur : Mes appareils (Plus Famille) + support, même esprit que
+   les sections clé : filet fin, sous-titre Playfair, rien de clinquant. */
+.plus-cle textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--border,#3a332c);border-radius:12px;padding:12px;background:transparent;color:inherit;resize:vertical}
+.plus-cle textarea:focus{outline:2px solid var(--accent,#e07b39);outline-offset:1px}
+.plus-cle button:disabled{opacity:.6;cursor:default}
+.plus-appareils-liste{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:12px}
+.plus-appareil{border-top:1px solid var(--border,#3a332c);padding-top:10px}
+.plus-appareil-ligne{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-top:6px}
+.plus-appareil-ligne input{min-width:0}
+@media(max-width:480px){.plus-appareil-ligne{grid-template-columns:1fr auto}.plus-appareil-ligne input{grid-column:1/-1}}
+
+.plus-famille-site{border:1px dashed var(--border,#3a332c);border-radius:12px;padding:12px;margin:12px 0}
+.plus-famille-site p{margin:6px 0;font-size:.94rem;line-height:1.5}
+.plus-famille-site-lien a{color:var(--accent,#e85d2a);font-weight:800;word-break:break-all}
+.plus-famille-site button{font:inherit;border-radius:12px;padding:12px;cursor:pointer;border:1px solid var(--border,#3a332c);background:transparent;color:inherit}
+.plus-famille-site-court{font-size:.92rem;line-height:1.5;opacity:.92}
+.plus-famille-site-court a{color:var(--accent,#e85d2a);font-weight:700;word-break:break-all}
+
+/* 4.8.6 : paywall Galaxy Store (gratuit au téléchargement, 0,99 €
+   une fois à la première ouverture) — même esprit que le panneau clé,
+   prix en évidence, petit code discret en bas. */
+.plus-panneau-paywall{z-index:31000}
+.plus-panneau-paywall .plus-boite-cle{max-width:480px}
+.plus-panneau-paywall h2 em{color:var(--accent,#e85d2a)}
+.plus-paywall-code summary{opacity:.75;font-size:.9rem}
+.plus-panneau-paywall button[data-plus-paywall-verifier],
+.plus-panneau-paywall button[data-plus-paywall-restaurer],
+.plus-panneau-paywall button[data-plus-paywall-code-valider]{font:inherit;border-radius:12px;padding:12px;cursor:pointer;border:1px solid var(--border,#3a332c);background:transparent;color:inherit}
+
+/* 4.8.9 : animation boutique Plus et Plus Famille, bandeau mise à jour */
+.plus-animation{display:block;width:100%;aspect-ratio:720/450;border-radius:14px;border:1px solid var(--border,#3a332c);background:#120f0d;margin:12px 0 4px}
+@media (prefers-reduced-motion:reduce){.plus-animation{display:none}}
+
+/* 4.8.9 : admin strictement invisible aux non-admin. */
+.admin-masque{display:none!important}
+
+/* 4.9.2 : bouton œil Voir/Masquer sur tous les champs de code/clé */
+.oeil-wrap{position:relative;display:block;width:100%}
+.oeil-wrap>input{width:100%;box-sizing:border-box;padding-right:92px!important}
+.oeil-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border,#3a332c);background:var(--surface,#171310);color:var(--accent,#e85d2a);border-radius:999px;padding:5px 10px;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;line-height:1}
+.oeil-btn:hover{border-color:var(--accent,#e85d2a)}
+.oeil-btn svg{width:16px;height:16px;flex:none}
+.oeil-btn[aria-pressed="true"]{background:var(--accent,#e85d2a);color:#fff7f0;border-color:var(--accent,#e85d2a)}
