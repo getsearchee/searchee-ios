@@ -1,0 +1,287 @@
+archee-admin-sauvegardes', points2); rendreSauvegardes();
+      }));
+    };
+    q('[data-a25-sauvegarde]').addEventListener('click', () => {
+      pointSauvegarde();
+      retour(zone, 'Point de sauvegarde créé (données locales, hors historique des clés).');
+      rendreSauvegardes();
+    });
+    q('[data-a25-sauvegardes-voir]').addEventListener('click', rendreSauvegardes);
+    zone.querySelectorAll('[data-a25-flag]').forEach((input) => {
+      const flags = lire('searchee-admin-flags', {});
+      input.checked = flags[input.dataset.a25Flag] !== false;
+      input.addEventListener('change', () => {
+        const f = lire('searchee-admin-flags', {});
+        f[input.dataset.a25Flag] = input.checked;
+        ecrire('searchee-admin-flags', f);
+        retour(zone, `Interrupteur ${input.dataset.a25Flag} : ${input.checked ? 'activé' : 'désactivé'} (prochaine recherche).`);
+      });
+    });
+
+    /* ---------- outils serveur (code re-saisi, jamais conservé) ---------- */
+    const codeSrv = () => q('[data-a25-srv-code]')?.value || '';
+    const serveurPret = () => {
+      if (!window.SearcheeServeur?.base?.()) {
+        retour(zone, 'Aucun serveur configuré : configurez son adresse dans le panneau, puis réessayez. Tout reste local en attendant.');
+        return false;
+      }
+      if (!codeSrv()) {
+        retour(zone, 'Saisissez à nouveau votre code admin (champ masqué ci-dessus) : il part en en-tête et n’est jamais conservé.');
+        q('[data-a25-srv-code]')?.focus();
+        return false;
+      }
+      return true;
+    };
+    q('[data-a25-srv-cle-emettre]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      const zoneCle = q('[data-a25-srv-cle-zone]');
+      zoneCle.innerHTML = '<p class="aide">Émission de la clé côté serveur…</p>';
+      const r = await window.SearcheeServeur.adminEmettreCle({
+        statut: q('[data-a25-srv-cle-type]')?.value || 'plus',
+        dureeJours: Number(q('[data-a25-srv-cle-duree]')?.value) || 0,
+        appareils: q('[data-a25-srv-cle-type]')?.value === 'admin' ? 0
+          : (Number(q('[data-a25-srv-cle-appareils]')?.value) || 0),
+        prenom: q('[data-a25-srv-cle-prenom]')?.value.trim() || '',
+      }, codeSrv()).catch(() => null);
+      const cle = r?.cle || r?.key || '';
+      if (r?.ok !== false && cle) {
+        zoneCle.innerHTML = `<p class="aide">Clé émise et enregistrée côté serveur. Transmettez-la à la personne, elle ne s’affiche qu’ici.</p>
+          <div class="duo-reglages"><input type="text" readonly data-a25-srv-cle-resultat aria-label="Clé émise">
+          <button type="button" class="btn-secondaire" data-a25-srv-cle-copier>Copier la clé</button>
+          <button type="button" class="btn-secondaire" data-a25-srv-cle-modifier>Modifier la clé</button></div>`;
+        const champCle = zoneCle.querySelector('[data-a25-srv-cle-resultat]');
+        champCle.value = cle;
+        zoneCle.querySelector('[data-a25-srv-cle-copier]').addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(champCle.value); retour(zone, 'Clé copiée.'); } catch {}
+        });
+        zoneCle.querySelector('[data-a25-srv-cle-modifier]').addEventListener('click', async () => {
+          const texte = window.prompt(
+            'Texte devant la clé (lettres, chiffres, tirets). Exemple : CLE-DE-MAMAN.\n'
+            + 'Apparence seulement : mêmes droits, même durée, mêmes appareils. Vide = retirer.', '');
+          if (texte === null) return;
+          const r = await window.SearcheeServeur.adminModifierCle(champCle.value, texte, codeSrv())
+            .catch(() => null);
+          if (r?.cle) { champCle.value = r.cle;
+            retour(zone, 'Clé modifiée et enregistrée côté serveur, droits inchangés.'); }
+          else retour(zone, r?.message || 'Modification refusée par le serveur.');
+        });
+      } else {
+        zoneCle.innerHTML = '';
+        retour(zone, r?.message || 'Émission impossible : serveur injoignable ou code refusé.');
+      }
+    });
+    q('[data-a25-srv-cles-voir]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      const z = q('[data-a25-srv-cles-zone]');
+      z.innerHTML = '<p class="aide">Lecture des clés côté serveur…</p>';
+      const r = await window.SearcheeServeur.adminCles(codeSrv()).catch(() => null);
+      const liste = r?.cles;
+      if (!Array.isArray(liste)) {
+        z.innerHTML = '<p class="aide">Liste illisible : serveur injoignable ou code refusé.</p>';
+        return;
+      }
+      if (!liste.length) { z.innerHTML = '<p class="aide">Aucune clé enregistrée côté serveur.</p>'; return; }
+      z.innerHTML = '<ul class="admin25-liste">' + liste.map((c, i) => `<li>
+        <strong>${esc(libelleStatutCle(c.statut))}</strong>${c.prenom ? ' · ' + esc(c.prenom) : ''}
+        ${c.email ? ' · ' + esc(c.email) : ''}
+        · ${c.fin ? 'fin ' + new Date(c.fin).toLocaleDateString('fr-FR') : 'sans fin'}
+        · appareils : ${c.appareils_max === 0 ? 'illimités' : esc(c.appareils_max ?? 1)}
+        ${c.bannie ? ' · <strong>bannie</strong>' : ''}
+        <br>${c.cle_texte
+          ? `<code style="overflow-wrap:anywhere">${esc(c.cle_texte)}</code>`
+          : '<span class="aide">Texte complet non conservé (clé créée avant cette version) : régénérez ou réenregistrez la clé pour le voir ici.</span>'}
+        <br><button type="button" class="btn-secondaire" data-a25-srv-cle-copier-i="${i}">Copier</button>
+        ${c.cle_texte ? `<button type="button" class="btn-secondaire" data-a25-srv-cle-modifier-i="${i}">Modifier la clé</button>` : ''}
+        </li>`).join('') + '</ul>';
+      z.querySelectorAll('[data-a25-srv-cle-copier-i]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const c = liste[Number(b.dataset.a25SrvCleCopierI)];
+          if (c?.cle_texte) { try { await navigator.clipboard.writeText(c.cle_texte);
+            retour(zone, 'Clé copiée.'); } catch {} }
+        }));
+      z.querySelectorAll('[data-a25-srv-cle-modifier-i]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const c = liste[Number(b.dataset.a25SrvCleModifierI)];
+          if (!c?.cle_texte) return;
+          const texte = window.prompt(
+            'Texte devant la clé (lettres, chiffres, tirets). Exemple : CLE-DE-MAMAN.\n'
+            + 'Apparence seulement : mêmes droits, même durée, mêmes appareils. Vide = retirer.', '');
+          if (texte === null) return;
+          const r2 = await window.SearcheeServeur.adminModifierCle(c.cle_texte, texte, codeSrv())
+            .catch(() => null);
+          if (r2?.ok) { retour(zone, 'Clé modifiée côté serveur, droits inchangés.');
+            q('[data-a25-srv-cles-voir]').click(); }
+          else retour(zone, r2?.message || 'Modification refusée par le serveur.');
+        }));
+    });
+    const afficherPromoSrv = (r) => {
+      const z = q('[data-a25-srv-promo-zone]');
+      if (!r?.ok) { z.innerHTML = '<p class="aide">Code promo illisible : serveur injoignable ou code refusé.</p>'; return; }
+      q('[data-a25-srv-promo-code]').value = r.code || '';
+      const e = r.etat || {};
+      z.innerHTML = `<p class="aide">Code actuel : <strong>${esc(r.code || '')}</strong>`
+        + ` · ${esc(e.utilisees ?? 0)}/${esc(e.exemplaires ?? 100)} téléchargements gratuits utilisés`
+        + ` · valable jusqu’au 15 janvier 2027.</p>`
+        + (r.note ? `<p class="aide">${esc(r.note)}</p>` : '');
+    };
+    q('[data-a25-srv-promo-voir]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      afficherPromoSrv(await window.SearcheeServeur.adminPromoCode(codeSrv()).catch(() => null));
+    });
+    q('[data-a25-srv-promo-modifier]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      const nouveau = q('[data-a25-srv-promo-code]').value.trim();
+      if (!nouveau) { retour(zone, 'Écrivez d’abord le nouveau code promo.'); return; }
+      if (!window.confirm(`Renommer le code promo en « ${nouveau.toUpperCase()} » ?\n`
+        + 'L’ancien code ne marchera plus. Le compteur (100 exemplaires) et la date du 15 janvier ne changent pas.')) return;
+      const r = await window.SearcheeServeur.adminModifierPromoCode(nouveau, codeSrv())
+        .catch(() => null);
+      afficherPromoSrv(r);
+      if (r?.ok) retour(zone, `Code promo renommé : ${r.code}. Pensez à mettre la publicité à jour.`);
+    });
+    const rendreSupportSrv = async () => {
+      if (!serveurPret()) return;
+      const zoneSup = q('[data-a25-srv-support-zone]');
+      zoneSup.innerHTML = '<p class="aide">Lecture de la file support…</p>';
+      const r = await window.SearcheeServeur.adminSupport(codeSrv()).catch(() => null);
+      const liste = r?.messages || r?.support || r?.demandes
+        || (Array.isArray(r) ? r : null);
+      if (!Array.isArray(liste)) {
+        zoneSup.innerHTML = '<p class="aide">File support illisible : serveur injoignable ou code refusé.</p>';
+        return;
+      }
+      if (!liste.length) {
+        zoneSup.innerHTML = '<p class="aide">Aucun message support pour le moment.</p>';
+        return;
+      }
+      zoneSup.innerHTML = '<ul class="admin25-liste">' + liste.map((m, i) => {
+        const date = m.date || m.creeLe || m.createdAt;
+        return `<li><strong>${esc(m.surface || 'application')}${m.version ? ' · v' + esc(m.version) : ''}</strong>`
+          + (date ? ' · ' + esc(new Date(date).toLocaleString('fr-FR')) : '')
+          + (m.repondu || m.reponse ? ' · répondu' : '')
+          + `<br>${esc(m.texte || m.message || '')}`
+          + (m.reponse ? `<br>Réponse envoyée : ${esc(m.reponse)}` : '')
+          + `<div class="duo-reglages"><textarea rows="2" maxlength="2000"
+              data-a25-srv-support-reponse="${i}" placeholder="Votre réponse…" aria-label="Réponse au message support"></textarea>
+            <button type="button" class="btn-secondaire" data-a25-srv-support-repondre="${i}">Répondre</button></div></li>`;
+      }).join('') + '</ul>';
+      zoneSup.querySelectorAll('[data-a25-srv-support-repondre]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const i = Number(b.dataset.a25SrvSupportRepondre);
+          const m = liste[i];
+          const reponse = zoneSup
+            .querySelector(`[data-a25-srv-support-reponse="${i}"]`)?.value.trim() || '';
+          if (!reponse) { retour(zone, 'Écrivez votre réponse avant de l’envoyer.'); return; }
+          if (!serveurPret()) return;
+          b.disabled = true;
+          const rep = await window.SearcheeServeur
+            .adminSupportRepondre(m.id ?? m.cle ?? i, reponse, codeSrv())
+            .catch(() => null);
+          if (rep?.ok !== false && rep) {
+            retour(zone, 'Réponse support envoyée.');
+            rendreSupportSrv();
+          } else {
+            b.disabled = false;
+            retour(zone, rep?.message || 'Réponse impossible : serveur injoignable ou code refusé.');
+          }
+        }));
+    };
+    q('[data-a25-srv-support-charger]')?.addEventListener('click', rendreSupportSrv);
+    const rendreConnexionsSrv = async () => {
+      if (!serveurPret()) return;
+      const zoneCx = q('[data-a25-srv-connexions-zone]');
+      zoneCx.innerHTML = '<p class="aide">Lecture des connexions admin…</p>';
+      const r = await window.SearcheeServeur.adminConnexions(codeSrv()).catch(() => null);
+      const liste = r?.connexions;
+      if (!Array.isArray(liste)) {
+        zoneCx.innerHTML = '<p class="aide">Connexions illisibles : serveur injoignable ou code refusé.</p>';
+        return;
+      }
+      if (!liste.length) {
+        zoneCx.innerHTML = '<p class="aide">Aucune connexion admin enregistrée pour le moment.</p>';
+        return;
+      }
+      const libelle = { 'en-attente': 'en attente : était-ce vous ?',
+        confirmee: 'confirmée', refusee: 'refusée' };
+      zoneCx.innerHTML = '<ul class="admin25-liste">' + liste.map((c) =>
+        `<li><strong>${esc(c.nom || 'Appareil')}</strong> · ${esc(c.surface || 'application')}`
+        + `${c.version ? ' · v' + esc(c.version) : ''} · ${esc(libelle[c.statut] || c.statut)}`
+        + `<br>Première connexion : ${esc(new Date(c.premiere).toLocaleString('fr-FR'))}`
+        + (c.statut === 'en-attente'
+          ? `<div class="duo-reglages">
+              <button type="button" class="btn-secondaire" data-a25-cx-oui="${c.id}">Oui, c’était moi</button>
+              <button type="button" class="btn-danger" data-a25-cx-non="${c.id}">Non, refuser</button></div>` : '')
+        + '</li>').join('') + '</ul>';
+      zoneCx.querySelectorAll('[data-a25-cx-oui],[data-a25-cx-non]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!serveurPret()) return;
+          b.disabled = true;
+          const oui = b.hasAttribute('data-a25-cx-oui');
+          await window.SearcheeServeur.adminDeciderConnexion(
+            Number(b.dataset.a25CxOui || b.dataset.a25CxNon), oui, codeSrv()).catch(() => null);
+          retour(zone, oui ? 'Connexion admin confirmée.' : 'Connexion admin refusée.');
+          rendreConnexionsSrv();
+        }));
+    };
+    q('[data-a25-srv-connexions]')?.addEventListener('click', rendreConnexionsSrv);
+    q('[data-a25-srv-export]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      retour(zone, 'Export serveur en cours…');
+      const r = await window.SearcheeServeur.adminExport(codeSrv()).catch(() => null);
+      if (!r || r.ok === false) {
+        retour(zone, r?.message || 'Export impossible : serveur injoignable ou code refusé.');
+        return;
+      }
+      const donnees = r.export || r.donnees || r;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(
+        [JSON.stringify(donnees, null, 2)], { type: 'application/json' }));
+      a.download = 'searchee-serveur-export-'
+        + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      retour(zone, 'Export serveur téléchargé : conservez-le en lieu sûr.');
+    });
+    q('[data-a25-srv-sante]')?.addEventListener('click', async () => {
+      if (!serveurPret()) return;
+      const zoneSante = q('[data-a25-srv-sante-zone]');
+      zoneSante.innerHTML = '<p class="aide">Lecture de la santé serveur…</p>';
+      const r = await window.SearcheeServeur.adminSante(codeSrv()).catch(() => null);
+      if (!r || r.ok === false) {
+        zoneSante.innerHTML = '<p class="aide">Santé illisible : serveur injoignable ou code refusé.</p>';
+        return;
+      }
+      const sante = r.sante || r;
+      zoneSante.innerHTML = '<pre class="dev-logs-vue">'
+        + esc(JSON.stringify(sante, null, 2)) + '</pre>';
+    });
+  }
+
+  function injecter() {
+    document.querySelectorAll('[data-reglement-liste]').forEach((liste) => {
+      if (liste.children.length || !window.SearcheePlus?.TEXTE_REGLEMENT) return;
+      liste.innerHTML = window.SearcheePlus.TEXTE_REGLEMENT
+        .map((r) => `<li>${esc(r)}</li>`).join('');
+      const r = lire('searchee-reglement', null);
+      const date = liste.closest('[data-reglement-section]')
+        ?.querySelector('[data-reglement-date]');
+      if (date) date.textContent = r?.date
+        ? 'Accepté le ' + new Date(r.date).toLocaleDateString('fr-FR') + ' à la première ouverture.'
+        : 'Il sera demandé à la première ouverture.';
+    });
+    document.querySelectorAll('[data-dev-outils]').forEach((outils) => {
+      const debloque = window.SearcheePlus?.adminActif?.() === true && !outils.hidden; // 4.8.9
+      sessionStorage.setItem('searchee-admin-debloque', debloque ? '1' : '0');
+      if (!debloque || outils.querySelector('[data-admin25]')) return;
+      const div = document.createElement('div');
+      div.innerHTML = htmlSections();
+      const section = div.firstElementChild;
+      const retourDev = outils.querySelector('[data-dev-retour]');
+      if (retourDev) outils.insertBefore(section, retourDev); else outils.appendChild(section);
+      brancher(section);
+    });
+  }
+  new MutationObserver(() => { if (!injecter._enCours) { injecter._enCours = true; requestAnimationFrame(() => { injecter._enCours = false; injecter(); }); } }).observe(document.documentElement,
+    { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  injecter();
+})();
