@@ -1467,8 +1467,10 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
       for (let tx = Math.floor(gauche); tx < gauche + 3; tx++) {
         const n = 2 ** zoom, x = ((tx % n) + n) % n;
         if (ty < 0 || ty >= n) continue;
+        const sous = 'abcd'[(x + ty) % 4];
         tuiles += `<img class="carte-tuile" alt="" draggable="false"
-          src="https://tile.openstreetmap.org/${zoom}/${x}/${ty}.png"
+          src="https://${sous}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
+          onerror="this.onerror=null;this.src='https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}'"
           style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
       }
     let points = '', poses = 0;
@@ -1498,7 +1500,7 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
         <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
         <button type="button" data-carte-zoom="-1" aria-label="Dézoomer">−</button>
       </div>
-      <span class="carte-attribution">© OpenStreetMap</span>
+      <span class="carte-attribution">© OpenStreetMap contributors © CARTO</span>
       <span class="carte-points-compte">${poses} point(s) sur la carte${
         sansPosition ? ` · ${sansPosition} sans position précise (dans la liste)` : ''}</span>
     </div>`;
@@ -1693,9 +1695,4 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrirFiche(); }
       });
     });
-    contenu.querySelectorAll('[data-carte-point]').forEach((b) =>
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        ficheCarte = liste[Number(b.dataset.cartePoint)];
-        rendreCarte();
-        contenu.querySelector('.carte-fiche')?.scrollIntoView({ behavior: 'smooth', bl
+    contenu.querySelectorAll('[data-carte-point]').forEach((
