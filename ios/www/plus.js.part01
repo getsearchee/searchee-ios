@@ -1,0 +1,681 @@
+e votre clé personnelle : saisissez-la ci-dessous pour débloquer aussi cette extension.</p>
+        ${blocFamilleNonSamsung()}
+      </section>`}
+      <section class="plus-cle" aria-label="Clé d’accès">
+        <h3>Clé d’accès</h3>
+        ${(cleActive() || adminActif()) ? `<p class="plus-cle-succes" role="status">${adminActif()
+          ? 'Admin connecté sur cet appareil.'
+          : 'Clé acceptée : Searchee Plus est débloqué sur cet appareil.'}</p>
+        <p>Vous pouvez retirer cette clé ou la remplacer par une autre (Plus, Plus Famille…) sans désinstaller Searchee.</p>
+        <div class="plus-cle-ligne">
+          <button type="button" data-plus-cle-retirer>${adminActif() ? 'Se déconnecter de l’admin' : 'Retirer ma clé'}</button>
+          <button type="button" data-plus-cle-changer>Changer de clé</button>
+        </div>`
+        : '<p>On vous a donné une clé ? Saisissez-la pour débloquer Searchee Plus.</p>'}
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-cle-champ">${(cleActive() || adminActif()) ? 'Nouvelle clé' : 'Clé d’accès'}</label>
+          <input id="plus-cle-champ" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${(cleActive() || adminActif()) ? 'Collez la nouvelle clé ici' : 'Votre clé d’accès'}" data-plus-cle-champ>
+          <button type="button" class="plus-principal" data-plus-cle-valider>${(cleActive() || adminActif()) ? 'Changer de clé' : 'Valider la clé'}</button>
+        </div>
+        <p class="plus-cle-message" data-plus-cle-message aria-live="polite"></p>
+      </section>
+      ${(etat().statut === 'famille' || etat().aboStatut === 'famille') ? `
+      <section class="plus-cle" aria-label="Inviter avec Plus Famille">
+        <h3>Inviter avec Plus Famille</h3>
+        <p>Votre clé principale vaut pour <strong>${etat().appareils === 0 ? 'des appareils illimités' : (etat().appareils || 4) + ' appareils au total'}</strong>,
+        vous compris : emplacements 1 à ${etat().appareils || 4}. Chaque invitation est à usage unique,
+        chacun conserve son prénom et ses propres paramètres. À noter : le comptage exact entre téléphones
+        et le blocage d’un 5e appareil partout demanderont le serveur à la publication.</p>
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-famille-prenom">Prénom du membre</label>
+          <input id="plus-famille-prenom" type="text" autocomplete="off" placeholder="Prénom" data-plus-famille-prenom>
+          <button type="button" class="plus-principal" data-plus-famille-inviter>Générer sa sous-clé d’invitation</button>
+        </div>
+        <div data-plus-famille-zone></div>
+        <div data-plus-famille-membres></div>
+        ${blocFamilleNonSamsung(true)}
+      </section>` : ''}
+      ${serveurActif && familleActif ? `
+      <section class="plus-cle" aria-label="Mes appareils">
+        <h3>Mes appareils</h3>
+        <p>Les emplacements de votre Plus Famille, avec un nom pour chacun.
+        Renommez un appareil, ou libérez son emplacement pour en connecter un autre.</p>
+        <div data-plus-appareils><p class="plus-cle-message" role="status">Lecture de vos appareils…</p></div>
+        ${blocFamilleNonSamsung()}
+      </section>` : ''}
+      ${serveurActif ? `
+      <section class="plus-cle" aria-label="Support Searchee">
+        <h3>Support</h3>
+        <p>Un problème, une question ? Décrivez-le ici : votre message est envoyé
+        avec la version de l’application, rien d’autre.</p>
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-support-texte">Votre message</label>
+          <textarea id="plus-support-texte" rows="4" maxlength="2000"
+            placeholder="Décrivez le problème…" data-plus-support-texte></textarea>
+          <button type="button" class="plus-principal" data-plus-support-envoyer>Envoyer au support</button>
+        </div>
+        <p class="plus-cle-message" data-plus-support-message aria-live="polite"></p>
+      </section>` : ''}
+      <section class="plus-cle" aria-label="E-mail et promotions">
+        <h3>Votre e-mail</h3>
+        <p>Votre adresse e-mail, demandée dès la configuration, sert à retrouver votre compte et votre clé. Les relances manuelles ne sont envoyées que si vous les acceptez ci-dessous. Aucun e-mail automatique pour le moment. Désinscription possible à tout moment ici.</p>
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-email-champ">E-mail</label>
+          <input id="plus-email-champ" type="email" autocomplete="email" placeholder="votre@email.fr" data-plus-email-champ
+            value="${(lire('searchee-abonne', {}).email || '').replace(/"/g, '&quot;')}">
+          <label class="plus-reglement-case"><input type="checkbox" data-plus-email-consent
+            ${lire('searchee-abonne', {}).consentement ? 'checked' : ''}>
+            J’accepte de recevoir les relances et promotions Searchee par e-mail.</label>
+          <button type="button" data-plus-email-sauver>Enregistrer mon e-mail</button>
+          <button type="button" data-plus-email-desinscrire>Me désinscrire des e-mails promotionnels</button>
+        </div>
+        <p class="plus-cle-message" data-plus-email-message aria-live="polite"></p>
+      </section>
+      <section class="plus-cle" aria-label="Code promo">
+        <h3>Code promo</h3>
+        ${promoActive() ? `<p class="plus-cle-succes" role="status">Code ${promoActive().nom} actif : les prix ci-dessus sont recalculés.</p>`
+          : '<p>Vous avez un code promo ? Saisissez-le, le prix sera recalculé avant validation.</p>'}
+        <div class="plus-cle-ligne">
+          <label class="plus-cle-label" for="plus-promo-champ">Code promo</label>
+          <input id="plus-promo-champ" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Votre code promo" data-plus-promo-champ>
+          <button type="button" data-plus-promo-valider>Appliquer le code promo</button>
+        </div>
+        <p class="plus-cle-message" data-plus-promo-message aria-live="polite"></p>
+      </section>
+      <section class="plus-famille" aria-label="Searchee Plus Famille">
+        <h3>Searchee Plus Famille — 7 jours gratuits, puis ${PRIX_FAMILLE} <small>/ mois</small></h3>
+        <p>Tous les outils avancés de Searchee Plus, pour <strong>jusqu’à 4 appareils</strong> de vos proches. Essai gratuit de 7 jours à 0 € : au bout des 7 jours, le paiement démarre automatiquement si vous n’avez pas annulé avant. Sans engagement, résiliable à tout moment.</p>
+        <p>Déjà abonné Plus ? Le passage à Plus Famille coûte <strong>${PRIX_PASSAGE_PLUS_FAMILLE} le mois du passage</strong>, puis ${PRIX_FAMILLE}/mois.
+        Et si vous revenez de Plus Famille à Plus, le prix est de <strong>${PRIX_RETOUR_PLUS} le premier mois</strong>, puis ${PRIX}/mois.</p>
+        ${blocFamilleNonSamsung()}
+        ${!mobile ? '' : etat().statut === 'plus' && actif
+          ? `<button type="button" class="plus-principal" data-plus-famille>Passer à Plus Famille — ${prixAffiche('famille')} ce mois-ci, puis ${PRIX_FAMILLE}/mois</button>`
+          : etat().statut === 'famille' && actif
+          ? '<p class="plus-cle-succes" role="status">Vous utilisez Searchee Plus Famille.</p>'
+          : ''}
+      </section>
+      <div class="plus-actions">
+        ${actif ? '<button type="button" class="plus-principal" data-plus-configurer>Configurer mon abonnement</button>' : ''}
+        ${mobile && etat().statut === 'famille' && actif && !estCreateur()
+          ? `<button type="button" data-plus-retour>Revenir à Plus — ${prixAffiche('plus')} le premier mois, puis ${PRIX}/mois</button>` : ''}
+        ${mobile ? '<button type="button" data-plus-restaurer>Restaurer mon achat</button>' : ''}
+        ${mobile && actif && !estCreateur() && !cleActive() ? '<button type="button" data-plus-gerer>Gérer mon abonnement</button>' : ''}
+        <button type="button" class="plus-discret" data-plus-fermer>Plus tard</button>
+      </div>
+      <p class="plus-note">${mobile
+        ? 'Essai gratuit de 7 jours à 0 € pour Plus et Plus Famille : au bout des 7 jours, le paiement démarre automatiquement si vous n’avez pas annulé avant (l’application elle-même n’a pas d’essai gratuit). Paiement dans l’application uniquement : Stripe ouvert depuis l’application (Galaxy Store et téléchargement direct), magasin du téléphone sur Google Play — jamais sur le site. Sur le Galaxy Store, l’application elle-même coûte 0,99 € une seule fois à la première ouverture. Passage Plus vers Plus Famille : 3,99 € le mois du passage, puis 4,99 €/mois. Retour Plus Famille vers Plus : 0,01 € le premier mois, puis 0,99 €/mois, via les offres du magasin quand il le permet. Résiliable à tout moment, sans engagement.'
+        : 'Aucun achat dans l’extension : abonnez-vous dans l’application mobile, puis saisissez ici la clé personnelle affichée dans l’application.'}</p>
+    </div>`;
+    document.body.appendChild(p);
+    brancherBlocSite(p);
+    p.addEventListener('click', (e) => { if (e.target === p || e.target.closest('[data-plus-fermer]')) fermer(); });
+    p.querySelector('[data-plus-extension-pc]')?.addEventListener('click', () => {
+      if (window.SearcheeExtensionPC?.ouvrir) window.SearcheeExtensionPC.ouvrir();
+      else document.querySelector('[data-plus-extension-pc]')?.click();
+    });
+    const validerCle = () => {
+      const champ = p.querySelector('[data-plus-cle-champ]');
+      const message = p.querySelector('[data-plus-cle-message]');
+      const perso = appliquerClePersonnelle(champ?.value);
+      if (perso.ok) {
+        synchroniserEtatExtension(); majBouton();
+        const prenom = String(perso.charge.profil?.reglages?.nom || '').trim().split(/\s+/)[0];
+        toast('Clé acceptée' + (prenom ? ', bonjour ' + prenom : '') + ' : abonnement et paramètres du téléphone récupérés. Rechargement…');
+        setTimeout(() => location.reload(), 900);
+      } else if (perso.message) {
+        if (message) { message.textContent = perso.message; message.classList.add('plus-cle-erreur'); }
+        if (perso.raison === 'bannie' || perso.raison === 'appareils') ouvrirPanneauBanni();
+      } else if (perso.raison === 'expiree') {
+        if (message) { message.textContent = 'Cette clé correspond à un abonnement terminé. Renouvelez-le dans l’application mobile, puis saisissez la nouvelle clé.'; message.classList.add('plus-cle-erreur'); }
+      } else if (verifierCle(champ?.value)) {
+        noterConnexionAdmin(champ?.value);
+        ecrire(CLE, { statut: 'cle', debut: Date.now(), source: 'cle-acces' });
+        synchroniserEtatExtension(); majBouton(); toast('Clé acceptée : Searchee Plus est débloqué. Configurez votre abonnement.'); ouvrirConfigPlus();
+      } else {
+        journalSecurite('cle-invalide', 'plus'); if (message) { message.textContent = 'Clé incorrecte. Vérifiez-la et réessayez.'; message.classList.add('plus-cle-erreur'); }
+        if (champ) { champ.value = ''; champ.focus(); champ.classList.add('plus-cle-secoue'); setTimeout(() => champ.classList.remove('plus-cle-secoue'), 450); }
+      }
+    };
+    const rendreMembresFamille = () => {
+      const zone = p.querySelector('[data-plus-famille-membres]');
+      if (!zone) return;
+      const membres = lire('searchee-famille-membres', []);
+      const maxSlots = etat().appareils === 0 ? membres.length + 1 : (etat().appareils || 4);
+      zone.innerHTML = '<p><strong>Emplacements Plus Famille :</strong></p><ol>'
+        + '<li>Vous (clé principale)</li>'
+        + membres.map((m) => '<li>' + m.prenom.replace(/</g, '&lt;') + '</li>').join('')
+        + Array.from({ length: Math.max(0, maxSlots - 1 - membres.length) },
+            () => '<li>Libre</li>').join('') + '</ol>'
+        + (membres.length ? '<ul>' + membres.map((m, i) =>
+          `<li>${m.prenom.replace(/</g, '&lt;')} · invité le ${new Date(m.creee).toLocaleDateString('fr-FR')}
+           <button type="button" data-plus-famille-retirer="${i}">Retirer cet appareil</button></li>`).join('') + '</ul>' : '');
+      zone.querySelectorAll('[data-plus-famille-retirer]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const liste = lire('searchee-famille-membres', []);
+          const membre = liste[Number(b.dataset.plusFamilleRetirer)];
+          if (membre) bannirCle({ empreinte: membre.empreinte, identite: membre.identite },
+            'Membre Plus Famille retiré par la clé principale.');
+          liste.splice(Number(b.dataset.plusFamilleRetirer), 1);
+          ecrire('searchee-famille-membres', liste);
+          toast('Membre retiré : sa sous-clé est bannie sur cet appareil.');
+          rendreMembresFamille();
+        }));
+    };
+    rendreMembresFamille();
+    /* Mes appareils (serveur + Plus Famille seulement) : emplacements
+       nommés, renommer et libérer. Hors-ligne : message honnête, rien
+       n'est inventé et le reste de l'écran marche comme avant. */
+    const rendreAppareils = async () => {
+      const zone = p.querySelector('[data-plus-appareils]');
+      if (!zone || !window.SearcheeServeur) return;
+      const escA = (s) => String(s ?? '').replace(/[&<>"]/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      await window.SearcheeServeur.enregistrerAppareil?.().catch(() => null);
+      const r = await window.SearcheeServeur.listeAppareils?.().catch(() => null);
+      const liste = r?.appareils || r?.liste || r?.membres
+        || (Array.isArray(r) ? r : null);
+      if (!Array.isArray(liste)) {
+        zone.innerHTML = '<p class="plus-cle-message" role="status">'
+          + 'Appareils illisibles pour le moment (hors connexion ?). '
+          + 'Réessayez dans un instant : votre abonnement n’est pas affecté.</p>';
+        return;
+      }
+      const maxSlots = etat().appareils === 0 ? 0 : (etat().appareils || 4);
+      const libres = maxSlots ? Math.max(0, maxSlots - liste.length) : 0;
+      zone.innerHTML = (liste.length
+        ? '<ul class="plus-appareils-liste">' + liste.map((a, i) => {
+            const id = String(a.appareil || a.id || '');
+            const nom = String(a.nom || a.name || 'Appareil sans nom');
+            const ici = id && id === appareilId();
+            return `<li class="plus-appareil">
+              <label class="plus-cle-label" for="plus-appareil-nom-${i}">Emplacement ${i + 1}${ici ? ' — cet appareil' : ''}</label>
+              <div class="plus-appareil-ligne">
+                <input id="plus-appareil-nom-${i}" type="text" maxlength="60"
+                  value="${escA(nom)}" data-plus-appareil-nom="${i}" aria-label="Nom de l’appareil">
+                <button type="button" data-plus-appareil-renommer="${i}">Renommer</button>
+                <button type="button" data-plus-appareil-liberer="${i}">Libérer</button>
+              </div></li>`;
+          }).join('') + '</ul>'
+        : '<p class="plus-cle-message" role="status">Aucun appareil enregistré pour le moment.</p>')
+        + (maxSlots ? `<p class="plus-cle-message">${liste.length} emplacement${liste.length > 1 ? 's' : ''} occupé${liste.length > 1 ? 's' : ''} sur ${maxSlots}`
+          + (libres ? `, ${libres} libre${libres > 1 ? 's' : ''}.` : '.') + '</p>' : '')
+        + '<p class="plus-cle-message" data-plus-appareils-message aria-live="polite"></p>';
+      const messageA = (texte, erreur) => {
+        const m = zone.querySelector('[data-plus-appareils-message]');
+        if (m) { m.textContent = texte; m.classList.toggle('plus-cle-erreur', !!erreur); }
+      };
+      zone.querySelectorAll('[data-plus-appareil-renommer]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const i = Number(b.dataset.plusAppareilRenommer);
+          const a = liste[i];
+          const id = String(a?.appareil || a?.id || '');
+          const nom = zone.querySelector(`[data-plus-appareil-nom="${i}"]`)?.value.trim();
+          if (!id || !nom) { messageA('Donnez un nom à cet appareil.', true); return; }
+          b.disabled = true;
+          const rep = await window.SearcheeServeur
+            .enregistrerAppareil(nom, id).catch(() => null);
+          b.disabled = false;
+          if (rep?.ok === false || !rep)
+            messageA(rep?.message || 'Renommage impossible pour le moment (hors connexion ?).', true);
+          else { toast('Appareil renommé : ' + nom); rendreAppareils(); }
+        }));
+      zone.querySelectorAll('[data-plus-appareil-liberer]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const i = Number(b.dataset.plusAppareilLiberer);
+          const a = liste[i];
+          const id = String(a?.appareil || a?.id || '');
+          const nom = String(a?.nom || a?.name || 'cet appareil');
+          if (!id) return;
+          if (!confirm('Libérer l’emplacement de « ' + nom + ' » ? '
+            + 'Il pourra se reconnecter plus tard si un emplacement est libre.')) return;
+          b.disabled = true;
+          const rep = await window.SearcheeServeur
+            .libererAppareil(id).catch(() => null);
+          if (rep?.ok === false || !rep) {
+            b.disabled = false;
+            messageA(rep?.message || 'Libération impossible pour le moment (hors connexion ?).', true);
+          } else { toast('Emplacement libéré : ' + nom); rendreAppareils(); }
+        }));
+    };
+    rendreAppareils();
+    p.querySelector('[data-plus-support-envoyer]')?.addEventListener('click', async () => {
+      const champ = p.querySelector('[data-plus-support-texte]');
+      const message = p.querySelector('[data-plus-support-message]');
+      const texte = champ?.value.trim() || '';
+      if (!texte) {
+        if (message) { message.textContent = 'Écrivez votre message avant de l’envoyer.';
+          message.classList.add('plus-cle-erreur'); }
+        champ?.focus(); return;
+      }
+      const bouton = p.querySelector('[data-plus-support-envoyer]');
+      if (bouton) bouton.disabled = true;
+      const r = await window.SearcheeServeur?.envoyerSupport?.(texte)
+        .catch(() => null);
+      if (bouton) bouton.disabled = false;
+      if (!message) return;
+      if (r && r.ok !== false) {
+        champ.value = '';
+        message.textContent = 'Message envoyé au support. Merci, la réponse vous parviendra dans l’application.';
+        message.classList.remove('plus-cle-erreur');
+      } else {
+        message.textContent = r?.message
+          || 'Envoi impossible pour le moment (hors connexion ?). Votre texte est conservé ici, réessayez dans un instant.';
+        message.classList.add('plus-cle-erreur');
+      }
+    });
+    p.querySelector('[data-plus-famille-inviter]')?.addEventListener('click', () => {
+      const prenom = p.querySelector('[data-plus-famille-prenom]').value.trim();
+      const zone = p.querySelector('[data-plus-famille-zone]');
+      const membres = lire('searchee-famille-membres', []);
+      const max = etat().appareils === 0 ? Infinity : (etat().appareils || 4);
+      if (membres.length + 1 >= max) {
+        zone.innerHTML = '<p class="plus-cle-erreur">Limite atteinte : '
+          + max + ' appareils au total, vous compris. Retirez un membre pour en inviter un autre.</p>';
+        return;
+      }
+      const sousCle = genererCleExtension(
+        { statut: 'famille', fin: etat().fin || null, appareils: 1 },
+        { statut: 'famille', dureeJours: etat().fin
+            ? Math.max(1, Math.ceil((etat().fin - Date.now()) / 86400000)) : 0,
+          appareils: 1, prenom: prenom || 'Membre Plus Famille',
+          inclureParametres: false, inclureMessagerie: false,
+          adminGeneree: true, sousCleFamille: true, cooldownH: 48, maxUtilisations: 1 });
+      const charge = decoderCle(sousCle);
+      membres.push({ prenom: prenom || 'Membre Plus Famille',
+        empreinte: empreinteCle(sousCle), identite: identiteCle(charge),
+        creee: Date.now() });
+      ecrire('searchee-famille-membres', membres);
+      zone.innerHTML = `<p>Sous-clé d’invitation pour ${prenom ? prenom.replace(/</g, '&lt;') : 'votre membre'}
+        (ses paramètres restent les siens) :</p>
+        <div class="plus-cle-ligne"><input type="text" readonly data-plus-famille-cle aria-label="Sous-clé d’invitation">
+        <button type="button" class="plus-principal" data-plus-famille-copier>Copier</button>
+        <button type="button" data-plus-famille-partager>Partager</button>
+        <button type="button" data-plus-famille-qr>QR code</button></div>
+        <div data-plus-famille-qr-zone></div>`;
+      zone.querySelector('[data-plus-famille-cle]').value = sousCle;
+      zone.querySelector('[data-plus-famille-copier]').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(sousCle); toast('Sous-clé copiée.'); } catch {}
+      });
+      zone.querySelector('[data-plus-famille-partager]').addEventListener('click', async () => {
+        const texte = 'Votre invitation Searchee Plus Famille : ' + sousCle
+          + '\n\nPas sur Samsung ? Téléchargez d’abord Searchee directement sur '
+          + SITE_TELECHARGEMENT + ' (sur Samsung, elle est sur le Galaxy Store).'
+          + '\nEnsuite, dans l’application : Menu → Mon abonnement → Clé d’accès,'
+          + ' et saisissez cette sous-clé. L’abonnement ne se prend jamais sur le site.';
+        try {
+          if (window.SearcheeAndroid?.partager) window.SearcheeAndroid.partager(texte);
+          else if (navigator.share) await navigator.share({ title: 'Searchee Plus Famille', text: texte });
+          else { await navigator.clipboard.writeText(texte); toast('Invitation copiée.'); }
+        } catch {}
+      });
+      zone.querySelector('[data-plus-famille-qr]').addEventListener('click', () => {
+        zone.querySelector('[data-plus-famille-qr-zone]').innerHTML =
+          '<p>QR généré par un service en ligne : la sous-clé y transite, préfère Copier/Partager.</p>'
+          + '<p class="aide">QR retiré : une clé ne doit jamais passer par un site tiers. Copiez la clé ou envoyez-la directement.</p>';
+      });
+      rendreMembresFamille();
+    });
+    p.querySelector('[data-plus-email-sauver]')?.addEventListener('click', () => {
+      const email = p.querySelector('[data-plus-email-champ]').value.trim();
+      const consentement = p.querySelector('[data-plus-email-consent]').checked;
+      const message = p.querySelector('[data-plus-email-message]');
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        message.textContent = 'Adresse e-mail invalide.'; message.classList.add('plus-cle-erreur'); return;
+      }
+      const e = etat();
+      ecrire('searchee-abonne', { email, consentement: !!consentement,
+        dateConsentement: consentement ? new Date().toISOString() : null,
+        prenom: lire('searchee-reglages', {}).nom || '',
+        statut: e.aboStatut || e.statut || 'gratuit', fin: e.fin || null,
+        derniereVue: Date.now() });
+      message.textContent = consentement
+        ? 'E-mail enregistré avec votre accord pour les promotions.'
+        : 'E-mail enregistré sans accord promotionnel : aucun e-mail promotionnel.';
+      message.classList.remove('plus-cle-erreur');
+    });
+    p.querySelector('[data-plus-email-desinscrire]')?.addEventListener('click', () => {
+      const a = lire('searchee-abonne', {});
+      a.consentement = false; a.desinscrit = new Date().toISOString();
+      ecrire('searchee-abonne', a);
+      p.querySelector('[data-plus-email-consent]').checked = false;
+      p.querySelector('[data-plus-email-message]').textContent =
+        'Désinscription enregistrée : plus d’e-mails promotionnels.';
+    });
+    p.querySelector('[data-plus-promo-valider]')?.addEventListener('click', async () => {
+      const champ = p.querySelector('[data-plus-promo-champ]');
+      const message = p.querySelector('[data-plus-promo-message]');
+      const code = champ?.value || '';
+      const r = appliquerCodePromo(code);
+      if (r.ok) {
+        // Compteur d'utilisations réel côté serveur, sans bloquer l'écran.
+        window.SearcheeServeur?.utiliserPromoServeur?.(code).catch(() => {});
+        toast(r.message); ouvrirPlus(); return;
+      }
+      // Code inconnu localement : peut-être un code émis par le serveur.
+      if (window.SearcheeServeur?.base?.() && code.trim()) {
+        if (message) { message.textContent = 'Vérification du code…';
+          message.classList.remove('plus-cle-erreur'); }
+        const srv = await window.SearcheeServeur
+          .utiliserPromoServeur(code.trim()).catch(() => null);
+        if (srv?.ok && srv.promo?.nom && srv.promo?.type) {
+          ecrire('searchee-promo-active', { ...srv.promo, codeSaisi: code.trim() });
+          toast(srv.message || 'Code promo accepté : les prix ci-dessus sont recalculés.');
+          ouvrirPlus(); return;
+        }
+        if (srv?.ok) {
+          if (message) { message.textContent = srv.message
+            || 'Code accepté par le serveur.'; message.classList.remove('plus-cle-erreur'); }
+          return;
+        }
+        if (srv?.message && message) {
+          message.textContent = srv.message;
+          message.classList.add('plus-cle-erreur'); return;
+        }
+      }
+      if (message) { message.textContent = r.message; message.classList.add('plus-cle-erreur'); }
+    });
+    p.querySelector('[data-plus-configurer]')?.addEventListener('click', ouvrirConfigPlus);
+    p.querySelector('[data-plus-cle-copier]')?.addEventListener('click', async () => {
+      const champ = p.querySelector('[data-plus-cle-extension]');
+      try { await navigator.clipboard.writeText(champ.value); toast('Clé copiée. Saisissez-la dans l’extension sur votre ordinateur.'); }
+      catch { champ.select(); toast('Sélectionnez la clé et copiez-la pour l’extension.'); }
+    });
+    p.querySelector('[data-plus-mon-code-voir]')?.addEventListener('click', (e) => {
+      const champ = p.querySelector('[data-plus-mon-code]');
+      if (!champ) return;
+      const visible = champ.type === 'password';
+      champ.type = visible ? 'text' : 'password';
+      e.currentTarget.textContent = visible ? 'Masquer' : 'Voir';
+      e.currentTarget.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      e.currentTarget.setAttribute('aria-label', visible ? 'Masquer le code' : 'Voir le code');
+      e.currentTarget.title = visible ? 'Masquer le code' : 'Voir le code';
+      champ.setAttribute('aria-label', visible
+        ? 'Votre code personnel, affiché' : 'Votre code personnel, masqué');
+    });
+    p.querySelector('[data-plus-mon-code-copier]')?.addEventListener('click', async () => {
+      const champ = p.querySelector('[data-plus-mon-code]');
+      if (!champ?.value) return;
+      try { await navigator.clipboard.writeText(champ.value); toast('Code copié. Ne le partagez pas : il est personnel.'); }
+      catch { champ.type = 'text'; champ.select(); toast('Sélectionnez le code et copiez-le.'); }
+    });
+    p.querySelector('[data-plus-cle-valider]')?.addEventListener('click', validerCle);
+    p.querySelector('[data-plus-cle-champ]')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); validerCle(); } });
+    p.querySelector('[data-plus-cle-changer]')?.addEventListener('click', () => {
+      const champ = p.querySelector('[data-plus-cle-champ]');
+      champ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(() => champ?.focus(), 250);
+    });
+    p.querySelector('[data-plus-cle-retirer]')?.addEventListener('click', () => {
+      const etaitAdmin = adminActif();
+      if (!confirm(etaitAdmin
+        ? 'Se déconnecter de l’administration sur cet appareil ? Vous pourrez ensuite saisir une autre clé, sans désinstaller Searchee.'
+        : 'Retirer votre clé de cet appareil ? Vous pourrez en saisir une autre ensuite, sans désinstaller Searchee.')) return;
+      retirerCleLocale();
+      if (estExtension()) { fermer(); ouvrirPanneauCleExtension(); }
+      else {
+        ouvrirPlus();
+        toast(etaitAdmin
+          ? 'Administration déconnectée. Saisissez maintenant la clé de la personne (Plus, Plus Famille…) ci-dessous.'
+          : 'Clé retirée. Vous pouvez en saisir une autre ci-dessous.');
+        setTimeout(() => document.querySelector('[data-plus-cle-champ]')?.focus(), 250);
+      }
+    });
+    p.querySelector('[data-plus-abonner]')?.addEventListener('click', () => acheterAbonnement('plus'));
+    p.querySelector('[data-plus-famille]')?.addEventListener('click', () => acheterAbonnement('famille'));
+    p.querySelector('[data-plus-retour]')?.addEventListener('click', () => acheterAbonnement('plus'));
+    p.querySelector('[data-plus-acces-payer]')?.addEventListener('click', () => {
+      fermer(); ouvrirPaywallApplication();
+    });
+    p.querySelector('[data-plus-acces-copier]')?.addEventListener('click', async () => {
+      const champ = p.querySelector('[data-plus-acces-reference]');
+      try { await navigator.clipboard.writeText(champ.value); toast('Référence d’achat copiée. Conservez-la pour restaurer après une réinstallation.'); }
+      catch { champ.select(); toast('Sélectionnez la référence et copiez-la pour la conserver.'); }
+    });
+    p.querySelector('[data-plus-restaurer]')?.addEventListener('click', async () => {
+      /* Restauration application (Galaxy) : référence vérifiée serveur. */
+      if (vientDuGalaxy() && !applicationDebloquee()) { fermer(); ouvrirPaywallApplication(); return; }
+      if (await verifierPaiementApplication()) return;
+      if (applicationPayee()) { toast('Achat de l’application retrouvé : Searchee est débloquée.'); return; }
+      if (window.SearcheeAndroid?.restaurerAchat) { window.SearcheeAndroid.restaurerAchat(); return; }
+      if (estPlus()) toast('Achat retrouvé sur cet appareil : Searchee Plus est actif.');
+      else toast('Aucun achat trouvé pour ce compte magasin sur cet appareil.');
+    });
+    p.querySelector('[data-plus-gerer]')?.addEventListener('click', () => {
+      if (!vientDuGalaxy() && vientDuMagasin()) acheterMagasin(etat().statut === 'famille' ? 'famille' : 'plus');
+      else toast('Abonnement Stripe : annulation et factures via le lien reçu par e-mail après l’achat, ou écrivez au support dans Mon abonnement.');
+    });
+  }
+
+  /* Verrou doux des fonctions Plus : renvoie true si accès, sinon ouvre l'écran Plus. */
+  function exiger(nom) {
+    if (estPlus()) return true;
+    const avantages = lire('searchee-promo-avantages', {});
+    if (/poussée/i.test(nom) && avantages.pousseeOfferte
+        && !avantages.pousseeUtilisee) {
+      avantages.pousseeUtilisee = true;
+      ecrire('searchee-promo-avantages', avantages);
+      toast('Recherche poussée offerte par la promotion (1 fois).');
+      return true;
+    }
+    ouvrirPlus();
+    toast(surMobile() ? `${nom} fait partie de Searchee Plus (${PRIX}/mois).`
+      : `${nom} fait partie de Searchee Plus : achetez-le dans l’application mobile, puis saisissez votre clé ici.`);
+    return false;
+  }
+
+  /* Logo S+ orange : icône lanceur Android (alias) et icône de
+     l’extension Chrome, seulement quand Plus/clé/Plus Famille est actif.
+     Retour à l’icône normale dès que Plus ne l’est plus. */
+  function majIcone() {
+    const plus = estPlus();
+    const remix = plus ? (Number(lire('searchee-extras', {}).logoRemix) || 0) : 0;
+    if (remix >= 1 && remix <= 100) { // logo remix choisi (Plus) : il gagne
+      try { window.SearcheeAndroid?.majIconeLogo?.(remix); } catch {}
+      try {
+        if (typeof chrome !== 'undefined' && chrome.action?.setIcon) {
+          const chemin = (taille) => `icons/logos/logo-${String(remix).padStart(2, '0')}-${taille}.png`;
+          chrome.action.setIcon({ path: { 16: chemin(16), 32: chemin(32),
+            48: chemin(48), 128: chemin(128) } }).catch(() => {});
+        }
+      } catch {}
+      return;
+    }
+    try { window.SearcheeAndroid?.majIconePlus?.(plus); } catch {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.action?.setIcon) {
+        const prefixe = plus ? 'icons/icon-plus' : 'icons/icon';
+        chrome.action.setIcon({ path: {
+          16: `${prefixe}16.png`, 32: `${prefixe}32.png`,
+          48: `${prefixe}48.png`, 128: `${prefixe}128.png`,
+        } }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  /* 4.2.8 : sans Plus, fonctions Plus INVISIBLES partout — barre du
+     bas Messagerie, Menu, popup, Personnaliser, Recherche poussée,
+     réglages Plus. Après achat/clé/essai/événement gratuit, elles
+     apparaissent sans recharger (majBouton rappelle ceci).
+     Admin exempté : estPlus() vrai pour l'admin. Mon abonnement
+     reste visible : c'est là qu'on s'abonne. */
+  const SELECTEURS_PLUS = [
+    '.menu-android a[href*="messagerie"]',
+    '[data-menu-action="messagerie"]', '[data-menu-action="personnaliser"]',
+    '#btn-messagerie', '[data-extras-ouvrir]', '#btn-recherche-poussee',
+    '[data-plus-theme-logo]', '.section-plus',
+    '[data-messagerie-searchee]',
+  ];
+  /* 4.8.9 BUG Thomas : admin invisible ET inaccessible aux non-admin,
+     partout (panneau plein écran, sections réglages admin/dev, entrée
+     menu, bouton flottant, bouton popup). Réaffichage seulement si
+     admin actif. Appelé à chaque mutation DOM (observer), au retrait/
+     changement de clé et à l'activation admin : effet immédiat, sans
+     recharger. Le panneau ouvert est retiré du DOM dès la perte admin. */
+  const SELECTEURS_ADMIN = [
+    '.section-admin-rapide', '.section-dev', '[data-menu-action="admin"]',
+    '.admin-rapide-flottant', '#btn-admin', '[data-admin-rapide]',
+    '[data-dev-ouvrir]', '[data-admin-deconnexion]',
+  ];
+  function appliquerVisibiliteAdmin() {
+    const actif = adminActif();
+    try {
+      document.body?.classList.toggle('admin-actif', actif);
+      document.body?.classList.toggle('sans-admin', !actif);
+      for (const sel of SELECTEURS_ADMIN)
+        document.querySelectorAll(sel).forEach((el) => {
+          el.classList.toggle('admin-masque', !actif);
+          if (!actif) el.setAttribute?.('aria-hidden', 'true');
+          else el.removeAttribute?.('aria-hidden');
+        });
+      if (!actif) {
+        document.querySelectorAll('.admin-panneau-plein')
+          .forEach((el) => el.remove());
+        document.body?.classList.remove('admin-panneau-ouvert');
+        try { localStorage.removeItem('searchee-dev-admin-rapide'); } catch {}
+        /* Le drapeau session des outils dev/admin ne survit jamais à
+           la perte d'admin (cause du panneau resté affiché). */
+        try { sessionStorage.setItem('searchee-admin-debloque', '0');
+          sessionStorage.removeItem('searchee-admin-visuel'); } catch {}
+        document.querySelectorAll('[data-dev-outils]')
+          .forEach((el) => { el.hidden = true; });
+        document.querySelectorAll('.dev50-badge, .admin25-overlay, .dev50-overlay')
+          .forEach((el) => el.remove());
+      }
+    } catch {}
+    return actif;
+  }
+  /* Garde-fou à l'ouverture de chaque écran/action admin : pas
+     seulement un masquage, l'action est refusée aux non-admin. */
+  function exigerAdmin() {
+    if (adminActif()) return true;
+    appliquerVisibiliteAdmin();
+    return false;
+  }
+  function appliquerVisibilitePlus() {
+    appliquerVisibiliteAdmin();
+    const actif = estPlus();
+    document.body?.classList.toggle('sans-plus', !actif);
+    document.querySelector('.menu-android')?.classList.toggle('sans-plus', !actif);
+    for (const sel of SELECTEURS_PLUS)
+      document.querySelectorAll(sel).forEach((el) =>
+        el.classList.toggle('plus-masque', !actif));
+    // Sur la page messagerie sans Plus : retour accueil, pas d'écran vide.
+    if (!actif && /messagerie\.html/.test(location.pathname)
+        && window.SearcheeAndroid)
+      location.replace('./index.html');
+    return actif;
+  }
+  function majBouton() {
+    appliquerVisibilitePlus();
+    const b = document.querySelector('[data-plus-ouvrir]');
+    if (b) b.textContent = estPlus() ? 'Plus ✓' : 'Searchee Plus';
+    majIcone();
+  }
+  function boutonPlus() {
+    if (document.querySelector('[data-plus-ouvrir]')) { majBouton(); return; }
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'plus-btn'; b.dataset.plusOuvrir = '';
+    b.title = `Searchee Plus — ${PRIX}/mois`;
+    b.addEventListener('click', ouvrirPlus);
+    const nav=document.querySelector('nav.options');
+    // 4.4.6 : pas de bouton Plus flottant / « Plus ✓ » en bas des
+    // pages (messagerie, analyser, remplir…) : seulement le petit
+    // panneau. Ailleurs, Mon abonnement est dans le Menu.
+    if(!nav) return;
+    b.classList.add('secondaire');b.classList.remove('plus-btn');nav.appendChild(b);
+    majBouton();
+  }
+
+  function init() {
+    synchroniserEtatExtension();
+    boutonPlus();
+    appliquerVisibilitePlus();
+    let minuteurVisibilite = 0;
+    new MutationObserver(() => { clearTimeout(minuteurVisibilite);
+      minuteurVisibilite = setTimeout(appliquerVisibilitePlus, 60); })
+      .observe(document.body, { childList: true, subtree: true });
+    enregistrerOuverture();
+    verifierAbonnementStripe();
+    verifierPaiementApplication();
+    verifierAccesApplication();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { verifierAbonnementStripe(); verifierPaiementApplication(); }
+    });
+    window.addEventListener('focus', () => {
+      verifierAbonnementStripe(); verifierPaiementApplication();
+    });
+    const abonne = lire('searchee-abonne', null);
+    if (abonne) { abonne.derniereVue = Date.now();
+      abonne.statut = etat().aboStatut || etat().statut || abonne.statut;
+      abonne.fin = etat().fin || abonne.fin || null;
+      ecrire('searchee-abonne', abonne); }
+    // 4.4.6 : page invisible du service arrière-plan : aucun panneau.
+    if (!window.__searcheeArrierePlan && !ouvrirPaywallApplication()
+        && !ouvrirReglement() && !ouvrirPanneauBanni()) ouvrirPanneauCleExtension();
+    if (estExtension()) setInterval(() => {
+      if (document.hidden) return;
+      synchroniserEtatExtension();
+      const panneau = document.querySelector('.plus-panneau-cle-obligatoire');
+      if (!extensionDebloquee() && !panneau && reglementAccepte()
+          && etat().statut !== 'banni') ouvrirPanneauCleExtension();
+      else if (extensionDebloquee() && panneau
+        && !panneau.querySelector('[data-plus-cle-extension-valider]')?.disabled)
+        location.reload(); // clé entrée dans un autre onglet : appliquer
+    }, 5000);
+    // Recherche poussée = fonction Plus.
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('#btn-recherche-poussee') && !estPlus()) {
+        e.preventDefault(); e.stopPropagation(); exiger('La recherche poussée');
+      }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  /* 4.9.4 : bouton œil Voir/Masquer sur tous les champs de code/clé,
+     présents ou ajoutés plus tard (paywall, clé, changer de clé,
+     extension, admin, promo…). Évite les erreurs de saisie. */
+  const OEIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  function ajouterOeil(champ) {
+    if (!champ || champ.dataset.oeilAjoute || champ.readOnly) return;
+    champ.dataset.oeilAjoute = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'oeil-wrap';
+    champ.parentNode.insertBefore(wrap, champ);
+    wrap.appendChild(champ);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'oeil-btn';
+    const maj = () => {
+      const visible = champ.type === 'text';
+      btn.innerHTML = OEIL_SVG + '<span>' + (visible ? 'Masquer' : 'Voir') + '</span>';
+      btn.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      btn.setAttribute('aria-label', visible ? 'Masquer le code' : 'Voir le code');
+      btn.title = visible ? 'Masquer le code' : 'Voir le code';
+    };
+    btn.addEventListener('click', () => {
+      champ.type = champ.type === 'password' ? 'text' : 'password';
+      maj();
+      champ.focus({ preventScroll: true });
+    });
+    wrap.appendChild(btn);
+    maj();
+  }
+  function balayerOeils(racine) {
+    (racine || document).querySelectorAll(
+      'input[type="password"],input[data-plus-promo-champ],input[data-a25-promo-nom],input[data-a25-srv-promo-code]'
+    ).forEach(ajouterOeil);
+  }
+  if (typeof document !== 'undefined' && document.body) {
+    balayerOeils(document);
+    new MutationObserver((mutations) => {
+      for (const m of mutations) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches && n.matches('input[type="password"]')) ajouterOeil(n);
+        else if (n.querySelector) balayerOeils(n);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  window.SearcheePlus = { VERSION, appliquerVisibilitePlus, appliquerVisibiliteAdmin, exigerAdmin, ouvrirPlus, ouvrirPanneauCleExtension, estExtension, extensionDebloquee, estPlus, exiger, etat, verifierCle, decoderCle, appliquerClePersonnelle, cleExtensionActuelle, cleActive, monCode, cleMaj, accesApplication, majIcone, surMobile, genererCleExtension, registreCles, bannirCle: (cible, raison) => adminActif() ? bannirCle(cible, raison) : false, appliquerBanServeur: bannirCle, debannirCle, restreindreCle, bansLire, empreinteCle, identiteCle, appareilId, TEXTE_REGLEMENT, REGLEMENT_VERSION, reglementAccepte, ouvrirReglement, ouvrirPanneauBanni, genererClePersonnalisable: (options) => adminActif() ? genererCleExtension(null, options || {}) : '', modifierTexteCle: (cle, texte) => adminActif() ? modifierTexteCle(cle, texte) : '', texteClePropre, PRIX, PRIX_FAMILLE, PRIX_PASSAGE_PLUS_FAMILLE, PRIX_RETOUR_PLUS, prixPassage, promosLire, promoCreer, promoModifier, promoSupprimer, promoVerifier, appliquerCodePromo, promoActive, prixAvecPromo, prixAffiche, promoCodePour, essaiFamille3, evenementGratuitActif, journalSecurite, antiAbus, verifierCodeAdmin, adminActif, retirerCleLocale, deconnecterAdmin, marquerAdminLibre, noterConnexionAdmin, estCleAdmin, ESSAI_JOURS, nettoyerAnciensEtats, acheterMagasin, acheterAbonnement, acheterStripe, verifierAbonnementStripe, vientDuMagasin, vientDuGalaxy, paywallRequis, applicationDebloquee, applicationPayee, ouvrirPaywallApplication, payerApplication, verifierPaiementApplication, verifierAccesApplication, restaurerApplication, PRIX_APP, PRODUITS_MAGASIN };
+})();
