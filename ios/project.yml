@@ -1,0 +1,56 @@
+# Alternative XcodeGen (brew install xcodegen && xcodegen generate).
+# Le Searchee.xcodeproj livré est généré par generer-projet.py ;
+# ce fichier décrit la même structure pour qui préfère XcodeGen.
+name: Searchee
+options:
+  bundleIdPrefix: fr.searchee
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: fr
+targets:
+  Searchee:
+    type: application
+    platform: iOS
+    sources:
+      - path: Searchee
+        excludes:
+          - Info.plist
+          - Searchee.entitlements
+      - path: www
+        type: folder
+    info:
+      path: Searchee/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.searchee.app
+        MARKETING_VERSION: "4.9.17"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        # DEVELOPMENT_TEAM: à remplir avec l'équipe Apple (payante
+        # pour TestFlight/App Store/push ; gratuite = 7 jours, 3 apps).
+        # CODE_SIGN_ENTITLEMENTS: Searchee/Searchee.entitlements
+        #   ^ à activer seulement avec le compte payant (push + App Group)
+    dependencies:
+      - target: SearcheeShare
+        embed: true
+  SearcheeShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SearcheeShare
+        excludes:
+          - Info.plist
+          - SearcheeShare.entitlements
+    info:
+      path: SearcheeShare/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.searchee.app.share
+        MARKETING_VERSION: "4.9.17"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: "YES"
+        CODE_SIGN_STYLE: Automatic
