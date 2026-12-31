@@ -1,0 +1,104 @@
+/* Searchee 3.9.0 — extras, couche légère par-dessus l'interface existante */
+.extras-carte{margin:14px auto;max-width:760px;padding:14px 16px;border:1px solid var(--border,#3a332c);border-radius:16px;background:var(--surface,#171310)}
+.extras-carte h2{font-family:Georgia,serif;font-size:1.05rem;margin:0 0 6px}
+.extras-carte p{margin:4px 0;opacity:.85;font-size:.92rem}
+.extras-ligne{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.extras-btn{border:1px solid var(--border,#3a332c);background:transparent;color:inherit;border-radius:999px;padding:7px 13px;cursor:pointer;font:inherit;font-size:.88rem}
+.extras-btn:hover{border-color:var(--accent,#e07b39);color:var(--accent,#e07b39)}
+.extras-panneau{position:fixed;inset:0;z-index:21500;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box}
+.extras-boite{background:var(--surface,#171310);color:var(--text,#f5efe8);border:1px solid var(--border,#3a332c);border-radius:18px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:20px}
+.extras-boite h2{font-family:Georgia,serif;margin:0 0 12px}
+.extras-boite label{display:block;margin:12px 0 4px;font-size:.9rem;opacity:.9}
+.extras-boite select,.extras-boite input,.extras-boite textarea{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--border,#3a332c);background:var(--bg,#0d0b09);color:var(--text,#f5efe6);font:inherit;color-scheme:inherit}
+:root[data-theme="clair"] .extras-boite select,:root[data-theme="clair"] .extras-boite input,:root[data-theme="clair"] .extras-boite textarea{color-scheme:light}
+.extras-boite select option{background:var(--surface,#1a1611);color:var(--text,#f5efe6)}
+.extras-boite select option:checked{background:var(--accent,#e85d2a);color:#fff}
+.extras-swatches{display:flex;gap:8px;flex-wrap:wrap}
+.extras-swatch{flex:0 0 auto;width:38px;height:38px;min-height:38px;border-radius:50%;border:2px solid rgb(255 255 255/.28);cursor:pointer;padding:0;box-shadow:inset 0 0 0 2px rgb(0 0 0/.25)}
+.extras-swatch-0{background:#e07b39}.extras-swatch-1{background:#8b5cf6}.extras-swatch-2{background:#2f9e6e}.extras-swatch-3{background:#3b82f6}.extras-swatch-4{background:#e04f7a}.extras-swatch-5{background:#d4a017}.extras-swatch-6{background:#14b8a6}
+.extras-boite input[type=color]{width:52px;height:38px;padding:3px;cursor:pointer}
+.extras-swatch[aria-pressed="true"]{border-color:currentColor;outline:2px solid var(--accent,#e07b39)}
+.extras-vision{margin-top:12px;border-top:1px solid var(--border,#3a332c);padding-top:10px;text-align:left}
+.extras-vision textarea{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--border,#3a332c);background:transparent;color:inherit;padding:8px;font:inherit}
+.extras-qr{display:block;margin:10px auto;width:180px;height:180px;background:#fff;border-radius:10px}
+.extras-toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:13000;background:var(--surface,#171310);color:var(--text,#f5efe8);border:1px solid var(--accent,#e07b39);border-radius:999px;padding:9px 16px;font-size:.9rem;max-width:92vw;text-align:center}
+/* Fond personnalisé (Plus) : mêmes variables que toute l'interface,
+   appliqué accueil, résultats, Annonces du jour, popup et panneaux. */
+
+/* 3.9.0 : galerie 100 logos remix (classiques + matières 3D) */
+.extras-logo-apercu{display:flex;gap:12px;align-items:center;margin:6px 0 10px}
+.extras-logo-apercu img{border-radius:16px;border:1px solid var(--border,#3a332c)}
+.extras-logos{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;max-height:300px;overflow:auto;padding:4px}
+.extras-logo-choix{padding:3px;border-radius:14px;border:2px solid transparent;background:transparent;cursor:pointer;line-height:0}
+.extras-logo-choix img{border-radius:11px;width:48px;height:48px}
+.extras-logo-choix:hover{border-color:var(--accent,#e07b39)}
+.extras-logo-choix[aria-pressed="true"]{border-color:var(--accent,#e07b39);outline:2px solid var(--accent,#e07b39)}
+body.extras-fond-bleu{--bg:#0b1220;--surface:#121c2e;--surface2:#1a2942;--text:#f2f5fa;--dim:#a9b6c9;--border:#2a3c5c;--accent:#3b82f6;--accent-clair:#3b82f6;background:var(--bg);color:var(--text)}
+body.extras-fond-vert{--bg:#0c1712;--surface:#14231b;--surface2:#1d3226;--text:#f0f6f1;--dim:#a9bfae;--border:#2a4636;--accent:#2f9e6e;--accent-clair:#2f9e6e;background:var(--bg);color:var(--text)}
+body.extras-fond-prune{--bg:#180f1d;--surface:#241631;--surface2:#322040;--text:#f7f0fa;--dim:#c2a9cc;--border:#46305c;--accent:#a855f7;--accent-clair:#a855f7;background:var(--bg);color:var(--text)}
+body.extras-fond-creme{--bg:#f6efe4;--surface:#fffaf0;--surface2:#f1e4cf;--text:#241c14;--dim:#71624f;--border:#e0cdb0;--accent:#d64e1c;--accent-clair:#d64e1c;background:var(--bg);color:var(--text)}
+body.extras-fond-terracotta{--bg:#1a100a;--surface:#2a1a10;--surface2:#3a2415;--text:#fbeee2;--dim:#cda98d;--border:#54341d;--accent:#e07b39;--accent-clair:#e07b39;background:var(--bg);color:var(--text)}
+body.extras-fond-neon{--bg:#12081f;--surface:#1d1033;--surface2:#2a1847;--text:#f3efff;--dim:#b7a6dd;--border:#3d2566;--accent:#8b5cf6;--accent-clair:#8b5cf6;background:var(--bg);color:var(--text)}
+body.extras-fond-emeraude{--bg:#06150f;--surface:#0c241a;--surface2:#123526;--text:#e9fff4;--dim:#9fd3ba;--border:#1d4d36;--accent:#10b981;--accent-clair:#10b981;background:var(--bg);color:var(--text)}
+body.extras-fond-rose{--bg:#1d0d14;--surface:#2d1620;--surface2:#3d1f2c;--text:#fff0f5;--dim:#d8a7bb;--border:#5c2f42;--accent:#e04f7a;--accent-clair:#e04f7a;background:var(--bg);color:var(--text)}
+body.extras-fond-or{--bg:#171204;--surface:#261c07;--surface2:#382a0b;--text:#fff6da;--dim:#d8c08a;--border:#57431a;--accent:#d4a017;--accent-clair:#d4a017;background:var(--bg);color:var(--text)}
+body.extras-fond-lagon{--bg:#04161a;--surface:#08262c;--surface2:#0d3740;--text:#e6feff;--dim:#97cbd1;--border:#17525c;--accent:#14b8a6;--accent-clair:#14b8a6;background:var(--bg);color:var(--text)}
+body.extras-fond-rubis{--bg:#1a0707;--surface:#2b0e0e;--surface2:#3d1515;--text:#ffecec;--dim:#d8a3a3;--border:#5c2222;--accent:#dc3c32;--accent-clair:#dc3c32;background:var(--bg);color:var(--text)}
+body.extras-fond-noir{--bg:#0a0a0a;--surface:#161616;--surface2:#222222;--text:#f5f5f5;--dim:#a3a3a3;--border:#333333;--accent:#e07b39;--accent-clair:#e07b39;background:var(--bg);color:var(--text)}
+body.extras-fond-blanc{--bg:#ffffff;--surface:#f7f7f7;--surface2:#eeeeee;--text:#171717;--dim:#666666;--border:#dddddd;--accent:#e85d2a;--accent-clair:#e85d2a;background:var(--bg);color:var(--text)}
+body.extras-fond-sable{--bg:#f3e9d2;--surface:#fbf4e2;--surface2:#ecdcba;--text:#33270f;--dim:#7d6a45;--border:#d9c491;--accent:#b7791f;--accent-clair:#b7791f;background:var(--bg);color:var(--text)}
+body.extras-fond-ardoise{--bg:#11151c;--surface:#1a2029;--surface2:#252e3b;--text:#eef2f7;--dim:#a5b1c2;--border:#354253;--accent:#64748b;--accent-clair:#64748b;background:var(--bg);color:var(--text)}
+body.extras-fond-foret{--bg:#0d1408;--surface:#18230f;--surface2:#223316;--text:#f1f8e8;--dim:#aec49a;--border:#38501f;--accent:#65a30d;--accent-clair:#65a30d;background:var(--bg);color:var(--text)}
+body.extras-fond-ocean{--bg:#04121f;--surface:#082238;--surface2:#0d3150;--text:#e8f6ff;--dim:#96bcd8;--border:#174a73;--accent:#0284c7;--accent-clair:#0284c7;background:var(--bg);color:var(--text)}
+body.extras-fond-coucher{--bg:#1f0f08;--surface:#331a0d;--surface2:#472413;--text:#fff1e6;--dim:#dcb096;--border:#6b3719;--accent:#f97316;--accent-clair:#f97316;background:var(--bg);color:var(--text)}
+body.extras-fond-lavande{--bg:#efeafd;--surface:#faf7ff;--surface2:#e2d5fa;--text:#2a1b4d;--dim:#6f5da3;--border:#c9b3f2;--accent:#7c3aed;--accent-clair:#7c3aed;background:var(--bg);color:var(--text)}
+body.extras-fond-menthe{--bg:#e6f7ef;--surface:#f4fff9;--surface2:#cdeedd;--text:#0f2e20;--dim:#4d7a64;--border:#a9dcc2;--accent:#059669;--accent-clair:#059669;background:var(--bg);color:var(--text)}
+body.extras-fond-chocolat{--bg:#170d08;--surface:#28170e;--surface2:#382114;--text:#fbeee4;--dim:#c9a68d;--border:#553521;--accent:#b45309;--accent-clair:#b45309;background:var(--bg);color:var(--text)}
+body.extras-fond-perle{--bg:#eceff1;--surface:#ffffff;--surface2:#dde3e7;--text:#1c262b;--dim:#5f6f78;--border:#c3ced4;--accent:#455a64;--accent-clair:#455a64;background:var(--bg);color:var(--text)}
+body.extras-fond-bordeaux{--bg:#1c060d;--surface:#2f0b16;--surface2:#421221;--text:#ffedf2;--dim:#d29cae;--border:#5f1d31;--accent:#be123c;--accent-clair:#be123c;background:var(--bg);color:var(--text)}
+body.extras-fond-olive{--bg:#141607;--surface:#22250d;--surface2:#303514;--text:#f7f9e8;--dim:#bcc29a;--border:#4a521f;--accent:#84cc16;--accent-clair:#84cc16;background:var(--bg);color:var(--text)}
+
+/* 3.9.5 : barre Enregistrer flottante du panneau Personnaliser */
+.extras-barre-enregistrer{position:sticky;bottom:-20px;z-index:5;display:flex;gap:8px;justify-content:flex-end;background:var(--surface,#171310);padding:12px 0 16px;margin-top:16px;border-top:1px solid var(--border,#3a332c)}
+.extras-btn-enregistrer{background:var(--accent,#e07b39);border-color:var(--accent,#e07b39);color:var(--on-accent,#171310);font-weight:800;padding:10px 20px}
+.extras-btn-enregistrer.a-enregistrer{outline:2px solid var(--accent,#e07b39);outline-offset:2px}
+.confirmation-reglages{position:fixed;inset:0;z-index:13000;background:rgb(0 0 0/.66);display:flex;align-items:center;justify-content:center;padding:1rem}
+.confirmation-boite{background:var(--bg,#0d0b09);color:var(--text,#f5efe6);border:1px solid var(--border,#3a332c);border-radius:20px;padding:1.4rem;width:min(24rem,100%);display:grid;gap:.7rem}
+.confirmation-boite h3{margin:0;font-family:Georgia,serif;font-size:1.2rem}
+.confirmation-boite p{margin:0;opacity:.85}
+.confirmation-boite .btn-principal,.confirmation-boite .btn-secondaire{min-height:3rem;border-radius:999px;font:inherit;font-weight:700;cursor:pointer}
+.confirmation-boite .btn-principal{background:var(--accent,#e07b39);border:1px solid var(--accent,#e07b39);color:var(--on-accent,#171310)}
+.confirmation-boite .btn-secondaire{background:transparent;border:1px solid var(--border,#3a332c);color:inherit}
+.confirmation-boite .btn-passer-config{background:none;border:none;color:inherit;opacity:.8;text-decoration:underline;cursor:pointer;font:inherit}
+
+/* 3.9.5 : classes remplaçant les styles inline (bloqués par la CSP extension) */
+.x-mt20{margin-top:20px}.x-mt14{margin-top:14px}.x-mt10{margin-top:10px}.x-m0{margin:0}
+.x-w-auto{width:auto}.x-w90{width:90px}.x-w80{width:80px}.x-break{word-break:break-all}
+.x-summary{cursor:pointer;font-weight:700}.x-cursor-default{cursor:default}.x-georgia{font-family:Georgia}
+.x-barre-ville{display:inline-block;width:120px;height:10px;vertical-align:middle;appearance:none;-webkit-appearance:none}
+.x-barre-ville::-webkit-progress-bar{background:transparent}
+.x-barre-ville::-webkit-progress-value{background:var(--accent,#e07b39);border-radius:5px}
+.x-barre-ville::-moz-progress-bar{background:var(--accent,#e07b39);border-radius:5px}
+.dev-logs-vue{white-space:pre-wrap;max-height:12rem;overflow:auto;font-size:.75rem}
+.video-pleine{width:100%;border-radius:14px}
+.chip-site:nth-child(2){animation-delay:.03s}.chip-site:nth-child(3){animation-delay:.06s}
+.chip-site:nth-child(4){animation-delay:.09s}.chip-site:nth-child(5){animation-delay:.12s}
+.chip-site:nth-child(6){animation-delay:.15s}.chip-site:nth-child(7){animation-delay:.18s}
+.chip-site:nth-child(8){animation-delay:.21s}.chip-site:nth-child(9){animation-delay:.24s}
+.chip-site:nth-child(10){animation-delay:.27s}.chip-site:nth-child(11){animation-delay:.3s}
+.chip-site:nth-child(12){animation-delay:.33s}
+
+/* 4.1.7 : Clair/Sombre reste toujours visible, même avec un thème :
+   chaque thème a sa variante claire et sa variante sombre. */
+.extras-enregistrer-flottant{position:fixed;left:50%;transform:translateX(-50%);
+  bottom:calc(18px + env(safe-area-inset-bottom));z-index:22000;
+  background:var(--accent,#e07b39);border:1px solid var(--accent,#e07b39);
+  color:var(--on-accent,#171310);border-radius:999px;padding:13px 24px;
+  font:inherit;font-weight:800;cursor:pointer;white-space:nowrap;
+  box-shadow:0 14px 34px rgb(0 0 0/.45)}
+.extras-enregistrer-flottant[hidden]{display:none!important}
+.extras-enregistrer-flottant:hover{filter:brightness(1.06)}
+/* 4.9.12 : Affaire du jour jamais sous hamburger / S IA, texte contenu */
+.extras-carte{box-sizing:border-box;overflow-wrap:anywhere;position:relative;z-index:1}
+.extras-carte a{overflow-wrap:anywhere}
+@media(max-width:560px){.extras-carte{margin:1rem auto;width:calc(100% - 1rem)}}
