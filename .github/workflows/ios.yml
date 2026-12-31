@@ -5,7 +5,7 @@ on:
 jobs:
   ipa-altstore:
     name: IPA non signé AltStore Classic
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
