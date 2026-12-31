@@ -1,4 +1,30 @@
-e votre clé personnelle : saisissez-la ci-dessous pour débloquer aussi cette extension.</p>
+elle vous servira à restaurer l’accès après une réinstallation ou un changement de téléphone, sans repayer.</p>
+        <div class="plus-cle-ligne"><input type="text" readonly value="${accesApplication().session_id}" data-plus-acces-reference aria-label="Référence d’achat de l’application">
+        <button type="button" data-plus-acces-copier>Copier ma référence d’achat</button></div>`
+          : adminActif()
+            ? '<p>Accès créateur : application débloquée gratuitement.</p>'
+            : (vientDuGalaxy() || surIPhone())
+              ? `<p>${surIPhone() ? 'Sur iPhone, l’application coûte' : 'Sur le Galaxy Store, le téléchargement est gratuit mais l’application coûte'} <strong>${PRIX_APP}, une seule fois</strong>, à la première ouverture. Sans paiement, elle reste verrouillée. Pas d’essai gratuit pour l’application ; Plus reste optionnel.</p>
+        <div class="plus-cle-ligne"><button type="button" class="plus-principal" data-plus-acces-payer>Payer ${PRIX_APP} et débloquer Searchee</button></div>`
+              : '<p>Application déjà payée avant le téléchargement : rien à repayer ici.</p>'}
+      </section>` : ''}
+      <ul class="plus-avantages">${AVANTAGES.map((a) => `<li>${a}</li>`).join('')}</ul>
+      <table class="plus-table"><thead><tr><th></th><th>Gratuit</th><th>Plus</th></tr></thead>
+      <tbody>${TABLE.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>
+      ${mobile ? (cleExtension ? `<section class="plus-cle" aria-label="Votre clé pour l’extension">
+        <h3>Votre clé pour l’extension ordinateur</h3>
+        <p>L’extension ordinateur est <strong>incluse avec votre abonnement Plus</strong>. Saisissez cette clé dans Searchee Plus sur votre ordinateur : elle débloque l’extension et y transfère votre abonnement, votre prénom, tous vos paramètres du téléphone, vos comptes de messagerie et vos réponses préparées. Ne la partagez pas, elle est personnelle.</p>
+        <div class="plus-cle-ligne"><input type="password" readonly value="${cleExtension}" data-plus-cle-extension aria-label="Clé pour l’extension">
+        <button type="button" class="plus-principal" data-plus-cle-copier>Copier la clé</button></div>
+        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
+      </section>` : (!actif ? `<section class="plus-cle" aria-label="Extension pour ordinateur incluse avec Plus">
+        <h3>Extension pour ordinateur — incluse avec Plus</h3>
+        <p>L’extension Chrome est <strong>réservée aux abonnés Searchee Plus</strong> : Searchee sur votre téléphone <em>et</em> sur votre PC, avec vos paramètres, vos favoris et votre messagerie qui suivent grâce à votre clé personnelle.</p>
+        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
+      </section>` : ''))
+      : `<section class="plus-cle" aria-label="Acheter sur mobile">
+        <h3>Acheter sur mobile</h3>
+        <p>L’achat de Searchee Plus se fait <strong>uniquement dans l’application mobile</strong> Searchee, sur votre téléphone. Une fois abonné, l’application vous donne votre clé personnelle : saisissez-la ci-dessous pour débloquer aussi cette extension.</p>
         ${blocFamilleNonSamsung()}
       </section>`}
       <section class="plus-cle" aria-label="Clé d’accès">
@@ -433,7 +459,7 @@ e votre clé personnelle : saisissez-la ci-dessous pour débloquer aussi cette e
     });
     p.querySelector('[data-plus-restaurer]')?.addEventListener('click', async () => {
       /* Restauration application (Galaxy) : référence vérifiée serveur. */
-      if (vientDuGalaxy() && !applicationDebloquee()) { fermer(); ouvrirPaywallApplication(); return; }
+      if ((vientDuGalaxy() || surIPhone()) && !applicationDebloquee()) { fermer(); ouvrirPaywallApplication(); return; }
       if (await verifierPaiementApplication()) return;
       if (applicationPayee()) { toast('Achat de l’application retrouvé : Searchee est débloquée.'); return; }
       if (window.SearcheeAndroid?.restaurerAchat) { window.SearcheeAndroid.restaurerAchat(); return; }
@@ -677,5 +703,5 @@ e votre clé personnelle : saisissez-la ci-dessous pour débloquer aussi cette e
     }).observe(document.body, { childList: true, subtree: true });
   }
 
-  window.SearcheePlus = { VERSION, appliquerVisibilitePlus, appliquerVisibiliteAdmin, exigerAdmin, ouvrirPlus, ouvrirPanneauCleExtension, estExtension, extensionDebloquee, estPlus, exiger, etat, verifierCle, decoderCle, appliquerClePersonnelle, cleExtensionActuelle, cleActive, monCode, cleMaj, accesApplication, majIcone, surMobile, genererCleExtension, registreCles, bannirCle: (cible, raison) => adminActif() ? bannirCle(cible, raison) : false, appliquerBanServeur: bannirCle, debannirCle, restreindreCle, bansLire, empreinteCle, identiteCle, appareilId, TEXTE_REGLEMENT, REGLEMENT_VERSION, reglementAccepte, ouvrirReglement, ouvrirPanneauBanni, genererClePersonnalisable: (options) => adminActif() ? genererCleExtension(null, options || {}) : '', modifierTexteCle: (cle, texte) => adminActif() ? modifierTexteCle(cle, texte) : '', texteClePropre, PRIX, PRIX_FAMILLE, PRIX_PASSAGE_PLUS_FAMILLE, PRIX_RETOUR_PLUS, prixPassage, promosLire, promoCreer, promoModifier, promoSupprimer, promoVerifier, appliquerCodePromo, promoActive, prixAvecPromo, prixAffiche, promoCodePour, essaiFamille3, evenementGratuitActif, journalSecurite, antiAbus, verifierCodeAdmin, adminActif, retirerCleLocale, deconnecterAdmin, marquerAdminLibre, noterConnexionAdmin, estCleAdmin, ESSAI_JOURS, nettoyerAnciensEtats, acheterMagasin, acheterAbonnement, acheterStripe, verifierAbonnementStripe, vientDuMagasin, vientDuGalaxy, paywallRequis, applicationDebloquee, applicationPayee, ouvrirPaywallApplication, payerApplication, verifierPaiementApplication, verifierAccesApplication, restaurerApplication, PRIX_APP, PRODUITS_MAGASIN };
+  window.SearcheePlus = { VERSION, appliquerVisibilitePlus, appliquerVisibiliteAdmin, exigerAdmin, ouvrirPlus, ouvrirPanneauCleExtension, estExtension, extensionDebloquee, estPlus, exiger, etat, verifierCle, decoderCle, appliquerClePersonnelle, cleExtensionActuelle, cleActive, monCode, cleMaj, accesApplication, majIcone, surMobile, genererCleExtension, registreCles, bannirCle: (cible, raison) => adminActif() ? bannirCle(cible, raison) : false, appliquerBanServeur: bannirCle, debannirCle, restreindreCle, bansLire, empreinteCle, identiteCle, appareilId, TEXTE_REGLEMENT, REGLEMENT_VERSION, reglementAccepte, ouvrirReglement, ouvrirPanneauBanni, genererClePersonnalisable: (options) => adminActif() ? genererCleExtension(null, options || {}) : '', modifierTexteCle: (cle, texte) => adminActif() ? modifierTexteCle(cle, texte) : '', texteClePropre, PRIX, PRIX_FAMILLE, PRIX_PASSAGE_PLUS_FAMILLE, PRIX_RETOUR_PLUS, prixPassage, promosLire, promoCreer, promoModifier, promoSupprimer, promoVerifier, appliquerCodePromo, promoActive, prixAvecPromo, prixAffiche, promoCodePour, essaiFamille3, evenementGratuitActif, journalSecurite, antiAbus, verifierCodeAdmin, adminActif, retirerCleLocale, deconnecterAdmin, marquerAdminLibre, noterConnexionAdmin, estCleAdmin, ESSAI_JOURS, nettoyerAnciensEtats, acheterMagasin, acheterAbonnement, acheterStripe, verifierAbonnementStripe, vientDuMagasin, vientDuGalaxy, surIPhone, paywallRequis, applicationDebloquee, applicationPayee, ouvrirPaywallApplication, payerApplication, verifierPaiementApplication, verifierAccesApplication, restaurerApplication, PRIX_APP, PRODUITS_MAGASIN };
 })();

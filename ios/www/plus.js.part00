@@ -17,7 +17,7 @@
    ItZzz (créateur) a l'accès complet gratuit par sa clé admin. */
 (() => {
   'use strict';
-  const VERSION = '4.9.18';
+  const VERSION = '4.9.19';
   const CLE = 'searchee-plus';
   const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -116,6 +116,8 @@
         { session_id: d.session_id, formule: cible, date: Date.now() });
       if (window.SearcheeAndroid?.ouvrirNavigateur)
         window.SearcheeAndroid.ouvrirNavigateur(d.url);
+      else if (window.SearcheeIOS?.ouvrirNavigateur)
+        window.SearcheeIOS.ouvrirNavigateur(d.url);
       else window.open(d.url, '_blank');
       toast('Payez sur la page Stripe, puis revenez dans Searchee : votre abonnement s’activera automatiquement.');
       return true;
@@ -191,9 +193,11 @@
   function accesApplication() { return lire(ACCES_APP, null); }
   function applicationPayee() {
     const a = accesApplication();
-    return !!(a && a.statut === 'paye'
+    return !!(a && ((a.statut === 'paye'
       && /^cs_[A-Za-z0-9_]+$/.test(String(a.session_id || ''))
-      && /^[0-9a-f]{64}$/.test(String(a.preuve || '')));
+      && /^[0-9a-f]{64}$/.test(String(a.preuve || '')))
+      || (a.statut === 'code'
+      && /^[0-9a-f]{64}$/.test(String(a.jeton || '')))));
   }
   function applicationDebloquee() {
     return adminActif() || applicationPayee();
@@ -201,8 +205,8 @@
   /* Le paywall ne concerne que l'installation Galaxy Store, sur
      mobile, tant que l'application n'est ni payée ni en admin. */
   function paywallRequis() {
-    return surMobile() && vientDuGalaxy() && !applicationDebloquee()
-      && etat().statut !== 'banni';
+    return surMobile() && (vientDuGalaxy() || surIPhone())
+      && !applicationDebloquee() && etat().statut !== 'banni';
   }
   function appliquerAccesPaye(sessionId, preuve) {
     if (!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId || ''))
@@ -223,6 +227,23 @@
     const base = window.SearcheeServeur?.base?.();
     if (!base) return true;
     try {
+      if (a.statut === 'code') {
+        const rc = await fetch(base + '/api/vente/iphone/verifier', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jeton: a.jeton }) });
+        const dc = await rc.json().catch(() => null);
+        if (dc?.ok && dc.valide) {
+          ecrire(ACCES_APP, { ...a, derniereVerification: Date.now() });
+          return true;
+        }
+        if (dc?.ok && dc.valide === false) {
+          ecrire(ACCES_APP, null);
+          if (surIPhone()) ouvrirPaywallApplication(
+            'Votre accès iPhone a été remboursé ou annulé : Searchee est de nouveau verrouillée.');
+          return false;
+        }
+        return true;
+      }
       const r = await fetch(base + '/api/vente/app/verifier', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ session_id: a.session_id, preuve: a.preuve }) });
@@ -234,7 +255,7 @@
       if (d?.ok && d.valide === false) {
         ecrire(ACCES_APP, null);
         journalSecurite('acces-application-revoque', d.raison || '');
-        if (vientDuGalaxy()) ouvrirPaywallApplication(
+        if (vientDuGalaxy() || surIPhone()) ouvrirPaywallApplication(
           'Votre paiement de l’application a été remboursé ou annulé : '
           + 'Searchee est de nouveau verrouillée. Vous pouvez la racheter '
           + 'pour ' + PRIX_APP + ', une seule fois.');
@@ -251,7 +272,8 @@
       const email = lire('searchee-abonne', {}).email || '';
       const r = await fetch(base + '/api/vente/app/checkout', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ consentement: true, source: 'app', email }) });
+        body: JSON.stringify({ consentement: true, source: 'app', email,
+          plateforme: surIPhone() ? 'iphone' : 'android' }) });
       const d = await r.json().catch(() => null);
       if (!d?.ok || !d.url || !d.session_id) {
         toast('Le paiement n’a pas pu démarrer. Réessayez dans un instant ; rien n’a été débité.');
@@ -261,6 +283,8 @@
         { session_id: d.session_id, date: Date.now() });
       if (window.SearcheeAndroid?.ouvrirNavigateur)
         window.SearcheeAndroid.ouvrirNavigateur(d.url);
+      else if (window.SearcheeIOS?.ouvrirNavigateur)
+        window.SearcheeIOS.ouvrirNavigateur(d.url);
       else window.open(d.url, '_blank');
       toast('Payez ' + PRIX_APP + ' sur la page Stripe, puis revenez dans Searchee : elle se débloquera automatiquement.');
       return true;
@@ -320,7 +344,9 @@
     p.innerHTML = `<div class="plus-boite plus-boite-cle" role="dialog" aria-modal="true" aria-labelledby="plus-paywall-titre">
       <div class="plus-cle-logo" aria-hidden="true">S</div>
       <h2 id="plus-paywall-titre">Searchee coûte ${PRIX_APP}, <em>une seule fois</em></h2>
-      <p><strong>Le téléchargement sur le Galaxy Store est gratuit, mais l’application est payante :</strong> à la première ouverture, elle coûte <strong>${PRIX_APP}, une seule fois</strong>. Sans ce paiement, elle reste verrouillée et inutilisable.</p>
+      <p>${surIPhone()
+        ? `<strong>Sur iPhone, l’application coûte ${PRIX_APP}, une seule fois, comme sur Android :</strong> sans paiement — ou sans code personnel SEARCHEE-100 / code d’accès obtenu sur getsearchee.pages.dev — elle reste verrouillée et inutilisable.`
+        : `<strong>Le téléchargement sur le Galaxy Store est gratuit, mais l’application est payante :</strong> à la première ouverture, elle coûte <strong>${PRIX_APP}, une seule fois</strong>. Sans ce paiement, elle reste verrouillée et inutilisable.`}</p>
       <p>Après le paiement : <strong>recherches illimitées</strong>, sans publicité, sans abonnement obligatoire. Il n’y a <strong>pas d’essai gratuit pour l’application</strong>. Searchee Plus (${PRIX}/mois après 7 jours gratuits) reste un abonnement <em>optionnel</em>, proposé ensuite dans l’application.</p>
       <p class="plus-cle-message" data-plus-paywall-message aria-live="polite">${messageInitial || ''}</p>
       <div class="plus-cle-ligne">
@@ -384,9 +410,32 @@
        gratuitement. Une clé Plus, une sous-clé Plus Famille, un code
        promo ou une clé admin générée sont refusés ici, même valides
        pour l'abonnement. */
-    const validerCode = () => {
+    const validerCode = async () => {
       const champ = p.querySelector('[data-plus-paywall-code]');
-      const valeur = champ?.value || '';
+      const valeur = (champ?.value || '').trim();
+      const jetonPerso = (valeur.match(/[0-9a-f]{64}/i) || [])[0]?.toLowerCase();
+      if (/^SEARCHEE[-_ ]?100$/i.test(valeur)) {
+        dire('SEARCHEE-100 se saisit sur getsearchee.pages.dev, dans la carte iPhone : vous y recevrez votre code personnel à coller ici. Il ne sera consommé qu’une seule fois.', true);
+        return;
+      }
+      if (jetonPerso && !verifierCodeAdmin(valeur)) {
+        dire('Vérification de votre code personnel auprès du serveur…');
+        const base = window.SearcheeServeur?.base?.();
+        try {
+          const r = await fetch(base + '/api/vente/iphone/verifier', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ jeton: jetonPerso }) });
+          const d = await r.json().catch(() => null);
+          if (d?.ok && d.valide) {
+            ecrire(ACCES_APP, { statut: 'code', jeton: jetonPerso,
+              date: Date.now(), derniereVerification: Date.now() });
+            apresDeblocage('Code accepté : Searchee est débloquée.');
+            return;
+          }
+        } catch {}
+        dire('Ce code personnel est invalide ou expiré. Reprenez le lien reçu après votre paiement ou avec SEARCHEE-100 sur le site.', true);
+        return;
+      }
       if (verifierCodeAdmin(valeur)) {
         marquerAdminLibre(valeur);
         ecrire(CLE, { statut: 'cle', debut: Date.now(), source: 'cle-acces' });
@@ -397,7 +446,7 @@
           champ.classList.add('plus-cle-secoue');
           setTimeout(() => champ.classList.remove('plus-cle-secoue'), 450); }
         dire('Ce code ne débloque pas l’application. Seul le paiement de '
-          + PRIX_APP + ' — ou le code du créateur — ouvre Searchee.', true);
+          + PRIX_APP + ', votre code personnel du site, SEARCHEE-100 sur le site — ou le code du créateur — ouvre Searchee.', true);
       }
     };
     p.querySelector('[data-plus-paywall-code-valider]')?.addEventListener('click', validerCode);
@@ -454,7 +503,8 @@
   }
   /* Achat Plus : app mobile uniquement (pont natif présent).
      Extension/web : aucun bouton d'achat, seulement la clé. */
-  function surMobile() { return typeof window !== 'undefined' && !!window.SearcheeAndroid; }
+  function surMobile() { return typeof window !== 'undefined' && !!(window.SearcheeAndroid || window.SearcheeIOS); }
+  function surIPhone() { return typeof window !== 'undefined' && !!window.SearcheeIOS; }
   /* Clé personnelle générée dans l'app mobile après l'achat, à entrer
      dans l'extension. Contrôle local par somme de contrôle, plus
      vérification par le magasin/serveur quand ils sont reliés. */
@@ -814,7 +864,7 @@
   const TEXTE_REGLEMENT = (Array.isArray(lire('searchee-textes-admin', {}).reglement)
     && lire('searchee-textes-admin', {}).reglement.length)
     ? lire('searchee-textes-admin', {}).reglement : [
-    'Sur le Galaxy Store, le téléchargement de Searchee est gratuit mais l’application est payante : 0,99 € une seule fois à la première ouverture, sans essai gratuit pour l’application. Sans ce paiement, elle reste verrouillée. Après paiement, les recherches sont illimitées et l’abonnement Plus reste optionnel. En téléchargement direct, l’application est payée avant le téléchargement.',
+    'Sur le Galaxy Store, le téléchargement de Searchee est gratuit mais l’application est payante : 0,99 € une seule fois à la première ouverture, sans essai gratuit pour l’application. Sans ce paiement, elle reste verrouillée. Après paiement, les recherches sont illimitées et l’abonnement Plus reste optionnel. En téléchargement direct Android et sur iPhone (installation via AltStore Classic), l’application est payée 0,99 € une seule fois sur le site avant l’installation. L’extension ordinateur est incluse avec Searchee Plus.',
     'Votre abonnement et votre clé sont personnels : ne partagez pas votre clé et ne la revendez pas.',
     'L’extension ordinateur est réservée aux abonnés Searchee Plus : elle fonctionne avec votre clé personnelle. Sans abonnement Plus Famille, votre clé vaut pour 1 téléphone (plus l’extension sur votre ordinateur). Plus Famille vaut pour 4 appareils.',
     'Une clé ne peut être activée qu’une fois toutes les 48 heures, pour éviter les abus. La clé admin de ItZzz est illimitée en appareils : chaque nouvel appareil connecté en admin lui envoie une alerte de confirmation.',
@@ -824,7 +874,7 @@
     'Si vous êtes abonné Plus Famille et que vous revenez à Plus, vous payez 0,01 € le premier mois, puis 0,99 €/mois ensuite.',
     'Des codes promo peuvent exister : pourcentage, euros offerts ou mois offert, pour Plus ou Plus Famille, avec une durée et un nombre d’utilisations limités. Un seul code à la fois, le prix recalculé est affiché avant de valider.',
     'Avec Plus Famille, la personne qui paie reçoit la clé principale et peut inviter jusqu’à 4 appareils au total avec des sous-clés d’invitation ; chaque membre garde son prénom et ses propres paramètres.',
-    'Toute la famille n’est pas sur Samsung, et ce n’est pas un problème : sur Samsung, l’application se prend sur le Galaxy Store ; sur un autre Android, elle se télécharge directement sur getsearchee.pages.dev (avec le guide d’installation). Le membre invité entre ensuite sa sous-clé dans l’application, Menu → Mon abonnement → Clé d’accès. L’abonnement ne se prend jamais sur le site, seulement dans l’application.',
+    'Toute la famille n’a pas le même téléphone, et ce n’est pas un problème : sur Samsung, l’application se prend sur le Galaxy Store ; sur un autre Android, elle se télécharge directement sur getsearchee.pages.dev ; sur iPhone, elle s’installe depuis le même site via AltStore Classic (0,99 € une seule fois, comme sur Android). Le membre invité entre ensuite sa sous-clé dans l’application, Menu → Mon abonnement → Clé d’accès. L’abonnement ne se prend jamais sur le site, seulement dans l’application.',
     'Retirer un membre Plus Famille bannit sa sous-clé ; sans serveur, le retrait prend effet sur les appareils où la liste des bans est à jour.',
     'Une promotion peut être désactivée ou se terminer à sa date de fin ; un code déjà utilisé ne se réutilise pas au-delà de sa limite.',
     'Une clé bannie ou restreinte par l’administrateur ne peut plus être utilisée.',
@@ -1278,9 +1328,9 @@
   const SITE_TELECHARGEMENT = 'https://getsearchee.pages.dev';
   const TEXTE_FAMILLE_NON_SAMSUNG = 'Pas sur Samsung ? Aucun problème : '
     + 'vos proches sur Samsung obtiennent Searchee sur le Galaxy Store, '
-    + 'et ceux qui sont sur un autre Android (Pixel, Xiaomi, Honor, '
+    + 'ceux qui sont sur un autre Android (Pixel, Xiaomi, Honor, '
     + 'Oppo…) téléchargent l’application directement sur '
-    + 'getsearchee.pages.dev, avec le guide d’installation. Ensuite, '
+    + 'getsearchee.pages.dev, et ceux qui sont sur iPhone l’installent depuis le même site via AltStore Classic (0,99 € une seule fois). Ensuite, '
     + 'dans l’application, Menu → Mon abonnement → Clé d’accès : ils '
     + 'entrent la sous-clé d’invitation que vous leur envoyez, et '
     + 'Plus Famille est actif chez eux. L’abonnement ne se prend '
@@ -1363,7 +1413,7 @@
           <li>Revenez ici et collez la clé ci-dessus.</li>
         </ol>
         <p>Elle débloque l’extension et y transfère votre abonnement, votre prénom et vos paramètres du téléphone.</p>
-        <p>Vous n’avez pas encore l’application sur votre téléphone ? Sur Samsung, elle se télécharge gratuitement sur le Galaxy Store, puis coûte 0,99 € une seule fois à la première ouverture (sans paiement, elle reste verrouillée). Sur un autre Android, téléchargez-la directement sur <a href="https://getsearchee.pages.dev" target="_blank" rel="noopener">getsearchee.pages.dev</a> : l’abonnement se prend ensuite dans l’application, jamais sur le site. En Plus Famille, saisissez la sous-clé d’invitation reçue dans Menu → Mon abonnement → Clé d’accès.</p>
+        <p>Vous n’avez pas encore l’application sur votre téléphone ? Sur Samsung, elle se télécharge gratuitement sur le Galaxy Store, puis coûte 0,99 € une seule fois à la première ouverture (sans paiement, elle reste verrouillée). Sur un autre Android, téléchargez-la directement sur <a href="https://getsearchee.pages.dev" target="_blank" rel="noopener">getsearchee.pages.dev</a> ; sur iPhone, installez-la depuis le même site via AltStore Classic (0,99 € une seule fois). L’abonnement se prend ensuite dans l’application, jamais sur le site. En Plus Famille, saisissez la sous-clé d’invitation reçue dans Menu → Mon abonnement → Clé d’accès.</p>
       </details>
     </div>`;
     document.body.appendChild(p);
@@ -1451,30 +1501,4 @@
         <h3>Accès à l’application — ${PRIX_APP}, une seule fois</h3>
         ${applicationPayee()
           ? `<p class="plus-cle-succes" role="status">Application payée et débloquée sur cet appareil.</p>
-        <p>Conservez votre <strong>référence d’achat</strong> : elle vous servira à restaurer l’accès après une réinstallation ou un changement de téléphone, sans repayer.</p>
-        <div class="plus-cle-ligne"><input type="text" readonly value="${accesApplication().session_id}" data-plus-acces-reference aria-label="Référence d’achat de l’application">
-        <button type="button" data-plus-acces-copier>Copier ma référence d’achat</button></div>`
-          : adminActif()
-            ? '<p>Accès créateur : application débloquée gratuitement.</p>'
-            : vientDuGalaxy()
-              ? `<p>Sur le Galaxy Store, le téléchargement est gratuit mais l’application coûte <strong>${PRIX_APP}, une seule fois</strong>, à la première ouverture. Sans paiement, elle reste verrouillée. Pas d’essai gratuit pour l’application ; Plus reste optionnel.</p>
-        <div class="plus-cle-ligne"><button type="button" class="plus-principal" data-plus-acces-payer>Payer ${PRIX_APP} et débloquer Searchee</button></div>`
-              : '<p>Application déjà payée avant le téléchargement : rien à repayer ici.</p>'}
-      </section>` : ''}
-      <ul class="plus-avantages">${AVANTAGES.map((a) => `<li>${a}</li>`).join('')}</ul>
-      <table class="plus-table"><thead><tr><th></th><th>Gratuit</th><th>Plus</th></tr></thead>
-      <tbody>${TABLE.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>
-      ${mobile ? (cleExtension ? `<section class="plus-cle" aria-label="Votre clé pour l’extension">
-        <h3>Votre clé pour l’extension ordinateur</h3>
-        <p>L’extension ordinateur est <strong>incluse avec votre abonnement Plus</strong>. Saisissez cette clé dans Searchee Plus sur votre ordinateur : elle débloque l’extension et y transfère votre abonnement, votre prénom, tous vos paramètres du téléphone, vos comptes de messagerie et vos réponses préparées. Ne la partagez pas, elle est personnelle.</p>
-        <div class="plus-cle-ligne"><input type="password" readonly value="${cleExtension}" data-plus-cle-extension aria-label="Clé pour l’extension">
-        <button type="button" class="plus-principal" data-plus-cle-copier>Copier la clé</button></div>
-        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
-      </section>` : (!actif ? `<section class="plus-cle" aria-label="Extension pour ordinateur incluse avec Plus">
-        <h3>Extension pour ordinateur — incluse avec Plus</h3>
-        <p>L’extension Chrome est <strong>réservée aux abonnés Searchee Plus</strong> : Searchee sur votre téléphone <em>et</em> sur votre PC, avec vos paramètres, vos favoris et votre messagerie qui suivent grâce à votre clé personnelle.</p>
-        <p class="lien-extension-pc"><button type="button" class="btn-extension-pc" data-plus-extension-pc>Télécharger l’extension pour ordinateur</button></p>
-      </section>` : ''))
-      : `<section class="plus-cle" aria-label="Acheter sur mobile">
-        <h3>Acheter sur mobile</h3>
-        <p>L’achat de Searchee Plus se fait <strong>uniquement dans l’application mobile</strong> Searchee, sur votre téléphone. Une fois abonné, l’application vous donn
+        <p>Conservez votre <strong>référence d’achat</strong> : 

@@ -1,6 +1,6 @@
 # Searchee iOS — vraie app iPhone (coquille Swift + WKWebView)
 
-Version alignée sur l'extension/Android : **4.9.18** (lue dans
+Version alignée sur l'extension/Android : **4.9.19** (lue dans
 `extension/manifest.json` par `generer-projet.py`).
 
 ## Principe
@@ -71,3 +71,10 @@ l'IPA non signé AltStore sur `macos-14`, sans signature ni secret.
 - **Cookies fetch** : `fetchPlateforme` (URLSession) et la WKWebView
   ont des pots de cookies séparés ; la session connectée vit dans la
   WKWebView (visites invisibles), comme prévu pour la messagerie.
+
+## Push iOS en un seul commit (éviter les autorisations répétées)
+Préparer localement les fichiers modifiés (gros fichiers découpés en
+`.partNN` de 90 000 octets dans `ios-repo/`), écrire le manifeste
+NUL-délimité des chemins relatifs, puis UN seul appel :
+`/opt/hatch/bin/github push-files --owner getsearchee --repo searchee-ios --branch main --message "Searchee X.Y.Z" --source-dir ~/workspace/searchee/ios-repo --paths-file <manifeste>`
+Ne jamais pousser fichier par fichier via call-tool (une autorisation par fichier).
