@@ -1,0 +1,42 @@
+name: Searchee iOS
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+jobs:
+  ipa-altstore:
+    name: IPA non signé AltStore Classic
+    runs-on: macos-14
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassembler les gros fichiers
+        run: |
+          cat ios/assets.tar.gz.b64.part* > ios/assets.tar.gz.b64
+          cat ios/www/admin.js.part* > ios/www/admin.js
+          cat ios/www/app.js.part* > ios/www/app.js
+          cat ios/www/i18n.js.part* > ios/www/i18n.js
+          cat ios/www/moteur.js.part* > ios/www/moteur.js
+          cat ios/www/plus.js.part* > ios/www/plus.js
+          cat ios/www/searchee-ai.js.part* > ios/www/searchee-ai.js
+          cat ios/www/style.css.part* > ios/www/style.css
+      - name: Restaurer les assets binaires
+        run: base64 -D ios/assets.tar.gz.b64 | tar -xz -C ios
+      - name: Régénérer le projet Xcode
+        run: python3 generer-projet.py
+        working-directory: ios
+      - name: Compiler Release sans signature
+        run: |
+          xcodebuild -project Searchee.xcodeproj -scheme Searchee -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+        working-directory: ios
+      - name: Empaqueter Searchee.ipa
+        run: |
+          mkdir -p /tmp/Payload
+          cp -R /tmp/derived/Build/Products/Release-iphoneos/Searchee.app /tmp/Payload/
+          cd /tmp && zip -qry Searchee.ipa Payload && ls -lh Searchee.ipa
+      - uses: actions/upload-artifact@v4
+        with: {name: Searchee-ipa-altstore, path: /tmp/Searchee.ipa}
+      - name: Publier la release AltStore
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('extension/manifest.json'))['version'])")
+          gh release create "v$VERSION" /tmp/Searchee.ipa --title "Searchee $VERSION" --notes "IPA non signé pour AltStore Classic" --latest || gh release upload "v$VERSION" /tmp/Searchee.ipa --clobber
