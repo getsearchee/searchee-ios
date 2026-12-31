@@ -1,0 +1,278 @@
+ock: 'start' });
+      }));
+    contenu.querySelectorAll('[data-carte-zoom]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!vueCarte) return;
+        vueCarte.zoom = Math.max(8, Math.min(16,
+          vueCarte.zoom + Number(b.dataset.carteZoom)));
+        rendreCarte();
+      }));
+    const zoneOsm = contenu.querySelector('[data-carte-osm]');
+    if (zoneOsm && vueCarte) {
+      let depart = null;
+      zoneOsm.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        depart = { x: e.clientX, y: e.clientY };
+      });
+      zoneOsm.addEventListener('pointerup', (e) => {
+        if (!depart) return;
+        const rect = zoneOsm.getBoundingClientRect();
+        const dx = (e.clientX - depart.x) / rect.width * 3;
+        const dy = (e.clientY - depart.y) / rect.height * 2;
+        depart = null;
+        if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+        const c = projCarte(vueCarte.lat, vueCarte.lon, vueCarte.zoom);
+        const nouveau = deprojCarte(c.x - dx, c.y - dy, vueCarte.zoom);
+        vueCarte.lat = nouveau.lat; vueCarte.lon = nouveau.lon;
+        rendreCarte();
+      });
+    }
+    contenu.querySelectorAll('[data-carte-favori]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const it = ficheCarte && cleLieuCarte(ficheCarte) === b.dataset.carteFavori
+          ? ficheCarte : liste.find((x) => cleLieuCarte(x) === b.dataset.carteFavori);
+        if (it) { basculerFavoriLieu(it); rendreCarte(); }
+      }));
+    contenu.querySelector('[data-carte-retour]')?.addEventListener('click', () => {
+      ficheCarte = null; rendreCarte();
+    });
+    contenu.querySelector('[data-carte-form]').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      sauverReglagesCarte({ ville: String(data.get('ville') || '').trim().slice(0, 60),
+        rayon: String(Math.max(1, Math.min(200, Number(data.get('rayon')) || 30))),
+        latitude: null, longitude: null });
+      try { localStorage.removeItem('searchee-carte-vg-cache');
+        localStorage.removeItem('searchee-carte-magasins-cache'); } catch {}
+      etatVgCarte = { items: [], message: '', chargement: false };
+      etatMagasinsCarte = { items: [], message: '', chargement: false };
+      ficheCarte = null;
+      rendreCarte(); chargerCarte();
+    });
+    contenu.querySelector('[data-carte-position]').addEventListener('click', (e) => {
+      // Position actuelle : autorisation demandée seulement ici, au
+      // touche explicite, jamais à l'ouverture de la Carte.
+      // 1) dernière position en cache : carte tout de suite.
+      // 2) basse précision rapide (2,5 s max, cache système 10 min).
+      // 3) haute précision seulement si besoin (5 s max), en fond.
+      // Délai total borné : jamais d'attente de 8 s sans rien voir.
+      const boutonPosition = e.currentTarget;
+      boutonPosition.disabled = true;
+      boutonPosition.textContent = 'Position…';
+      let cleChargee = '', meilleurePrecision = Infinity, appliquee = false;
+      const appliquer = (latitude, longitude, precision) => {
+        garderPositionCarte(latitude, longitude, precision);
+        sauverReglagesCarte({ latitude, longitude });
+        appliquee = true;
+        if (precision) meilleurePrecision = Math.min(meilleurePrecision, precision);
+        const cle = latitude.toFixed(3) + '|' + longitude.toFixed(3);
+        rendreCarte();
+        if (cle !== cleChargee) {
+          cleChargee = cle;
+          try { localStorage.removeItem('searchee-carte-magasins-cache'); } catch {}
+          chargerCarte();
+        }
+      };
+      const cache = dernierePositionCarte();
+      if (cache) appliquer(cache.latitude, cache.longitude, cache.precision);
+      if (!navigator.geolocation) {
+        if (!appliquee) {
+          etatMagasinsCarte.message = 'Position indisponible sur cet appareil : écrivez votre ville.';
+          rendreCarte();
+        }
+        return;
+      }
+      let fini = false;
+      const garde = setTimeout(() => { fini = true; }, 8000);
+      const terminer = () => { fini = true; clearTimeout(garde); };
+      const echec = () => {
+        terminer();
+        if (appliquee) return; // cache déjà affiché : on le garde, sans blabla
+        etatMagasinsCarte.message = 'Position non autorisée ou indisponible : écrivez votre ville, la carte fonctionnera de la même manière. Vous pourrez autoriser la position plus tard dans les réglages du téléphone.';
+        rendreCarte();
+      };
+      const precise = () => {
+        if (fini || meilleurePrecision <= 80) { terminer(); return; }
+        navigator.geolocation.getCurrentPosition((pos) => {
+          if (fini) return;
+          appliquer(pos.coords.latitude, pos.coords.longitude,
+            pos.coords.accuracy);
+          terminer();
+        }, echec, { timeout: 5000, maximumAge: 0, enableHighAccuracy: true });
+      };
+      navigator.geolocation.getCurrentPosition((pos) => {
+        if (fini) return;
+        appliquer(pos.coords.latitude, pos.coords.longitude,
+          pos.coords.accuracy);
+        precise();
+      }, (err) => {
+        if (err?.code === 1) echec(); // refus : ne pas redemander
+        else precise();
+      }, { timeout: 2500, maximumAge: 600000, enableHighAccuracy: false });
+    });
+  }
+
+  const fetchCarte = async (url, options = {}, delai = 10000) => {
+    const ctrl = new AbortController();
+    const minuteur = setTimeout(() => ctrl.abort(), delai);
+    try {
+      return await fetch(url, { credentials: 'omit', ...options, signal: ctrl.signal });
+    } finally { clearTimeout(minuteur); }
+  };
+  const repeindreCarte = () => {
+    if (!panneau.hidden && contenu.querySelector('.carte-vue') && !ficheCarte) rendreCarte();
+  };
+
+  /* Centre de recherche : position touchée par l'utilisateur, sinon
+     ville géocodée (OpenStreetMap/Nominatim, mis en cache). */
+  async function centreCarte() {
+    const r = reglagesCarte();
+    if (r.latitude && r.longitude)
+      return { latitude: Number(r.latitude), longitude: Number(r.longitude) };
+    const ville = String(r.ville || '').trim();
+    if (!ville) return dernierePositionCarte();
+    const cache = lire('searchee-carte-centre', null);
+    if (cache?.ville === ville && cache.latitude) return cache;
+    try {
+      const rep = await fetchCarte('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q='
+        + encodeURIComponent(ville));
+      const data = rep.ok ? await rep.json() : [];
+      if (data[0]) {
+        const centre = { ville, latitude: Number(data[0].lat),
+          longitude: Number(data[0].lon) };
+        try { localStorage.setItem('searchee-carte-centre', JSON.stringify(centre)); } catch {}
+        return centre;
+      }
+    } catch { /* ville introuvable : message honnête ci-dessous */ }
+    return null;
+  }
+
+  /* Magasins fixes réels via OpenStreetMap (Overpass) : seconde
+     main, dépôt-vente, Emmaüs, ressourceries, friperies, brocantes.
+     Aucun magasin inventé, horaires seulement si référencés. */
+  async function chargerMagasins() {
+    const rayon = Number(reglagesCarte().rayon) > 0 ? Number(reglagesCarte().rayon) : 30;
+    const centre = await centreCarte();
+    if (!centre) {
+      etatMagasinsCarte = { items: [], chargement: false, message: '' };
+      repeindreCarte(); return;
+    }
+    const cle = '4.8.7|' + centre.latitude.toFixed(3) + '|' + centre.longitude.toFixed(3) + '|' + rayon;
+    const cache = lire('searchee-carte-magasins-cache', null);
+    if (cache?.cle === cle && Date.now() - cache.quand < 6 * 3600 * 1000) {
+      etatMagasinsCarte = { items: cache.items || [], message: '', chargement: false };
+      repeindreCarte(); return;
+    }
+    etatMagasinsCarte = { ...etatMagasinsCarte, chargement: true, message: '' };
+    repeindreCarte();
+    const metres = Math.round(rayon * 1000);
+    const autour = `(around:${metres},${centre.latitude},${centre.longitude})`;
+    const requete = `[out:json][timeout:25];(`
+      + `nwr["shop"~"^(second_hand|charity|antiques|pawnbroker)$"]${autour};`
+      + `nwr["name"~"Emmaüs|Emmaus|ressourcerie|dépôt-vente|depot-vente|seconde main|brocante|friperie|Easy Cash|Cash Converters|Au Vide Grenier",i]${autour};`
+      + `);out center tags 160;`;
+    try {
+      const rep = await fetchCarte('https://overpass-api.de/api/interpreter',
+        { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'data=' + encodeURIComponent(requete) }, 30000);
+      if (!rep.ok) throw new Error('overpass ' + rep.status);
+      const data = await rep.json();
+      const items = parseMagasinsOSM(data.elements || [], centre)
+        .filter((it) => it.distanceKm == null || it.distanceKm <= rayon).slice(0, 120);
+      etatMagasinsCarte = { items, chargement: false,
+        message: items.length
+          ? `${items.length} magasin(s) seconde main, dépôt-vente, Emmaüs et brocantes dans ${rayon} km.`
+          : '' };
+      try { localStorage.setItem('searchee-carte-magasins-cache',
+        JSON.stringify({ cle, quand: Date.now(), items })); } catch {}
+    } catch {
+      etatMagasinsCarte = { items: etatMagasinsCarte.items, chargement: false,
+        message: 'Magasins momentanément illisibles (réseau). Réessayez dans un instant.' };
+    }
+    repeindreCarte();
+  }
+
+  async function chargerVideGreniers() {
+    const r = reglagesCarte();
+    const ville = String(r.ville || '').trim();
+    if (!ville && !(r.latitude && r.longitude)) {
+      etatVgCarte = { items: [], chargement: false, message: '' };
+      repeindreCarte(); return;
+    }
+    const rayon = Number(r.rayon) > 0 ? Number(r.rayon) : 30;
+    const cle = '4.8.7|' + slugVilleCarte(ville) + '|' + rayon;
+    const cache = lire('searchee-carte-vg-cache', null);
+    if (cache?.cle === cle && Date.now() - cache.quand < 6 * 3600 * 1000) {
+      etatVgCarte = { items: cache.items || [], message: '', chargement: false };
+      repeindreCarte(); return;
+    }
+    etatVgCarte = { ...etatVgCarte, chargement: true, message: '' };
+    repeindreCarte();
+    const sources = sourcesBrocantes(ville).filter((s) => s.lecture);
+    const resultats = await Promise.all(sources.map(async (source) => {
+      try {
+        const reponse = await fetchCarte(source.url, {}, 8000);
+        if (!reponse.ok) return { source, items: [], souci: true };
+        const html = await reponse.text();
+        return { source, items: parseVideGreniers(html, source.nom, source.base),
+          souci: false };
+      } catch { return { source, items: [], souci: true }; }
+    }));
+    const trouves = resultats.flatMap((x) => x.items);
+    const aujourdhui = new Date(); aujourdhui.setHours(0, 0, 0, 0);
+    let items = fusionnerVideGreniers([trouves])
+      .filter((it) => it.distanceKm == null || it.distanceKm <= rayon)
+      .filter((it) => !it.date
+        || new Date(it.date + 'T23:59:59') >= aujourdhui)
+      .slice(0, 80);
+    /* Détails lus sur les fiches agendas (image, horaires, adresse,
+       entrée, exposants) puis affichés ici : aucun lien agenda. */
+    const aDetailler = items.filter((it) => it.url
+      && (!it.image || !it.horaires || !it.adresse)).slice(0, 14);
+    await Promise.all(aDetailler.map(async (it) => {
+      try {
+        const rep = await fetchCarte(it.url, {}, 8000);
+        if (!rep.ok) return;
+        const detail = parseDetailVideGrenier(await rep.text(), it.url);
+        for (const champ of ['image', 'horaires', 'adresse', 'description',
+          'entree', 'exposants'])
+          if (!it[champ] && detail[champ]) it[champ] = detail[champ];
+        if (detail.adresse && detail.adresse.length > (it.lieu || '').length)
+          it.lieu = detail.adresse;
+      } catch { /* fiche illisible : l'info de liste reste affichée */ }
+    }));
+    await geocoderItemsCarte(items); // points sur la carte
+    items = items.map(({ url, ...reste }) => reste); // jamais de lien agenda gardé
+    const weekEnd = items.filter((it) => estWeekEndCarte(it.date)).length;
+    etatVgCarte = { items, chargement: false,
+      message: items.length
+        ? `${weekEnd} vide-grenier(s) ce week-end, ${items.length} au total autour de ${ville || 'votre position'} (${rayon} km) : informations affichées ici.`
+        : '' };
+    try { localStorage.setItem('searchee-carte-vg-cache',
+      JSON.stringify({ cle, quand: Date.now(), items })); } catch {}
+    repeindreCarte();
+  }
+
+  function chargerCarte() {
+    chargerMagasins();
+    chargerVideGreniers();
+    const favs = favorisLieuxCarte();
+    if (favs.some((f) => f.latitude == null))
+      geocoderItemsCarte(favs).then((change) => {
+        if (!change) return;
+        try { localStorage.setItem('searchee-carte-favoris', JSON.stringify(favs)); } catch {}
+        repeindreCarte();
+      });
+  }
+
+  // Hors-ligne : favoris, enregistrés, panier et historique vivent sur
+  // l'appareil, donc consultables sans connexion. On le dit simplement.
+  const etatConnexion = () => {
+    if (navigator.onLine) return;
+    ouvrir('<p class="aide">Pas de connexion. Vos favoris, enregistrés, '
+      + 'panier et historique restent consultables sur cet appareil. '
+      + 'La recherche reprendra dès le retour du réseau.</p>');
+  };
+  window.addEventListener('offline', etatConnexion);
+})();
