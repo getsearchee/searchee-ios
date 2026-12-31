@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" href="./icons/icon32.png">
+<title>Searchee</title>
+<link rel="preload" href="./playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./ios.css">
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="./animations.css">
+<link rel="stylesheet" href="./extras.css">
+<link rel="stylesheet" href="./plus.css">
+<link rel="stylesheet" href="./admin.css">
+<link rel="stylesheet" href="./dev50.css">
+<link rel="stylesheet" href="./messagerie.css">
+</head>
+<body>
+<button type="button" class="btn-parametres" data-parametres aria-label="Paramètres" title="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg></button>
+<div class="accueil-actions-droite"><button type="button" id="btn-searchee-ai" class="btn-searchee-ai-accueil" aria-label="Ouvrir Searchee AI" title="Searchee AI — posez une question"><span class="logo-ia-s" aria-hidden="true">S</span><span class="logo-ia-texte">Searchee AI</span><span class="logo-ia-badge" aria-hidden="true">IA</span></button><button type="button" id="btn-codebarres" class="btn-codebarres-accueil" aria-label="Scanner un code-barres" title="Scanner un code-barres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5v14M8 5v14M11 5v14M15 5v14M17.5 5v14M20 5v14"/></svg><span>Code-barres</span></button></div>
+
+<main id="vue-recherche" class="page-accueil">
+  <button type="button" id="btn-liste-achat-accueil" class="btn-liste-achat-accueil" hidden>Ma liste d’achat <span class="liste-achat-dernier" data-liste-achat-dernier></span><span class="badge-liste-achat" data-liste-achat-badge>0</span></button>
+  <h1 class="titre-accueil" data-i18n="titre">Que <em>recherchez-vous</em><br>aujourd’hui&nbsp;?</h1>
+  <form id="form-recherche" class="form-recherche">
+    <div class="barre-recherche">
+      <svg class="loupe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+      <input id="q" type="search" autocomplete="off" enterkeyhint="search" minlength="2" maxlength="120"
+             placeholder="Table en bois, vélo de ville, manteau, machine à laver…" aria-label="Que recherchez-vous ?">
+      <button type="button" id="btn-vocal" class="btn-vocal-barre" aria-label="Recherche vocale" title="Recherche vocale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button class="bouton-rechercher" id="btn-chercher" type="submit" data-i18n="rechercher">Rechercher</button>
+    </div>
+    <p class="etat-recherche" id="etat-recherche" role="status"></p>
+    <div id="etapes-recherche" class="etapes-recherche" hidden aria-live="polite" aria-label="Avancement de la recherche">
+      <p class="etapes-titre">Recherche en cours</p>
+      <ol class="etapes-liste">
+        <li data-etape="1"><span class="etape-point"></span>Traitement de la demande</li>
+        <li data-etape="2"><span class="etape-point"></span>Recherche sur les sites</li>
+        <li data-etape="3"><span class="etape-point"></span>Tri des annonces</li>
+        <li data-etape="4"><span class="etape-point"></span>Vérification prix / photos</li>
+        <li data-etape="5"><span class="etape-point"></span>Sélection des meilleures</li>
+      </ol>
+      <div class="etapes-barre"><span id="etapes-barre-remplie"></span></div>
+    </div>
+  </form>
+  <section id="panneau-variantes" class="panneau-variantes" hidden aria-label="Préciser la recherche">
+    <h2 id="variantes-question" class="variantes-question"></h2>
+    <div id="variantes-options" class="variantes-options"></div>
+    <p class="aide variantes-aide">La recherche a déjà commencé en arrière-plan. Choisissez, ou appuyez sur Entrée pour tout voir.</p>
+  </section>
+  <button type="button" id="btn-mode-neuf" class="btn-mode-neuf" aria-pressed="false" data-i18n="neuf">Recherche neuf</button>
+  <nav class="listes-discretes" aria-label="Mon panier, mes enregistrés et mes favoris">
+    <button type="button" class="btn-liste-discret" data-voir-panier aria-label="Voir mon panier"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 3h2l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 7H6"/></svg> <span class="libelle-liste">Panier</span> <span class="compteur-liste" data-compteur-panier>0</span></button>
+    <button type="button" class="btn-liste-discret" data-voir-enregistres aria-label="Voir mes annonces enregistrées"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> <span class="libelle-liste">Enregistrés</span> <span class="compteur-liste" data-compteur-enregistres>0</span></button>
+    <button type="button" class="btn-liste-discret" data-voir-favoris aria-label="Voir mes favoris"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/></svg> <span class="libelle-liste">Favoris</span> <span class="compteur-liste" data-compteur-favoris>0</span></button>
+  </nav>
+
+  <section aria-label="Plateformes interrogées" class="ou-chercher">
+    <div class="ou-chercher-entete"><h2 data-i18n="ou">Où chercher&nbsp;?</h2><button type="button" id="btn-tout-recocher" class="btn-tout-recocher" data-tout-recocher data-i18n="partout">Chercher partout</button></div>
+    <p class="aide" id="aide-sites" role="status">Par défaut, tous les sites sont interrogés. Sélectionnez-en si vous souhaitez limiter la recherche.</p>
+    <div id="sites"></div>
+  </section>
+
+  <section id="section-alertes" aria-label="Mes alertes" class="section-accueil" hidden>
+    <h2 class="titre-section" data-i18n="alertes">Mes alertes</h2><button type="button" class="lien-accueil retour-section" data-accueil>← Retour à l’accueil</button>
+    <div id="liste-alertes" class="liste-cartes"></div>
+  </section>
+
+  <section id="section-recentes" aria-label="Recherches récentes" class="section-accueil" hidden>
+    <div class="recentes-entete"><h2 class="titre-section" data-i18n="recentes">Recherches récentes</h2><button type="button" id="btn-effacer-recentes" class="btn-effacer-recentes" data-effacer-recentes hidden>Tout effacer</button></div><button type="button" class="lien-accueil retour-section" data-accueil>← Retour à l’accueil</button>
+    <div id="recentes" class="liste-cartes"></div>
+  </section>
+
+  <p id="accueil-vide" class="accueil-vide">Saisissez ce que vous recherchez. Searchee compare les annonces et conserve les meilleures.</p>
+
+  <section id="section-panier" aria-label="Mon panier" class="section-accueil">
+    <h2 class="titre-section"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 3h2l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 7H6"/></svg> <span class="libelle-liste">Panier</span> <span class="compteur-liste" data-compteur-panier>0</span></h2><button type="button" class="lien-accueil retour-section" data-accueil>← Retour à l’accueil</button>
+    <p class="aide">Retrouvez ici les annonces neuves et d’occasion que vous avez choisies. L’achat s’effectue ensuite sur le site de chaque annonce.</p>
+    <p class="aide" id="panier-vide">Votre panier est vide pour le moment. Pour y ajouter une annonce, ouvrez-la en grand format, puis sélectionnez « Ajouter au panier ».</p>
+    <div class="panier-total" id="panier-total" role="status" aria-live="polite" hidden></div>
+    <div id="liste-panier" class="liste-panier"></div>
+  </section>
+
+  <section id="section-enregistres" aria-label="Mes enregistrés" class="section-accueil">
+    <h2 class="titre-section"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> <span class="libelle-liste">Enregistrés</span> <span class="compteur-liste" data-compteur-enregistres>0</span></h2><button type="button" class="lien-accueil retour-section" data-accueil>← Retour à l’accueil</button>
+    <p class="aide" id="enregistres-vide">Vous n’avez encore enregistré aucune annonce. Ouvrez une annonce, puis sélectionnez « Enregistrer » pour la retrouver ici.</p>
+    <div class="grille grille-favoris" id="liste-enregistres"></div>
+  </section>
+
+  <section id="section-favoris" aria-label="Mes favoris" class="section-accueil">
+    <h2 class="titre-section"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/></svg> <span class="libelle-liste">Favoris</span> <span class="compteur-liste" data-compteur-favoris>0</span></h2><button type="button" class="lien-accueil retour-section" data-accueil>← Retour à l’accueil</button>
+    <p class="aide" id="favoris-vide">Vous n’avez encore aucun favori. Ouvrez une annonce, puis sélectionnez « Favori » pour la retrouver ici.</p>
+    <div class="grille grille-favoris" id="liste-favoris"></div>
+  </section>
+</main>
+
+<main id="vue-resultats" class="page-resultats" hidden>
+  <button type="button" class="btn-accueil-fixe" data-accueil aria-label="Retour à l’accueil">← Retour à l’accueil</button>
+  <h1 id="titre-resultats" class="titre-resultats"></h1>
+  <p id="etapes-resultats" class="etapes-resultats" hidden role="status"></p>
+    <div class="resume" id="resume"></div>
+  <div class="description-produit" id="description-produit" hidden></div>
+  <section class="demande-searchee" aria-label="Demander à Searchee AI">
+    <h2 class="demande-titre">Demander à <em>Searchee AI</em></h2>
+    <p class="demande-aide">Une question sur ces annonces ?</p>
+    <div class="demande-rapides">
+      <button type="button" data-demande="Lequel est le meilleur ?">Lequel est le meilleur ?</button>
+      <button type="button" data-demande="Le moins cher ?">Le moins cher ?</button>
+      <button type="button" data-demande="La meilleure affaire ?">Meilleure affaire ?</button>
+      <button type="button" data-demande="Meilleur rapport qualité-prix ?">Rapport qualité-prix ?</button>
+      <button type="button" data-demande="Pour jouer ?">Pour jouer</button>
+      <button type="button" data-demande="Pour travailler ?">Pour travailler</button>
+      <button type="button" data-demande="Comparez les modèles présents">Comparer les modèles</button>
+    </div>
+    <form class="demande-form">
+      <input class="demande-champ" type="text" maxlength="160" placeholder="Ex. : lequel choisir pour moins de 200 € ?" aria-label="Votre question à Searchee">
+      <button type="submit">Demander</button>
+    </form>
+    <div class="demande-reponse" role="status"></div>
+  </section>
+  <div id="mefiance"></div>
+  <div id="inclure-aussi" class="inclure-aussi" hidden></div>
+  <section aria-label="Tri et filtres" class="filtres">
+    <label>Trier
+      <select id="filtre-tri" aria-label="Trier les annonces">
+        <option value="pertinence">Pertinence (meilleures affaires)</option>
+        <option value="prix-asc">Prix croissant</option>
+        <option value="prix-desc">Prix décroissant</option>
+        <option value="recent">Plus récentes</option>
+      </select>
+    </label>
+    <label>Prix min
+      <input id="filtre-prix-min" type="number" min="0" inputmode="numeric" placeholder="€" aria-label="Prix minimum en euros">
+    </label>
+    <label>Prix max
+      <input id="filtre-prix-max" type="number" min="0" inputmode="numeric" placeholder="€" aria-label="Prix maximum en euros">
+    </label>
+    <label id="filtre-etat-wrap">État
+      <select id="filtre-etat" aria-label="État de l’annonce">
+        <option value="">Tous</option>
+        <option value="neuf">Neuf</option>
+        <option value="comme-neuf">Comme neuf</option>
+        <option value="tres-bon">Très bon état</option>
+        <option value="bon">Bon état</option>
+        <option value="mauvais">Mauvais état</option>
+        <option value="reconditionne">Reconditionné</option>
+      </select>
+    </label>
+    <label id="filtre-recence-wrap">Publié
+      <select id="filtre-recence" aria-label="Date de publication">
+        <option value="">Toutes dates</option>
+        <option value="1">Aujourd’hui</option>
+        <option value="7">Moins de 7 jours</option>
+        <option value="30">Moins de 30 jours</option>
+        <option value="90">Moins de 3 mois</option>
+      </select>
+    </label>
+    <label>Livraison
+      <select id="filtre-livraison" aria-label="Livraison possible">
+        <option value="">Peu importe</option>
+        <option value="oui">Livraison possible</option>
+      </select>
+    </label>
+    <label id="filtre-edition-wrap" hidden>Édition / version
+      <select id="filtre-edition" aria-label="Édition ou version"><option value="">Toutes</option></select>
+    </label>
+    <span id="filtres-intelligents" class="filtres-intelligents"></span>
+    <button type="button" id="btn-filtres-reset" class="bouton-filtre">Tout effacer</button>
+    <button type="button" id="btn-creer-alerte" class="bouton-filtre">Créer une alerte</button>
+    <span class="aide" id="nb-annonces"></span>
+  </section>
+  <section aria-label="La sélection" class="bloc-selection">
+    <h2 class="titre-bloc">La sélection</h2>
+    <p class="aide" id="selection-aide"></p>
+    <div class="grille" id="selection"></div>
+  </section>
+  <h2 class="titre-bloc titre-toutes" id="titre-annonces">Toutes les annonces</h2>
+  <div id="annonces"></div>
+  <section aria-label="Autres catégories" class="bloc-categories" id="bloc-categories" hidden>
+    <h2 class="titre-bloc">Autres annonces</h2>
+    <div id="categories"></div>
+  </section>
+  <section aria-label="À regarder aussi" class="bloc-pepites" id="bloc-pepites" hidden>
+    <h2 class="titre-bloc">À regarder aussi</h2>
+    <p class="aide" id="pepites-aide"></p>
+    <div class="grille" id="pepites"></div>
+  </section>
+  <button type="button" id="btn-recherche-poussee" class="btn-poussee" aria-pressed="true" hidden>Recherche poussée</button>
+  <div class="ligne-accueil bas"><button type="button" id="btn-signaler" class="lien-accueil">Signaler un problème</button></div>
+  <form id="panneau-signaler" class="panneau-signaler" hidden>
+    <button type="button" id="btn-signaler-fermer" class="reglages-fermer photo-fermer" aria-label="Fermer">✕</button>
+    <p class="photo-titre">Signaler un problème</p>
+    <label>Résultat faux
+      <select id="signaler-resultat" aria-label="Résultat faux"></select></label>
+    <label>Problème
+      <select id="signaler-type" aria-label="Type de problème">
+        <option value="mauvais-produit">Pas le bon produit</option>
+        <option value="accessoire">Accessoire mélangé / mauvais volet</option>
+        <option value="bon-produit-mauvais-volet">Bon produit, mauvais volet</option>
+        <option value="hs">Hors service / pour pièces</option>
+        <option value="prix-suspect">Prix trop beau / suspect</option>
+        <option value="autre-modele">Autre modèle</option>
+        <option value="autre">Autre</option>
+      </select></label>
+    <label>Précisez si vous le souhaitez
+      <textarea id="signaler-texte" rows="3" maxlength="500" placeholder="Décrivez le problème…"></textarea></label>
+    <button type="submit" class="bouton-rechercher">Corriger</button>
+    <button type="button" id="btn-signaler-export" class="btn-poussee">Copier le rapport</button>
+    <p class="aide" id="signaler-message" role="status"></p>
+  </form>
+</main>
+
+<button type="button" id="btn-photo" class="btn-photo" aria-expanded="false" aria-label="Rechercher avec une photo"><svg class="icone-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg> Rechercher avec une photo</button>
+<nav class="modes-recherche" aria-label="Autres façons de chercher">
+  <button type="button" id="btn-lien" class="btn-mode-discret">Coller un lien</button>
+  <button type="button" id="btn-carte" class="btn-mode-discret">Carte</button>
+</nav>
+<div id="panneau-modes" class="panneau-photo" hidden role="dialog" aria-label="Autre recherche">
+  <button type="button" id="btn-modes-fermer" class="reglages-fermer photo-fermer" aria-label="Fermer">✕</button>
+  <div id="modes-contenu"></div>
+</div>
+<div id="panneau-photo" class="panneau-photo" hidden role="dialog" aria-label="Prix d’après votre photo">
+  <button type="button" id="btn-photo-fermer" class="reglages-fermer photo-fermer" aria-label="Fermer">✕</button>
+  <div id="photo-chargement" class="photo-chargement" hidden role="status" aria-label="Searchee AI analyse votre photo">
+    <span class="photo-ia-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.7 6.1L20 10l-6.3 1.9L12 18l-1.7-6.1L4 10l6.3-1.9L12 2z"/><path d="M19 15l.8 2.7L22.5 18.5l-2.7.8L19 22l-.8-2.7-2.7-.8 2.7-.8L19 15zM5 15l.7 2.3 2.3.7-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg></span>
+  </div>
+  <img id="apercu-photo" alt="Photo de l’objet" hidden>
+  <p class="aide" id="photo-message" role="status"></p>
+  <div class="photo-resultat" id="photo-resultat-direct" hidden></div>
+  <form id="photo-nom-form" class="photo-nom-form" hidden>
+    <label for="photo-nom">Saisissez le nom de l’objet pour afficher son prix :</label>
+    <div class="photo-nom-ligne">
+      <input id="photo-nom" type="text" maxlength="120" autocomplete="off" placeholder="Ex. : table en chêne, vélo de ville…">
+      <button type="submit" class="bouton-rechercher">Voir les prix</button>
+    </div>
+  </form>
+  <details class="vide-grenier" id="photo-liste-achat">
+    <summary class="vide-grenier-resume">Ma liste d'achat</summary>
+    <label class="champ-reglage"><span>Budget d'achat (€)</span>
+      <input id="vide-grenier-budget" type="number" min="0" inputmode="numeric" placeholder="200" aria-label="Budget d'achat en euros"></label>
+    <p class="aide" id="vide-grenier-etat" role="status"></p>
+    <div id="vide-grenier-liste"></div>
+    <form id="vide-grenier-form" class="photo-nom-ligne">
+      <input id="vide-grenier-nom" type="text" maxlength="80" placeholder="Objet repéré…" aria-label="Objet repéré">
+      <input id="vide-grenier-prix" type="number" min="0" inputmode="numeric" placeholder="Prix €" aria-label="Prix demandé en euros">
+      <button type="submit" class="bouton-filtre">Ajouter</button>
+    </form>
+  </details>
+  <input type="file" id="input-photo" accept="image/*" class="sr-only" aria-label="Prendre ou choisir une photo de l’objet">
+</div>
+<div id="panneau-achats" class="panneau-photo panneau-achats" hidden role="dialog" aria-label="Ma liste d’achat et mes achats">
+  <button type="button" id="btn-achats-fermer" class="reglages-fermer photo-fermer" aria-label="Fermer">✕</button>
+  <div id="achats-contenu"></div>
+</div>
+<script src="./i18n.js"></script>
+<script src="./ios.js"></script>
+<script src="./moteur.js"></script>
+<script src="./message.js"></script>
+<script src="./app.js"></script>
+<script src="./animations.js"></script>
+<script src="./extras.js"></script>
+<script src="./plus.js"></script>
+<script src="./admin.js"></script>
+<script src="./dev50.js"></script>
+<script src="./dev100.js"></script>
+<script src="./searchee-ai.js"></script>
+<script src="./messagerie.js"></script>
+<script src="./serveur.js"></script>
+</body>
+</html>
