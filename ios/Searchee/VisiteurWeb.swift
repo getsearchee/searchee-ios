@@ -28,7 +28,7 @@ final class VisiteurWeb: NSObject {
     func visiter(url: URL, delaiMs: Int, script: String,
                  satisfait: @escaping ([String: Any]) -> Bool,
                  completion: @escaping ([String: Any]) -> Void) {
-        let tache = { [weak self] in
+        let tache: () -> Void = { [weak self] in
             self?.executer(url: url, delaiMs: delaiMs, script: script,
                            satisfait: satisfait, completion: completion)
         }
