@@ -1,0 +1,1306 @@
+/* Searchee 4.1.1 — panneau admin avancé : les 25 outils approuvés.
+   Admin seulement (injecté dans le panneau développeur débloqué par
+   clé), sections repliées pour garder l'interface légère, tout est
+   local à l'appareil, rien n'est publié ni envoyé. La clé d'accès
+   secrète n'est jamais affichée ni lue ici. */
+(() => {
+  'use strict';
+  const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+  const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const CATS = [['principal', 'Principal'], ['jeux', 'Jeux'], ['accessoires', 'Accessoires'],
+    ['consommables', 'Consommables'], ['hs', 'HS / pour pièces'], ['pieces', 'Pièces'],
+    ['lots', 'Lots'], ['services', 'Services'], ['echanges', 'Échanges'],
+    ['voisins', 'Autres modèles'], ['exclu', 'Écarter']];
+
+  /* ---------- logique pure (testable) ---------- */
+  function luminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim()); if (!m) return null;
+    const n = parseInt(m[1], 16);
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(n >> 16 & 255) + 0.7152 * lin(n >> 8 & 255) + 0.0722 * lin(n & 255);
+  }
+  function contraste(a, b) {
+    const x = luminance(a), y = luminance(b);
+    if (x == null || y == null) return null;
+    return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 10) / 10;
+  }
+  function auditThemes(themes) {
+    return Object.entries(themes || {}).map(([id, th]) => {
+      const [bg, , , texte, dim, , accent] = th.vars;
+      const cTexte = contraste(texte, bg), cDim = contraste(dim, bg), cAccent = contraste(accent, bg);
+      return { id, nom: th.nom, cTexte, cDim, cAccent,
+        ok: cTexte >= 4.5 && cDim >= 3 && cAccent >= 3 };
+    });
+  }
+  function traductionsManquantes(dicts, langues) {
+    const ref = Object.keys(dicts?.fr || {});
+    const lignes = Object.entries(dicts || {}).filter(([l]) => l !== 'fr').map(([l, d]) => ({
+      langue: l, manquantes: ref.filter((k) => !(k in d)) }));
+    const sansDict = Object.keys(langues || {}).filter((l) => !(l in (dicts || {})));
+    return { reference: ref.length, lignes, sansDict };
+  }
+  function comparerAvantApres(avant, apres) {
+    const details = [];
+    for (const [url, de] of Object.entries(avant || {})) {
+      const vers = (apres || {})[url] || 'exclu';
+      if (de !== vers) details.push({ url, de, vers });
+    }
+    return details;
+  }
+  function annoncesDouteuses(liste, ctx = {}) {
+    return (liste || []).filter((a) => {
+      if (!a?.url) return false;
+      if (window.SearcheeMoteur?.annonceDouteusePrincipal) {
+        try { if (window.SearcheeMoteur.annonceDouteusePrincipal(a, ctx.q || '')) return true; } catch {}
+      }
+      if (ctx.prixHabituel && a.prix && a.prix < ctx.prixHabituel * 0.35) return true;
+      return !a.photo || a.prix == null;
+    });
+  }
+  function instantaneDonnees(store) {
+    const donnees = {};
+    for (const k of Object.keys(store)) {
+      if (!k.startsWith('searchee-')) continue;
+      if (k === 'searchee-admin-sauvegardes' || k === 'searchee-admin-cles') continue;
+      donnees[k] = store[k];
+    }
+    return donnees;
+  }
+  /* ---------- Assistant admin IA : recherche intelligente ----------
+     Demande en langage naturel (« comment je ban quelqu'un ? »),
+     réponse en étapes + bouton vers le bon outil. 100 % local,
+     aucun envoi, aucune clé API. Synonymes, fautes de frappe et
+     questions de suivi (« et pour déban ? ») compris. */
+  const ADMIN_AI_SUJETS = [
+    { id: 'bannir', titre: 'Bannir quelqu’un (une clé)',
+      mots: 'ban bannir bannissement bloquer quelquun personne utilisateur cle abus spam tricheur exclure virer sanction',
+      cible: 'registre des clés|bannir',
+      etapes: ['Ouvrez « Registre des clés : usages, bans, restrictions ».',
+        'Sélectionnez « Voir toutes les clés et leurs usages » pour retrouver la clé (prénom, activations, téléphones vus).',
+        'Sélectionnez « Bannir » sur sa ligne. Ou, si vous disposez de la clé, collez-la dans « Bannir une clé » (champ masqué, seule son empreinte est conservée) puis « Bannir cette clé ».',
+        'Pour propager le bannissement sur vos autres appareils : « Exporter la liste des bans », puis « Importer ces bans » sur chaque appareil. Avec le serveur déployé, le ban vaut partout.'],
+      note: 'Sans serveur, le ban vaut sur cet appareil et ceux où vous importez la liste. Ne collez jamais une clé dans cette question : utilisez le champ masqué de l’outil.' },
+    { id: 'debannir', titre: 'Débannir une clé',
+      mots: 'deban debannir debloquer pardon retablir reautoriser enlever ban retirer ban',
+      cible: 'registre des clés|bannir',
+      etapes: ['Ouvrez « Registre des clés : usages, bans, restrictions ».',
+        'Sélectionnez « Voir toutes les clés et leurs usages » : la clé bannie est marquée « BANNIE ».',
+        'Sélectionnez « Débannir » sur sa ligne.'] },
+    { id: 'restreindre', titre: 'Restreindre une clé (limites, anti-spam)',
+      mots: 'restreindre restriction limite limiter anti spam 48 heures activations telephones max desactiver date fin cle',
+      cible: 'registre des clés|restreindre',
+      etapes: ['Ouvrez « Registre des clés » puis « Voir toutes les clés et leurs usages ».',
+        'Sélectionnez « Restreindre » sur la clé choisie.',
+        'Réglez les activations maximales, anti-spam (heures entre activations, 48 par défaut), téléphones max et/ou date de désactivation. Vide = pas de limite.',
+        'Sélectionnez « Appliquer la restriction à la clé choisie ».'] },
+    { id: 'creer-cle', titre: 'Créer une clé (Plus, Plus Famille, essai)',
+      mots: 'creer generer cle plus famille essai donner offrir acces abonnement gratuit personne ami duree appareils prenom',
+      cible: 'générer une clé|créer une clé|clé personnalisable|générateur',
+      etapes: ['En haut du panneau, sélectionnez « Créer une clé » (ou accédez au générateur).',
+        'Choisissez le type (Plus, Plus Famille ou essai), la durée en jours (0 = sans fin), le nombre d’appareils (0 = illimités) et le prénom si vous le souhaitez.',
+        'Sélectionnez « Générer la clé », puis « Copier » ou « Partager » pour l’envoyer à la personne.',
+        'La personne colle la clé dans Mon abonnement, sur son téléphone.'],
+      note: 'Une clé Admin demande en plus de saisir à nouveau votre code admin, à chaque génération.' },
+    { id: 'cle-admin', titre: 'Créer une clé Admin',
+      mots: 'cle admin administrateur panneau acces total code re-saisie generer',
+      cible: 'générer une clé|créer une clé|clé personnalisable|générateur',
+      etapes: ['Au générateur de clé, choisissez le type « Admin (panneau admin + abonnement) ».',
+        'Saisissez à nouveau votre code admin dans le champ prévu (obligatoire seulement pour une clé Admin, jamais conservé).',
+        'Générez la clé, puis copiez-la ou partagez-la. Qui la reçoit a le panneau admin et l’abonnement.'],
+      note: 'À ne donner qu’à une personne de confiance totale.' },
+    { id: 'cles-lot', titre: 'Générer des clés en lot',
+      mots: 'lot plusieurs cles quantite masse liste historique date fin precise',
+      cible: 'clés en lot',
+      etapes: ['Réglez d’abord le type, le prénom et les appareils dans le générateur.',
+        'Ouvrez « Clés en lot, QR, date précise, liste », choisissez la quantité et, si besoin, une date de fin précise.',
+        'Sélectionnez « Générer le lot de clés », puis « Liste des clés générées » pour copier/partager une par une.'] },
+    { id: 'voir-cles', titre: 'Voir toutes les clés et leurs usages',
+      mots: 'voir liste cles usages activations ouvertures telephones derniere utilisation registre qui utilise',
+      cible: 'registre des clés',
+      etapes: ['Ouvrez « Registre des clés : usages, bans, restrictions ».',
+        'Sélectionnez « Voir toutes les clés et leurs usages » : activations, ouvertures, téléphones vus, dernière utilisation, statut.',
+        '« Détails » affiche le détail d’une clé.'],
+      note: 'Sans serveur, ce registre voit les clés connues de cet appareil.' },
+    { id: 'promo', titre: 'Créer une promotion / un code promo',
+      mots: 'promo promotion code reduction pourcentage euros mois offert soldes cadeau reduction prix',
+      cible: 'promotions / codes promo',
+      etapes: ['Ouvrez « Promotions / codes promo ».',
+        'Nom du code (ex. BIENVENUE), type (pourcentage, euros offerts ou mois offert), valeur, Plus / Plus Famille / les deux, durée, utilisations max, date de fin, note « à qui elle est destinée ».',
+        'Sélectionnez « Créer la promotion » : le code signé à transmettre contient ses conditions et fonctionne sur un autre téléphone.',
+        '« Voir les promotions » pour modifier, désactiver ou supprimer.'] },
+    { id: 'evenement', titre: 'Événement spécial (tout gratuit, Pâques, week-end…)',
+      mots: 'evenement special paques noel nouvel an rentree black friday anniversaire gratuit periode semaine week-end offre',
+      cible: 'événements spéciaux|événement',
+      etapes: ['Ouvrez « Événements spéciaux : période, nom, gratuité ou réduction ».',
+        'Choisissez un préréglage (Pâques, Noël, rentrée…) ou réglez le début et la fin, le nom affiché sur l’accueil et la gratuité ou réduction.',
+        'Activez l’événement : il s’affiche sur l’accueil pendant sa période.'] },
+    { id: 'banniere', titre: 'Message / bannière pour tous les utilisateurs',
+      mots: 'banniere message tous utilisateurs annonce accueil prevenir informer texte affiche',
+      cible: 'bannière et annonce',
+      etapes: ['Ouvrez « Bannière et annonce dans l’application ».',
+        'Écrivez le texte, choisissez qui la voit (gratuit / Plus / Plus Famille) et sa date de fin.',
+        'Activez-la : elle s’affiche sur l’accueil et peut être fermée par l’utilisateur.'] },
+    { id: 'abonnes', titre: 'Voir les abonnés et le tableau de bord argent',
+      mots: 'abonnes utilisateurs argent revenu tableau bord qui expire inactifs emails liste clients',
+      cible: 'abonnés, emails',
+      etapes: ['Ouvrez « Abonnés, e-mails promotionnels, tableau de bord ».',
+        'Vous y voyez les abonnés actifs et inactifs, Plus / Plus Famille, dernière ouverture, expirations et le revenu estimé.',
+        'Filtrez pour retrouver une personne, puis effectuez une relance manuelle si elle a donné son accord.'] },
+    { id: 'relance', titre: 'Relancer un abonné par e-mail (manuel, sans spam)',
+      mots: 'relance email mail envoyer abonnes inactif retour promo message manuel spam',
+      cible: 'abonnés, emails',
+      etapes: ['Ouvrez « Abonnés, e-mails promotionnels, tableau de bord » et choisissez la personne (accord e-mail requis).',
+        'Préparez l’objet et le texte (modèle Searchee, code promo inclus si vous le souhaitez), puis prévisualisez.',
+        'Envoyez manuellement, une personne à la fois, ou sélectionnez « Ouvrir ma messagerie » pour envoyer depuis votre boîte.'],
+      note: 'Jamais d’envoi automatique ni de spam : chaque relance est envoyée par vous, avec possibilité de désinscription.' },
+    { id: 'serveur-cle', titre: 'Émettre une clé enregistrée côté serveur',
+      mots: 'serveur cle emettre enregistree cloudflare workers distante partout',
+      cible: 'serveur : clés',
+      etapes: ['Ouvrez « Serveur : clés, support, export, santé ».',
+        'Saisissez à nouveau votre code admin (envoyé en en-tête, jamais conservé).',
+        'Type, durée, appareils, prénom, puis « Émettre la clé (serveur) » : elle est enregistrée côté serveur, donc bannissable et vérifiable partout.',
+        'Sans adresse de serveur configurée, cet outil reste inactif et tout fonctionne en local.'] },
+    { id: 'support', titre: 'Lire et répondre aux messages support',
+      mots: 'support aide messages utilisateurs question bug repondre file ticket',
+      cible: 'serveur : clés|support',
+      etapes: ['Ouvrez « Serveur : clés, support, export, santé ».',
+        'Saisissez à nouveau votre code admin, puis « Charger les messages support ».',
+        'Répondez à chaque message : la réponse arrive dans l’application de la personne.'] },
+    { id: 'serveur-sante', titre: 'Santé du serveur et quota gratuit',
+      mots: 'serveur sante quota cloudflare gratuit limite export purge donnees sauvegarde serveur',
+      cible: 'serveur : clés',
+      etapes: ['Ouvrez « Serveur : clés, support, export, santé », saisissez à nouveau votre code admin.',
+        '« Santé du serveur / quota » : compteurs anonymes et jauge du quota gratuit.',
+        '« Exporter les données serveur » : sauvegarde complète sans secret.'] },
+    { id: 'classement', titre: 'Corriger le classement d’une annonce',
+      mots: 'classement categorie annonce mauvaise place modifier ranger accessoires jeux hs principal corriger tri',
+      cible: 'classement avancé|classement local',
+      etapes: ['Le plus simple : activez « Modifier visuel sur les annonces », fermez les paramètres, sélectionnez l’annonce dans les résultats et choisissez sa catégorie correcte.',
+        'Ou ouvrez « Classement avancé », file des annonces douteuses, et traitez-les une par une.',
+        'La correction s’applique immédiatement et la règle est retenue sur cet appareil ; approuvée côté serveur, elle vaut pour tout le monde.'] },
+    { id: 'regle-auto', titre: 'Règle automatique de classement',
+      mots: 'regle automatique si contient titre vendeur plateforme ranger toujours mot cle',
+      cible: 'classement avancé',
+      etapes: ['Ouvrez « Classement avancé — Modifier, règles, prix ».',
+        'Champ (titre, vendeur ou plateforme), texte à reconnaître, catégorie cible, puis « Ajouter la règle automatique ».',
+        '« Voir / supprimer les règles » pour gérer la liste.'] },
+    { id: 'vendeur', titre: 'Masquer un vendeur ou le marquer de confiance',
+      mots: 'vendeur masquer bloquer arnaqueur confiance cacher signaler scam',
+      cible: 'classement avancé',
+      etapes: ['Ouvrez « Classement avancé », partie Vendeurs, écrivez son nom exact.',
+        '« Masquer ce vendeur » : ses annonces ne s’affichent plus ici. « Vendeur de confiance » : l’inverse.',
+        'Depuis une annonce, Modifier visuel propose aussi « Masquer ce vendeur ».'] },
+    { id: 'mot-interdit', titre: 'Interdire un mot dans les annonces',
+      mots: 'mot interdit interdire bloquer terme toujours accepter exclure',
+      cible: 'classement avancé',
+      etapes: ['Ouvrez « Classement avancé », partie Mots, écrivez le mot (3 caractères minimum).',
+        '« Interdire ce mot » écarte les annonces qui le contiennent ; « Toujours accepter ce mot » annule une interdiction.'] },
+    { id: 'prix-force', titre: 'Forcer le prix habituel d’un produit',
+      mots: 'prix habituel force reference corriger produit valeur ps5 iphone',
+      cible: 'classement avancé',
+      etapes: ['Ouvrez « Classement avancé », partie « Prix habituel forcé ».',
+        'Produit + prix en euros, puis « Forcer ce prix habituel » : il remplace le prix calculé aux prochaines recherches.'] },
+    { id: 'plateforme-off', titre: 'Désactiver temporairement une plateforme',
+      mots: 'plateforme desactiver leboncoin vinted ebay bloque casse pause arreter temporairement sante',
+      cible: 'plateformes, réseau',
+      etapes: ['Ouvrez « Plateformes, réseau, statistiques, alertes ».',
+        '« Santé des plateformes » montre état, latence et échecs.',
+        'Choisissez la plateforme et la durée en minutes, puis « Désactiver cette plateforme » : elle est ignorée et signalée comme désactivée. « Voir / réactiver » pour annuler.'] },
+    { id: 'diagnostic', titre: 'Diagnostic, rapport de bug, auto-test',
+      mots: 'diagnostic bug rapport autotest test interface images cassees performance stockage logs etat',
+      cible: 'vue d’ensemble et diagnostic|rapport bug',
+      etapes: ['« Vue d’ensemble et diagnostic » : état détaillé, auto-test de l’interface, images cassées, performance, stockage, plateformes.',
+        '« Copier le rapport de bug complet » met tout dans le presse-papiers, sans secret.',
+        '« Capture + rapport de bug » dans « Rapport bug, interrupteurs cachés, sauvegarde ».'] },
+    { id: 'sauvegarde', titre: 'Sauvegarder / restaurer tout l’admin',
+      mots: 'sauvegarde backup export import restaurer point changer telephone perdre donnees',
+      cible: 'rapport bug, interrupteurs|sauvegarde',
+      etapes: ['« Point de sauvegarde maintenant » crée un point local (10 gardés).',
+        '« Points de sauvegarde / restaurer » pour revenir en arrière.',
+        'Pour changer de téléphone : sauvegarde complète de l’admin (export), puis import sur le nouvel appareil. Les secrets ne sont pas exportés.'] },
+    { id: 'tout-gerer', titre: 'Tout gérer : textes, prix, fonctions, limites',
+      mots: 'tout gerer textes prix defauts limites fonctions interrupteur activer desactiver accueil reglement banniere coupe circuit',
+      cible: 'tout gérer',
+      etapes: ['Ouvrez « Tout gérer : textes, prix, défauts, limites, fonctions ».',
+        'Textes de l’accueil et du règlement, prix Plus / Plus Famille, thème/logo/langue par défaut, fonctions activées ou coupées, limites.',
+        'Avec le serveur, ces réglages peuvent être déployés sans nouvelle version.'] },
+    { id: 'parrainage', titre: 'Parrainage et récompenses',
+      mots: 'parrainage parrainer invite filleul recompense mois offert anti triche lien',
+      cible: 'parrainage',
+      etapes: ['Ouvrez « Parrainage : 1 mois offert aux deux ».',
+        'Lien et QR d’invitation, nombre d’invitations, récompense après les filleuls confirmés, anti-triche (même appareil, auto-parrainage).',
+        'Activez ou désactivez le parrainage et réglez la récompense.'] },
+    { id: 'famille-appareils', titre: 'Plus Famille : appareils, invitations, retirer quelqu’un',
+      mots: 'famille appareils telephones invitations membres retirer liberer cinquieme 4 appareils partager samsung site telechargement direct getsearchee',
+      cible: 'abonnés, emails|registre des clés',
+      etapes: ['Le titulaire voit ses appareils nommés dans Mon abonnement et peut en libérer un lui-même.',
+        'Côté admin, le registre des clés montre les téléphones vus par clé Plus Famille.',
+        'Un 5e téléphone est bloqué sans bannissement : libérez un emplacement ou retirez un membre, puis réessayez.',
+        'Proche non équipé d’un Samsung : il télécharge l’application en direct sur getsearchee.pages.dev (sur Samsung : Galaxy Store), puis entre sa sous-clé dans Menu → Mon abonnement → Clé d’accès. Le lien copiable/partageable est affiché dans Mon abonnement, section Inviter avec Plus Famille.'] },
+    { id: 'profils-test', titre: 'Voir comme un gratuit / nouvel utilisateur',
+      mots: 'profil gratuit nouvel utilisateur configuration themes accessibilite traductions',
+      cible: 'profils, thèmes',
+      etapes: ['Ouvrez « Profils, thèmes, accessibilité, traductions ».',
+        'Basculez en mode gratuit ou nouvel utilisateur, ou relancez la configuration depuis le début. Pour voir Plus, utilisez votre clé admin ou une clé générée.',
+        'Au même endroit : contraste de tous les thèmes, audit accessibilité, traductions manquantes.'] },
+    { id: 'donnees', titre: 'Vider des données de cet appareil',
+      mots: 'vider effacer supprimer favoris panier enregistres recentes alertes notes donnees zone dangereuse tout effacer',
+      cible: 'données de l’appareil|zone dangereuse',
+      etapes: ['« Données de l’appareil » : vider favoris, panier, enregistrés, recherches récentes, alertes, centres d’intérêt, notes, ou réinitialiser les réglages.',
+        'Un point de sauvegarde automatique est créé avant un nettoyage.',
+        '« Zone dangereuse » : tout effacer sur cet appareil, en dernier recours.'] },
+    { id: 'publier', titre: 'Publier l’application / déployer le serveur',
+      mots: 'publier publication galaxy store play store deployer serveur cloudflare mettre en ligne vendre',
+      cible: 'serveur : clés',
+      etapes: ['Le code est prêt ; la publication est effectuée par vous, sous le pseudo public ItZzz.',
+        'Ordre conseillé : tester l’extension puis l’application, déployer le serveur gratuit (guide dans publication/), créer les produits d’abonnement dans le magasin, héberger la politique de confidentialité, puis soumettre.',
+        'Le magasin demandera votre identité légale en privé, même si le nom public affiché est ItZzz.'],
+      note: 'Rien n’est publié automatiquement.' },
+  ];
+  const ADMIN_AI_SYNONYMES = { ban: 'bannir', banni: 'bannir', bloquer: 'bannir',
+    virer: 'bannir', exclure: 'bannir', deban: 'debannir', clef: 'cle',
+    cles: 'cle', quelquun: 'personne', mec: 'personne', gars: 'personne',
+    user: 'utilisateur', gens: 'utilisateur', promo: 'promotion',
+    reduc: 'promotion', soldes: 'promotion', mail: 'email', mails: 'email',
+    sauvegarder: 'sauvegarde', backup: 'sauvegarde', parametres: 'reglages',
+    config: 'configuration', appli: 'application', app: 'application',
+    tel: 'telephone', telephones: 'telephone', portable: 'telephone' };
+  const ADMIN_AI_STOP = new Set(('comment je tu il elle on nous vous ils me te se '
+    + 'le la les un une des du de au aux et ou a en dans sur pour par avec sans '
+    + 'est sont faire fait veux veut peux peut dois doit ou est-ce que qui quoi '
+    + 'quand ou pourquoi mon ma mes ton ta tes son sa ses ce cet cette ces '
+    + 'tres bien juste alors donc aussi ensuite apres puis').split(' '));
+  function adminAiMots(texte) {
+    return norm(texte).replace(/['’]/g, ' ').split(/[^a-z0-9]+/).filter(Boolean)
+      .map((m) => ADMIN_AI_SYNONYMES[m] || m)
+      .filter((m) => m.length > 1 && !ADMIN_AI_STOP.has(m));
+  }
+  function adminAiDistance(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 99;
+    const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let prec = d[0]; d[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const t = d[j];
+        d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prec + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prec = t;
+      }
+    }
+    return d[b.length];
+  }
+  function adminAiScore(questionMots, sujet) {
+    const titreMots = adminAiMots(sujet.titre);
+    const sujetMots = [...new Set([...titreMots, ...adminAiMots(sujet.mots)])];
+    let score = 0;
+    for (const m of questionMots) {
+      if (titreMots.includes(m)) score += 5;
+      else if (sujetMots.includes(m)) score += 3;
+      else if (m.length >= 4 && sujetMots.some((s) => s.startsWith(m) || m.startsWith(s))) score += 2;
+      else if (m.length >= 5 && sujetMots.some((s) => adminAiDistance(m, s) <= (m.length >= 8 ? 2 : 1))) score += 1.5;
+    }
+    return score;
+  }
+  function adminAiRepondre(question, contexte = {}) {
+    /* 4.8.9 : outils IA admin inaccessibles aux non-admin. */
+    if (typeof window !== 'undefined' && window.SearcheePlus
+        && !window.SearcheePlus.adminActif?.())
+      return { trouve: false, titre: 'Réservé à l’admin actif',
+        etapes: ['Cet outil n’est disponible qu’avec l’admin actif sur cet appareil.'] };
+    const brut = String(question || '').trim();
+    if (!brut) return { trouve: false, titre: 'Posez votre question',
+      etapes: ['Exemple : « Comment bannir un utilisateur ? », « Créer une clé Plus Famille », « Créer une promotion de rentrée »…'],
+      alternatives: ADMIN_AI_SUJETS.slice(0, 4).map((s) => s.titre) };
+    if (/sear2?\.[a-z0-9._-]{12,}/i.test(brut) || brut.length > 80 && /^[a-z0-9._-]+$/i.test(brut))
+      return { trouve: true, titre: 'Ne collez pas de clé ici',
+        etapes: ['Cette question ressemble à une clé : je ne la lis pas et je ne la conserve pas.',
+          'Pour bannir cette clé, ouvrez le registre des clés et collez-la dans le champ masqué « Bannir une clé ».',
+          'Pour l’activer, collez-la dans Mon abonnement.'],
+        cible: 'registre des clés|bannir', sujet: 'bannir' };
+    let mots = adminAiMots(brut);
+    // Suivi court : « et pour déban ? », « et sur le serveur ? »
+    const suivi = mots.length <= 3 && contexte.dernierSujet;
+    const notes = ADMIN_AI_SUJETS.map((s) => ({ s, score: adminAiScore(mots, s) }))
+      .sort((a, b) => b.score - a.score);
+    let meilleur = notes[0];
+    if (suivi && (!meilleur || meilleur.score < 5)) {
+      const precedent = ADMIN_AI_SUJETS.find((s) => s.id === contexte.dernierSujet);
+      if (precedent && (!meilleur || meilleur.score === 0)) meilleur = { s: precedent, score: 3 };
+    }
+    if (!meilleur || meilleur.score < 3) {
+      return { trouve: false, titre: 'Je n’ai pas trouvé l’outil exact',
+        etapes: ['Reformulez en indiquant l’objectif, par exemple : bannir, créer une clé, promotion, relance par e-mail, sauvegarde, classement…',
+          'Ou utilisez « Chercher un outil » juste en dessous : il filtre toutes les sections.'],
+        alternatives: notes.filter((n) => n.score > 0).slice(0, 3).map((n) => n.s.titre) };
+    }
+    const s = meilleur.s;
+    return { trouve: true, sujet: s.id, titre: s.titre, etapes: s.etapes,
+      note: s.note || '', cible: s.cible,
+      confiance: meilleur.score >= 8 ? 'sûr' : meilleur.score >= 5 ? 'probable' : 'à vérifier',
+      alternatives: notes.slice(1).filter((n) => n.score >= 3).slice(0, 3).map((n) => n.s.titre) };
+  }
+
+  const API = { adminAiRepondre, ADMIN_AI_SUJETS, contraste, auditThemes, traductionsManquantes, comparerAvantApres,
+    annoncesDouteuses, instantaneDonnees, norm, CATS };
+  if (typeof window !== 'undefined') window.SearcheeAdmin = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  if (typeof document === 'undefined') return;
+
+  /* ---------- état ---------- */
+  let avantSnapshot = lire('searchee-admin-avant-apres', null);
+  let douteuses = [], douteuseIdx = 0, qrArme = false, dernierSnapshotAuto = 0;
+  const retour = (zone, m) => { const r = zone.querySelector('[data-a25-retour]'); if (r) r.textContent = m; };
+  const vue = (zone, texte) => { const v = zone.querySelector('[data-a25-vue]');
+    if (v) { v.hidden = false; v.textContent = texte; } };
+  const rechercheActuelle = () => window.SearcheeDevClassement?.recherche?.()
+    || document.querySelector('#q')?.value || '';
+  const annoncesVisibles = () => window.SearcheeAnnoncesVisibles?.()
+    || window.SearcheeDevClassement?.annonces?.() || [];
+  function appliquerCorrection(url, categorie, titre, plateforme) {
+    const regles = lire('searchee-corrections', []);
+    regles.push({ q: rechercheActuelle(), url, titre: titre || '', plateforme: plateforme || '',
+      motCle: '', type: 'admin-modifier', categorieCible: categorie, date: new Date().toISOString() });
+    ecrire('searchee-corrections', regles.slice(-300));
+    return window.SearcheeDevClassement?.reclasser?.() || null;
+  }
+  function pointSauvegarde(nom) {
+    const store = {};
+    for (const k of Object.keys(localStorage)) store[k] = localStorage.getItem(k);
+    const points = lire('searchee-admin-sauvegardes', []);
+    points.push({ nom: nom || ('Point du ' + new Date().toLocaleString('fr-FR')),
+      date: Date.now(), donnees: instantaneDonnees(store) });
+    ecrire('searchee-admin-sauvegardes', points.slice(-10));
+    return points.length;
+  }
+
+  /* ---------- 1+2 : Modifier visuel + Pourquoi, sur les cartes ---------- */
+  function fermerOverlay() { document.querySelector('.admin25-overlay')?.remove(); }
+  function ouvrirOverlayAnnonce(a) {
+    fermerOverlay();
+    const M = window.SearcheeMoteur;
+    const exp = M?.expliquerClassement ? M.expliquerClassement(a, rechercheActuelle(),
+      window.SearcheeModeNeuf?.() ? 'neuf' : 'occasion') : null;
+    const o = document.createElement('div');
+    o.className = 'admin25-overlay';
+    o.innerHTML = `<div class="admin25-boite" role="dialog" aria-modal="true" aria-label="Modifier le classement">
+      <button type="button" class="reglages-fermer admin25-croix" data-a25-fermer aria-label="Fermer">✕</button>
+      <h3>Modifier — ${esc(a.titre || 'Annonce')}</h3>
+      <p class="aide">${esc(a.plateforme || '')} · ${a.prix != null ? esc(a.prix) + ' €' : 'prix ?'}
+      ${a.vendeur ? ' · vendeur : ' + esc(a.vendeur) : ''}</p>
+      ${exp ? `<p><strong>Pourquoi cette annonce est là ?</strong> Catégorie actuelle : <span class="admin25-badge">${esc(exp.categorie)}</span></p>
+      <ul class="admin25-liste">${exp.raisons.map((r) => `<li>${esc(r)}</li>`).join('')}
+      ${exp.doutes.map((d) => `<li>Doute : ${esc(d)}</li>`).join('')}</ul>` : ''}
+      <p class="aide">Sélectionnez la catégorie correcte : correction immédiate et règle retenue sur cet appareil.</p>
+      <div class="admin25-cats">${CATS.map(([id, nom]) =>
+        `<button type="button" class="btn-secondaire" data-a25-cat="${id}">${nom}</button>`).join('')}</div>
+      <div class="duo-reglages">
+        ${a.vendeur ? '<button type="button" class="btn-secondaire" data-a25-masquer-vendeur>Masquer ce vendeur</button>' : ''}
+        <button type="button" class="btn-secondaire" data-a25-fermer>Fermer</button>
+      </div>
+      <p class="aide" data-a25-overlay-retour role="status"></p></div>`;
+    document.body.appendChild(o);
+    o.addEventListener('click', (e) => { if (e.target === o) fermerOverlay(); });
+    o.querySelectorAll('[data-a25-fermer]').forEach((b) => b.addEventListener('click', fermerOverlay));
+    o.querySelectorAll('[data-a25-cat]').forEach((b) => b.addEventListener('click', () => {
+      const r = appliquerCorrection(a.url, b.dataset.a25Cat, a.titre, a.plateforme);
+      o.querySelector('[data-a25-overlay-retour]').textContent =
+        `Corrigé → ${b.dataset.a25Cat}${r ? ` (${r.deplacees} annonce(s) déplacée(s))` : ''}. Règle retenue localement.`;
+      setTimeout(fermerOverlay, 900);
+    }));
+    o.querySelector('[data-a25-masquer-vendeur]')?.addEventListener('click', () => {
+      const v = lire('searchee-admin-vendeurs', {});
+      v.masques = [...new Set([...(v.masques || []), a.vendeur])];
+      ecrire('searchee-admin-vendeurs', v);
+      window.SearcheeDevClassement?.reclasser?.();
+      fermerOverlay();
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (sessionStorage.getItem('searchee-admin-visuel') !== '1') return;
+    if (!window.SearcheePlus?.adminActif?.() || sessionStorage.getItem('searchee-admin-debloque') !== '1') return;
+    const carte = e.target.closest?.('[data-url-annonce]');
+    if (!carte || e.target.closest('.admin25-overlay')) return;
+    const a = annoncesVisibles().find((x) => x.url === carte.dataset.urlAnnonce);
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    ouvrirOverlayAnnonce(a);
+  }, true);
+  // 14 : photo qui échoue -> alerte admin (une par heure et par texte).
+  document.addEventListener('error', (e) => {
+    if (e.target?.tagName === 'IMG' && sessionStorage.getItem('searchee-admin-debloque') === '1')
+      window.SearcheeMoteur?.alerteAdmin?.('photo', 'Une photo d’annonce n’a pas pu se charger.');
+  }, true);
+
+  /* ---------- injection dans le panneau admin existant ---------- */
+  const optionsCats = CATS.map(([id, nom]) => `<option value="${id}">${nom}</option>`).join('');
+  const PLATEFORMES = ['Leboncoin', 'Vinted', 'eBay', 'Etsy', 'Facebook Marketplace',
+    'Back Market', 'Amazon', 'Fnac', 'Cdiscount', 'Darty', 'Boulanger', 'Selency', 'Pamono'];
+  function htmlSections() {
+    return `<div data-admin25>
+    <p class="aide"><strong>Outils admin avancés (25)</strong> — tout est local, sections repliées.</p>
+    <p class="aide" data-a25-retour role="status"></p>
+
+    <details class="admin-section"><summary>Classement avancé — Modifier, règles, prix</summary>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-visuel>Modifier visuel sur les annonces (oui/non)</button>
+        <button type="button" class="btn-secondaire" data-a25-douteuses>File des annonces douteuses</button>
+        <button type="button" class="btn-secondaire" data-a25-avant>Photographier le classement (avant)</button>
+        <button type="button" class="btn-secondaire" data-a25-apres>Comparer avant / après correction</button>
+      </div>
+      <div data-a25-douteuse-zone></div>
+      <p class="aide"><strong>Règles automatiques</strong> : si le champ contient le texte, ranger dans la catégorie.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Champ</span><select data-a25-regle-champ>
+          <option value="titre">Titre</option><option value="vendeur">Vendeur</option>
+          <option value="plateforme">Plateforme</option></select></label>
+        <label class="champ-reglage"><span>Contient</span><input type="text" data-a25-regle-contient placeholder="ex. accessoire seul"></label>
+        <label class="champ-reglage"><span>Ranger dans</span><select data-a25-regle-cible>${optionsCats}</select></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-regle-ajouter>Ajouter la règle automatique</button>
+        <button type="button" class="btn-secondaire" data-a25-regles-voir>Voir / supprimer les règles</button>
+      </div><div data-a25-regles-liste></div>
+      <p class="aide"><strong>Prix habituel forcé</strong> par produit (remplace le prix calculé, prochaines recherches).</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Produit</span><input type="text" data-a25-prix-produit placeholder="ex. table en chêne"></label>
+        <label class="champ-reglage"><span>Prix habituel (€)</span><input type="number" min="1" data-a25-prix-valeur></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-prix-ajouter>Forcer ce prix habituel</button>
+        <button type="button" class="btn-secondaire" data-a25-prix-voir>Voir / supprimer les prix forcés</button>
+      </div><div data-a25-prix-liste></div>
+      <p class="aide"><strong>Vendeurs</strong> masqués (jamais affichés) et de confiance.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Nom du vendeur</span><input type="text" data-a25-vendeur></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-vendeur-masquer>Masquer ce vendeur</button>
+        <button type="button" class="btn-secondaire" data-a25-vendeur-confiance>Vendeur de confiance</button>
+        <button type="button" class="btn-secondaire" data-a25-vendeurs-voir>Voir / retirer les vendeurs</button>
+      </div><div data-a25-vendeurs-liste></div>
+      <p class="aide"><strong>Mots</strong> interdits (annonce écartée) et toujours acceptés (annulent un mot interdit).</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Mot</span><input type="text" data-a25-mot></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-mot-interdire>Interdire ce mot</button>
+        <button type="button" class="btn-secondaire" data-a25-mot-accepter>Toujours accepter ce mot</button>
+        <button type="button" class="btn-secondaire" data-a25-mots-voir>Voir / retirer les mots</button>
+      </div><div data-a25-mots-liste></div>
+    </details>
+
+    <details class="admin-section"><summary>Plateformes, réseau, statistiques, alertes</summary>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-sante>Santé des plateformes</button>
+        <button type="button" class="btn-secondaire" data-a25-stats>Statistiques locales (meilleures affaires)</button>
+        <button type="button" class="btn-secondaire" data-a25-stats-reset>Réinitialiser les statistiques</button>
+        <button type="button" class="btn-secondaire" data-a25-alertes>Alertes admin</button>
+      </div><div data-a25-plat-zone></div>
+      <p class="aide"><strong>Désactiver temporairement une plateforme</strong> (elle est sautée, signalée désactivée).</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Plateforme</span><select data-a25-off-plat>${
+          PLATEFORMES.map((p) => `<option>${p}</option>`).join('')}</select></label>
+        <label class="champ-reglage"><span>Durée (minutes)</span><input type="number" min="1" value="60" data-a25-off-duree></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-off-ajouter>Désactiver cette plateforme</button>
+        <button type="button" class="btn-secondaire" data-a25-off-voir>Voir / réactiver</button>
+      </div><div data-a25-off-liste></div>
+      <p class="aide"><strong>Rejouer une recherche</strong> avec d’autres réglages.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Recherche</span><input type="text" data-a25-rejouer-q></label>
+        <label class="champ-reglage"><span>Prix max (€, vide = aucun)</span><input type="number" min="0" data-a25-rejouer-prix></label>
+      </div>
+      <button type="button" class="btn-secondaire" data-a25-rejouer>Rejouer cette recherche</button>
+      <p class="aide"><strong>Simuler le réseau</strong> pour tester l’application.</p>
+      <label class="champ-reglage"><span>Réseau</span><select data-a25-reseau>
+        <option value="normal">Normal</option><option value="lent">Lent (+2,5 s par plateforme)</option>
+        <option value="hors-ligne">Hors-ligne forcé</option></select></label>
+    </details>
+
+    <details class="admin-section"><summary>Clés en lot, QR, date précise, liste</summary>
+      <p class="aide">Utilisez le type, le prénom et les appareils du générateur ci-dessus. Date de fin précise : elle remplace la durée en jours.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Date de fin précise</span><input type="datetime-local" data-a25-cle-fin></label>
+        <label class="champ-reglage"><span>Quantité du lot</span><input type="number" min="1" value="10" data-a25-cle-lot></label>
+        <label class="champ-reglage"><span>Anti-spam : 1 activation toutes les (heures)</span><input type="number" min="0" value="48" data-a25-cle-cooldown></label>
+        <label class="champ-reglage"><span>Activations max (vide = illimité)</span><input type="number" min="1" data-a25-cle-maxutil></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-cle-lot-generer>Générer le lot de clés</button>
+        <button type="button" class="btn-secondaire" data-a25-cle-qr>QR code de la dernière clé</button>
+        <button type="button" class="btn-secondaire" data-a25-cles-liste>Liste des clés générées</button>
+        <button type="button" class="btn-secondaire" data-a25-cles-tout-suppr>Supprimer tout l’historique des clés</button>
+      </div>
+      <div data-a25-qr-zone></div><div data-a25-cles-zone></div>
+    </details>
+
+    <details class="admin-section"><summary>Registre des clés : usages, bans, restrictions</summary>
+      <p class="aide">Toutes les clés connues de cet appareil : générées, utilisées, nombre d’activations et d’ouvertures, téléphones vus, statut. À noter : sans serveur, ce registre est local — il ne voit pas en direct une clé entrée sur un autre téléphone. La liste de bans s’exporte et s’importe pour la propager ; la détection inter-appareils en direct demandera le serveur du magasin à la publication.</p>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-registre>Voir toutes les clés et leurs usages</button>
+        <button type="button" class="btn-secondaire" data-a25-bans-exporter>Exporter la liste des bans</button>
+      </div>
+      <div data-a25-registre-zone></div>
+      <label class="champ-reglage"><span>Bannir une clé (coller la clé, elle n’est pas conservée)</span>
+        <input type="password" autocomplete="off" data-a25-ban-cle></label>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-ban-coller>Bannir cette clé</button>
+      </div>
+      <label class="champ-reglage"><span>Importer des bans (coller la liste exportée)</span>
+        <textarea rows="3" data-a25-bans-import></textarea></label>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-bans-importer>Importer ces bans</button>
+      </div>
+      <p class="aide"><strong>Restreindre une clé</strong> : choisissez-la dans la liste ci-dessus (bouton Restreindre), puis réglez ici. Vide = pas de limite.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Activations max</span><input type="number" min="1" data-a25-restr-maxutil></label>
+        <label class="champ-reglage"><span>Anti-spam (heures entre activations)</span><input type="number" min="0" value="48" data-a25-restr-cooldown></label>
+        <label class="champ-reglage"><span>Téléphones max</span><input type="number" min="1" data-a25-restr-appareils></label>
+        <label class="champ-reglage"><span>Désactiver après le</span><input type="datetime-local" data-a25-restr-fin></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-restr-appliquer>Appliquer la restriction à la clé choisie</button>
+      </div>
+    </details>
+
+    <details class="admin-section"><summary>Promotions / codes promo</summary>
+      <p class="aide">Créez une promotion pour les utilisateurs : pourcentage, euros offerts ou mois offert, pour Plus, Plus Famille ou les deux. Le code à donner est signé, il contient ses conditions et fonctionne sur un autre téléphone. À noter : sans serveur, le nombre d’utilisations global et la désactivation à distance ne sont pas imposables partout ; à la publication, codes du magasin ou serveur.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Nom du code (ex. BIENVENUE)</span><input type="text" data-a25-promo-nom></label>
+        <label class="champ-reglage"><span>Type</span><select data-a25-promo-type>
+          <option value="pourcentage">Pourcentage (%)</option>
+          <option value="euros">Euros offerts (€)</option>
+          <option value="mois-offert">Mois offert</option></select></label>
+        <label class="champ-reglage"><span>Valeur (% ou €)</span><input type="number" min="0" step="0.01" data-a25-promo-valeur></label>
+        <label class="champ-reglage"><span>Pour</span><select data-a25-promo-cible>
+          <option value="les-deux">Plus et Plus Famille</option>
+          <option value="plus">Plus seulement</option>
+          <option value="famille">Plus Famille seulement</option></select></label>
+        <label class="champ-reglage"><span>Durée (mois)</span><input type="number" min="1" value="1" data-a25-promo-duree></label>
+        <label class="champ-reglage"><span>Utilisations max (vide = illimité)</span><input type="number" min="1" data-a25-promo-max></label>
+        <label class="champ-reglage"><span>Date de fin</span><input type="datetime-local" data-a25-promo-fin></label>
+        <label class="champ-reglage"><span>Note : à qui elle est destinée</span><input type="text" data-a25-promo-note></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-promo-creer>Créer la promotion</button>
+        <button type="button" class="btn-secondaire" data-a25-promo-liste>Voir les promotions</button>
+      </div>
+      <div data-a25-promo-zone></div>
+    </details>
+
+    <details class="admin-section"><summary>Profils, thèmes, accessibilité, traductions</summary>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-profil="gratuit">Profil : gratuit</button>
+        <button type="button" class="btn-secondaire" data-a25-profil="nouveau">Profil : nouvel utilisateur</button>
+        <button type="button" class="btn-secondaire" data-a25-profil="config">Relancer la configuration du début</button>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-themes>Tester tous les thèmes (contrastes)</button>
+        <button type="button" class="btn-secondaire" data-a25-theme-suivant>Appliquer le thème suivant (tous écrans)</button>
+        <button type="button" class="btn-secondaire" data-a25-accessibilite>Audit accessibilité de cette page</button>
+        <button type="button" class="btn-secondaire" data-a25-traductions>Traductions manquantes</button>
+      </div>
+    </details>
+
+    <details class="admin-section"><summary>Rapport bug, interrupteurs cachés, sauvegarde</summary>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-capture>Capture + rapport de bug</button>
+        <button type="button" class="btn-secondaire" data-a25-sauvegarde>Point de sauvegarde maintenant</button>
+        <button type="button" class="btn-secondaire" data-a25-sauvegardes-voir>Points de sauvegarde / restaurer</button>
+      </div>
+      <div data-a25-sauvegardes-liste></div>
+      <p class="aide"><strong>Interrupteurs cachés</strong> : activer/désactiver un outil sans nouvelle version.</p>
+      ${[['recherchePoussee', 'Recherche poussée'], ['verifProfonde', 'Vérification profonde des catégories'],
+        ['verifStock', 'Re-vérification du stock (30 s)'], ['photo', 'Recherche par photo']]
+        .map(([id, nom]) => `<label class="ligne-interrupteur"><span>${nom}</span>
+          <input type="checkbox" data-a25-flag="${id}"></label>`).join('')}
+    </details>
+    <details class="admin-section"><summary>Serveur : clés, support, export, santé</summary>
+      <p class="aide">Outils du serveur gratuit (clés émises et enregistrées,
+      file support, export de sauvegarde, santé anonyme). Sans adresse de
+      serveur réglée, ils restent inactifs et tout fonctionne en local.
+      Le code admin est re-saisi ici, envoyé en en-tête, jamais conservé.</p>
+      <label class="champ-reglage"><span>Code admin (re-saisie, jamais conservé)</span>
+        <input type="password" autocomplete="off" data-a25-srv-code placeholder="Code admin"></label>
+      <p class="aide"><strong>Émettre une clé enregistrée côté serveur</strong></p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Type</span><select data-a25-srv-cle-type>
+          <option value="plus">Plus</option>
+          <option value="famille">Plus Famille</option>
+          <option value="admin">Admin</option></select></label>
+        <label class="champ-reglage"><span>Durée (jours, 0 = sans fin)</span>
+          <input type="number" min="0" value="30" data-a25-srv-cle-duree></label>
+        <label class="champ-reglage"><span>Appareils (0 = illimité)</span>
+          <input type="number" min="0" value="1" data-a25-srv-cle-appareils></label>
+        <label class="champ-reglage"><span>Prénom (facultatif)</span>
+          <input type="text" autocomplete="off" data-a25-srv-cle-prenom placeholder="Prénom"></label>
+      </div>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-srv-cle-emettre>Émettre la clé (serveur)</button>
+      </div>
+      <div data-a25-srv-cle-zone></div>
+      <p class="aide"><strong>Toutes les clés enregistrées côté serveur</strong> :
+      texte complet de chaque clé, modifiable (apparence seulement, droits inchangés).</p>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-srv-cles-voir>Voir toutes les clés</button>
+      </div>
+      <div data-a25-srv-cles-zone></div>
+      <p class="aide"><strong>Code promo de lancement</strong> (téléchargement gratuit
+      + -60 % sur Plus le 1er mois, 100 exemplaires, jusqu’au 15 janvier).
+      Vous pouvez le renommer : le compteur déjà utilisé ne repart pas à zéro.</p>
+      <div class="duo-reglages">
+        <label class="champ-reglage"><span>Code promo actuel / nouveau code</span>
+          <input type="text" autocomplete="off" data-a25-srv-promo-code placeholder="SEARCHEE-100"></label>
+        <button type="button" class="btn-secondaire" data-a25-srv-promo-voir>Voir le code actuel</button>
+        <button type="button" class="btn-secondaire" data-a25-srv-promo-modifier>Modifier le code promo</button>
+      </div>
+      <div data-a25-srv-promo-zone></div>
+      <p class="aide"><strong>File support</strong> : messages envoyés depuis l’application, réponse ciblée.</p>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-srv-support-charger>Charger les messages support</button>
+        <button type="button" class="btn-secondaire" data-a25-srv-export>Exporter les données serveur</button>
+        <button type="button" class="btn-secondaire" data-a25-srv-sante>Santé du serveur / quota</button>
+      </div>
+      <div data-a25-srv-support-zone></div>
+      <div data-a25-srv-sante-zone></div>
+      <p class="aide"><strong>Connexions admin</strong> : appareils illimités.
+      Chaque nouvel appareil connecté avec votre clé admin vous alerte ici et sur
+      vos autres appareils : « Était-ce vous ? ». Seul l’abus en rafale est limité.</p>
+      <div class="duo-reglages">
+        <button type="button" class="btn-secondaire" data-a25-srv-connexions>Voir les connexions admin</button>
+      </div>
+      <div data-a25-srv-connexions-zone></div>
+    </details>
+    <pre data-a25-vue hidden class="dev-logs-vue"></pre>
+    </div>`;
+  }
+
+  function listeSupprimable(zone, sel, lignes, surSuppr) {
+    const boite = zone.querySelector(sel); if (!boite) return;
+    boite.innerHTML = lignes.length ? '<ul class="admin25-liste">' + lignes.map((l, i) =>
+      `<li>${esc(l)} <button type="button" class="btn-secondaire" data-a25-suppr="${i}">Supprimer</button></li>`).join('') + '</ul>'
+      : '<p class="aide">Rien pour l’instant.</p>';
+    boite.querySelectorAll('[data-a25-suppr]').forEach((b) =>
+      b.addEventListener('click', () => surSuppr(Number(b.dataset.a25Suppr))));
+  }
+
+  function brancher(zone) {
+    const q = (s) => zone.querySelector(s);
+    zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    // Point de sauvegarde automatique avant un nettoyage admin (25).
+    zone.closest('[data-dev-zone]')?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-admin-vider],[data-admin-tout-effacer],[data-dev-effacer-corrections]')
+          && Date.now() - dernierSnapshotAuto > 60000) {
+        dernierSnapshotAuto = Date.now();
+        pointSauvegarde('Auto avant nettoyage ' + new Date().toLocaleString('fr-FR'));
+      }
+    }, true);
+
+    q('[data-a25-visuel]').addEventListener('click', () => {
+      const actif = sessionStorage.getItem('searchee-admin-visuel') === '1';
+      sessionStorage.setItem('searchee-admin-visuel', actif ? '0' : '1');
+      document.body.classList.toggle('admin25-visuel-actif', !actif);
+      retour(zone, actif ? 'Modifier visuel éteint.'
+        : 'Modifier visuel actif : fermez les paramètres, sélectionnez une annonce, choisissez sa catégorie correcte.');
+    });
+    const rendreDouteuse = () => {
+      const z = q('[data-a25-douteuse-zone]');
+      const a = douteuses[douteuseIdx];
+      if (!a) { z.innerHTML = '<p class="aide">File terminée : plus d’annonce douteuse affichée.</p>'; return; }
+      const exp = window.SearcheeMoteur?.expliquerClassement?.(a, rechercheActuelle());
+      z.innerHTML = `<p><strong>${douteuseIdx + 1}/${douteuses.length}</strong> · ${esc(a.plateforme || '')}
+        · ${a.prix != null ? esc(a.prix) + ' €' : 'prix ?'} · ${esc(a.titre || '')}</p>
+        ${exp ? `<p class="aide">Actuelle : ${esc(exp.categorie)} — ${esc(exp.raisons.join(' '))}
+        ${exp.doutes.length ? 'Doutes : ' + esc(exp.doutes.join(' ')) : ''}</p>` : ''}
+        <div class="admin25-cats">${CATS.map(([id, nom]) =>
+          `<button type="button" class="btn-secondaire" data-a25-d-cat="${id}">${nom}</button>`).join('')}
+          <button type="button" class="btn-secondaire" data-a25-d-suivante>Passer</button></div>`;
+      z.querySelectorAll('[data-a25-d-cat]').forEach((b) => b.addEventListener('click', () => {
+        appliquerCorrection(a.url, b.dataset.a25DCat, a.titre, a.plateforme);
+        douteuseIdx++; rendreDouteuse();
+      }));
+      z.querySelector('[data-a25-d-suivante]').addEventListener('click', () => { douteuseIdx++; rendreDouteuse(); });
+    };
+    q('[data-a25-douteuses]').addEventListener('click', () => {
+      const ctx = window.SearcheeContexteAnalyse?.() || {};
+      douteuses = annoncesDouteuses(annoncesVisibles(), { q: rechercheActuelle(), prixHabituel: ctx.prixHabituel });
+      douteuseIdx = 0;
+      retour(zone, douteuses.length ? `${douteuses.length} annonce(s) douteuse(s) à trancher une par une.`
+        : 'Aucune annonce douteuse dans les résultats affichés (lancez d’abord une recherche).');
+      rendreDouteuse();
+    });
+    const photographier = () => Object.fromEntries(annoncesVisibles().filter((a) => a.url).map((a) => [a.url,
+      window.SearcheeMoteur?.categoriser?.({ ...a }, rechercheActuelle(),
+        window.SearcheeMoteur.analyserRequete(rechercheActuelle())) || '?']));
+    q('[data-a25-avant]').addEventListener('click', () => {
+      avantSnapshot = photographier();
+      ecrire('searchee-admin-avant-apres', avantSnapshot);
+      retour(zone, `Classement photographié : ${Object.keys(avantSnapshot).length} annonce(s). Corrigez, puis comparez.`);
+    });
+    q('[data-a25-apres]').addEventListener('click', () => {
+      if (!avantSnapshot) { retour(zone, 'Photographie d’abord le classement (avant).'); return; }
+      const details = comparerAvantApres(avantSnapshot, photographier());
+      vue(zone, details.length ? details.map((d) => `${d.de} → ${d.vers} · ${d.url}`).join('\n')
+        : 'Aucun déplacement depuis la photographie.');
+      retour(zone, `${details.length} annonce(s) déplacée(s) depuis la photographie.`);
+    });
+
+    const rendreRegles = () => {
+      const regles = lire('searchee-admin-regles-auto', []);
+      listeSupprimable(zone, '[data-a25-regles-liste]',
+        regles.map((r) => `${r.champ} contient « ${r.contient} » → ${r.cible}`),
+        (i) => { regles.splice(i, 1); ecrire('searchee-admin-regles-auto', regles);
+          window.SearcheeDevClassement?.reclasser?.(); rendreRegles(); });
+    };
+    q('[data-a25-regle-ajouter]').addEventListener('click', () => {
+      const contient = q('[data-a25-regle-contient]').value.trim();
+      if (contient.length < 3) { retour(zone, 'Écrivez au moins 3 caractères à reconnaître.'); return; }
+      const regles = lire('searchee-admin-regles-auto', []);
+      regles.push({ champ: q('[data-a25-regle-champ]').value, contient,
+        cible: q('[data-a25-regle-cible]').value, date: Date.now() });
+      ecrire('searchee-admin-regles-auto', regles);
+      const r = window.SearcheeDevClassement?.reclasser?.();
+      retour(zone, `Règle ajoutée${r ? `, ${r.deplacees} annonce(s) déplacée(s) immédiatement` : ''}.`);
+      rendreRegles();
+    });
+    q('[data-a25-regles-voir]').addEventListener('click', rendreRegles);
+
+    const rendrePrix = () => {
+      const forces = lire('searchee-admin-prix-forces', {});
+      const cles = Object.keys(forces);
+      listeSupprimable(zone, '[data-a25-prix-liste]',
+        cles.map((k) => `${k} → ${forces[k]} €`),
+        (i) => { delete forces[cles[i]]; ecrire('searchee-admin-prix-forces', forces); rendrePrix(); });
+    };
+    q('[data-a25-prix-ajouter]').addEventListener('click', () => {
+      const produit = q('[data-a25-prix-produit]').value.trim() || rechercheActuelle();
+      const prix = Number(q('[data-a25-prix-valeur]').value);
+      if (!produit || !(prix > 0)) { retour(zone, 'Produit et prix habituel requis.'); return; }
+      const forces = lire('searchee-admin-prix-forces', {});
+      forces[norm(produit)] = Math.round(prix);
+      ecrire('searchee-admin-prix-forces', forces);
+      retour(zone, `Prix habituel forcé pour « ${produit} » : ${Math.round(prix)} € (prochaine recherche).`);
+      rendrePrix();
+    });
+    q('[data-a25-prix-voir]').addEventListener('click', rendrePrix);
+
+    const rendreVendeurs = () => {
+      const v = lire('searchee-admin-vendeurs', {});
+      const lignes = [...(v.masques || []).map((x) => 'Masqué : ' + x),
+        ...(v.confiance || []).map((x) => 'Confiance : ' + x)];
+      listeSupprimable(zone, '[data-a25-vendeurs-liste]', lignes, (i) => {
+        if (i < (v.masques || []).length) v.masques.splice(i, 1);
+        else v.confiance.splice(i - (v.masques || []).length, 1);
+        ecrire('searchee-admin-vendeurs', v);
+        window.SearcheeDevClassement?.reclasser?.(); rendreVendeurs();
+      });
+    };
+    const ajouterVendeur = (type) => {
+      const nom = q('[data-a25-vendeur]').value.trim();
+      if (!nom) { retour(zone, 'Écrivez le nom du vendeur.'); return; }
+      const v = lire('searchee-admin-vendeurs', {});
+      v[type] = [...new Set([...(v[type] || []), nom])];
+      ecrire('searchee-admin-vendeurs', v);
+      window.SearcheeDevClassement?.reclasser?.();
+      retour(zone, type === 'masques' ? `Vendeur masqué : ${nom}.` : `Vendeur de confiance : ${nom}.`);
+      rendreVendeurs();
+    };
+    q('[data-a25-vendeur-masquer]').addEventListener('click', () => ajouterVendeur('masques'));
+    q('[data-a25-vendeur-confiance]').addEventListener('click', () => ajouterVendeur('confiance'));
+    q('[data-a25-vendeurs-voir]').addEventListener('click', rendreVendeurs);
+
+    const rendreMots = () => {
+      const m = lire('searchee-admin-mots', {});
+      const lignes = [...(m.interdits || []).map((x) => 'Interdit : ' + x),
+        ...(m.acceptes || []).map((x) => 'Accepté : ' + x)];
+      listeSupprimable(zone, '[data-a25-mots-liste]', lignes, (i) => {
+        if (i < (m.interdits || []).length) m.interdits.splice(i, 1);
+        else m.acceptes.splice(i - (m.interdits || []).length, 1);
+        ecrire('searchee-admin-mots', m);
+        window.SearcheeDevClassement?.reclasser?.(); rendreMots();
+      });
+    };
+    const ajouterMot = (type) => {
+      const mot = q('[data-a25-mot]').value.trim();
+      if (mot.length < 3) { retour(zone, 'Mot de 3 caractères minimum.'); return; }
+      const m = lire('searchee-admin-mots', {});
+      m[type] = [...new Set([...(m[type] || []), mot])];
+      ecrire('searchee-admin-mots', m);
+      window.SearcheeDevClassement?.reclasser?.();
+      retour(zone, type === 'interdits' ? `Mot interdit : ${mot}.` : `Mot toujours accepté : ${mot}.`);
+      rendreMots();
+    };
+    q('[data-a25-mot-interdire]').addEventListener('click', () => ajouterMot('interdits'));
+    q('[data-a25-mot-accepter]').addEventListener('click', () => ajouterMot('acceptes'));
+    q('[data-a25-mots-voir]').addEventListener('click', rendreMots);
+
+    q('[data-a25-sante]').addEventListener('click', () => {
+      const sante = lire('searchee-admin-sante', {});
+      const lignes = Object.entries(sante).sort((a, b) => a[0].localeCompare(b[0]));
+      q('[data-a25-plat-zone]').innerHTML = lignes.length
+        ? '<table class="admin25-table"><tr><th>Plateforme</th><th>État</th><th>Latence</th><th>Dernier succès</th><th>Échecs</th></tr>'
+          + lignes.map(([nom, s]) => `<tr><td>${esc(nom)}</td><td>${esc(s.etat || '?')}</td>
+            <td>${s.latenceMs != null ? Math.round(s.latenceMs) + ' ms' : '—'}</td>
+            <td>${s.dernierSucces ? new Date(s.dernierSucces).toLocaleString('fr-FR') : 'jamais'}</td>
+            <td>${s.echecs || 0}</td></tr>`).join('') + '</table>'
+        : '<p class="aide">Pas encore de mesure : lancez une recherche, l’état des plateformes se remplira automatiquement.</p>';
+    });
+    q('[data-a25-stats]').addEventListener('click', () => {
+      const stats = lire('searchee-admin-stats', {});
+      const lignes = Object.entries(stats).sort((a, b) => (b[1].affaires || 0) - (a[1].affaires || 0));
+      q('[data-a25-plat-zone]').innerHTML = lignes.length
+        ? '<table class="admin25-table"><tr><th>Plateforme</th><th>Annonces vues</th><th>Bonnes affaires</th><th>Meilleur écart</th></tr>'
+          + lignes.map(([nom, s]) => `<tr><td>${esc(nom)}</td><td>${s.annonces || 0}</td>
+            <td>${s.affaires || 0}</td><td>${s.meilleurEcartPct ? '−' + s.meilleurEcartPct + ' %' : '—'}</td></tr>`).join('') + '</table>'
+        : '<p class="aide">Pas encore de statistiques : lancez quelques recherches.</p>';
+    });
+    q('[data-a25-stats-reset]').addEventListener('click', () => {
+      localStorage.removeItem('searchee-admin-stats');
+      localStorage.removeItem('searchee-admin-sante');
+      retour(zone, 'Statistiques et santé réinitialisées.');
+    });
+    q('[data-a25-alertes]').addEventListener('click', () => {
+      const alertes = lire('searchee-admin-alertes', []);
+      q('[data-a25-plat-zone]').innerHTML = (alertes.length
+        ? '<ul class="admin25-liste">' + alertes.slice().reverse().map((a) =>
+          `<li>${new Date(a.date).toLocaleString('fr-FR')} · ${esc(a.type)} · ${esc(a.texte)}</li>`).join('') + '</ul>'
+        : '<p class="aide">Aucune alerte admin.</p>')
+        + '<button type="button" class="btn-secondaire" data-a25-alertes-effacer>Effacer les alertes</button>';
+      q('[data-a25-alertes-effacer]').addEventListener('click', () => {
+        localStorage.removeItem('searchee-admin-alertes'); retour(zone, 'Alertes effacées.');
+      });
+      alertes.forEach((a) => { a.lu = true; }); ecrire('searchee-admin-alertes', alertes);
+    });
+    const rendreOff = () => {
+      const off = lire('searchee-admin-plateformes-off', {});
+      const cles = Object.keys(off).filter((k) => off[k] > Date.now());
+      listeSupprimable(zone, '[data-a25-off-liste]',
+        cles.map((k) => `${k} désactivée jusqu’à ${new Date(off[k]).toLocaleTimeString('fr-FR')}`),
+        (i) => { delete off[cles[i]]; ecrire('searchee-admin-plateformes-off', off); rendreOff(); });
+    };
+    q('[data-a25-off-ajouter]').addEventListener('click', () => {
+      const plat = q('[data-a25-off-plat]').value;
+      const minutes = Math.max(1, Number(q('[data-a25-off-duree]').value) || 60);
+      const off = lire('searchee-admin-plateformes-off', {});
+      off[norm(plat)] = Date.now() + minutes * 60000;
+      ecrire('searchee-admin-plateformes-off', off);
+      retour(zone, `${plat} désactivée ${minutes} min (signalée désactivée dans les résultats).`);
+      rendreOff();
+    });
+    q('[data-a25-off-voir]').addEventListener('click', rendreOff);
+    q('[data-a25-rejouer]').addEventListener('click', () => {
+      const texte = q('[data-a25-rejouer-q]').value.trim() || rechercheActuelle();
+      const champ = document.querySelector('#q');
+      if (!texte || !champ) { retour(zone, 'Rejouer : page de recherche introuvable ici.'); return; }
+      const prixMax = q('[data-a25-rejouer-prix]').value;
+      if (window.SearcheeI18n?.ecrireReglages) {
+        const r = window.SearcheeI18n.reglages(); r.prixMaxDefaut = prixMax;
+        window.SearcheeI18n.ecrireReglages(r);
+      }
+      champ.value = texte;
+      document.querySelector('.reglages-fond')?.remove();
+      document.body.classList.remove('reglages-ouverts');
+      document.querySelector('#form-recherche')?.requestSubmit();
+    });
+    const reseau = q('[data-a25-reseau]');
+    reseau.value = lire('searchee-admin-reseau', 'normal');
+    reseau.addEventListener('change', () => {
+      ecrire('searchee-admin-reseau', reseau.value);
+      retour(zone, reseau.value === 'normal' ? 'Réseau normal.'
+        : `Réseau forcé : ${reseau.value}. Pensez à revenir à Normal après le test.`);
+    });
+
+    const optionsCle = () => {
+      const zoneAdmin = zone.closest('[data-dev-zone]') || zone;
+      const fin = q('[data-a25-cle-fin]').value;
+      const statutCle = zoneAdmin.querySelector('[data-admin-cle-type]')?.value || 'plus';
+      return {
+        statut: statutCle,
+        dureeJours: Number(zoneAdmin.querySelector('[data-admin-cle-duree]')?.value) || 0,
+        finPrecise: fin ? new Date(fin).getTime() : null,
+        appareils: statutCle === 'admin' ? 0 : (Number(zoneAdmin.querySelector('[data-admin-cle-appareils]')?.value) || 0),
+        prenom: zoneAdmin.querySelector('[data-admin-cle-prenom]')?.value.trim() || '',
+        inclureParametres: zoneAdmin.querySelector('[data-admin-cle-parametres]')?.checked !== false,
+        inclureMessagerie: zoneAdmin.querySelector('[data-admin-cle-messagerie]')?.checked !== false,
+        cooldownH: statutCle === 'admin' ? 0 : Number(q('[data-a25-cle-cooldown]')?.value ?? 48),
+        maxUtilisations: statutCle === 'admin' ? null : (Number(q('[data-a25-cle-maxutil]')?.value) || null),
+        adminGeneree: true,
+      };
+    };
+    q('[data-a25-cle-lot-generer]').addEventListener('click', () => {
+      if (!window.SearcheePlus?.genererClePersonnalisable) { retour(zone, 'Générateur indisponible ici.'); return; }
+      const options = optionsCle();
+      if (options.statut === 'admin') {
+        const champCode = zone.closest('[data-dev-zone]')
+          ?.querySelector('[data-admin-code-requis]');
+        const okCode = champCode
+          && window.SearcheePlus.verifierCodeAdmin(champCode.value);
+        if (champCode) champCode.value = '';
+        if (!okCode) {
+          retour(zone, 'Clés Admin non générées : saisissez à nouveau votre code admin dans le générateur ci-dessus.');
+          return;
+        }
+      }
+      const quantite = Math.max(1, Number(q('[data-a25-cle-lot]').value) || 1);
+      const cles = Array.from({ length: quantite }, () =>
+        window.SearcheePlus.genererClePersonnalisable(options));
+      const histo = lire('searchee-admin-cles', []);
+      for (const cle of cles) histo.push({ ...options, cle, date: new Date().toISOString() });
+      ecrire('searchee-admin-cles', histo);
+      const champ = zone.closest('[data-dev-zone]')?.querySelector('[data-admin-cle-resultat]');
+      if (champ) champ.value = cles.join(' ');
+      retour(zone, `Lot de ${quantite} clé(s) ${options.statut} généré`
+        + (options.finPrecise ? `, fin le ${new Date(options.finPrecise).toLocaleString('fr-FR')}.` : '.'));
+      rendreCles();
+    });
+    q('[data-a25-cle-qr]').addEventListener('click', () => {
+      const histo = lire('searchee-admin-cles', []);
+      const cle = histo[histo.length - 1]?.cle;
+      if (!cle) { retour(zone, 'Générez d’abord une clé.'); return; }
+      if (!qrArme) { qrArme = true;
+        retour(zone, 'Attention : le QR est généré par un service en ligne, la clé y transite. Cliquez à nouveau pour confirmer, ou copiez la clé à la place.');
+        return; }
+      qrArme = false;
+      q('[data-a25-qr-zone]').innerHTML = `<p class="aide">QR retiré : une clé ne doit jamais passer par un site tiers. Copiez la clé ou envoyez-la directement.</p>
+        <p class="aide">Scannez avec l’autre appareil, puis collez la clé dans Searchee Plus. Ne partagez pas ce QR.</p>`;
+    });
+    function rendreCles() {
+      const histo = lire('searchee-admin-cles', []);
+      const z = q('[data-a25-cles-zone]');
+      z.innerHTML = histo.length ? '<ul class="admin25-liste">' + histo.slice().reverse().map((h, i) => {
+        const idx = histo.length - 1 - i;
+        return `<li>${esc(String(h.date || '').slice(0, 10))} · ${esc(h.statut)}${h.prenom ? ' · ' + esc(h.prenom) : ''}
+          · ${h.finPrecise ? 'fin ' + new Date(h.finPrecise).toLocaleDateString('fr-FR')
+            : h.dureeJours ? h.dureeJours + ' j' : 'sans fin'} · ${h.appareils} app.
+          <br><code style="overflow-wrap:anywhere">${esc(h.cle || '')}</code>
+          <br><button type="button" class="btn-secondaire" data-a25-cle-copier="${idx}">Copier</button>
+          <button type="button" class="btn-secondaire" data-a25-cle-modifier="${idx}">Modifier la clé</button>
+          <button type="button" class="btn-secondaire" data-a25-cle-partager="${idx}">Partager</button>
+          <button type="button" class="btn-secondaire" data-a25-cle-suppr="${idx}">Supprimer</button></li>`;
+      }).join('') + '</ul>' : '<p class="aide">Aucune clé générée pour l’instant.</p>';
+      z.querySelectorAll('[data-a25-cle-copier]').forEach((b) => b.addEventListener('click', async () => {
+        const h = lire('searchee-admin-cles', [])[Number(b.dataset.a25CleCopier)];
+        if (h?.cle) { try { await navigator.clipboard.writeText(h.cle); retour(zone, 'Clé copiée.'); } catch {} }
+      }));
+      z.querySelectorAll('[data-a25-cle-modifier]').forEach((b) => b.addEventListener('click', async () => {
+        const histo = lire('searchee-admin-cles', []);
+        const h = histo[Number(b.dataset.a25CleModifier)];
+        if (!h?.cle) return;
+        const texte = window.prompt(
+          'Texte devant la clé (lettres, chiffres, tirets). Exemple : CLE-DE-MAMAN.\n'
+          + 'Apparence seulement : mêmes droits, même durée, mêmes appareils. Vide = retirer.', '');
+        if (texte === null) return;
+        const nouvelle = window.SearcheePlus?.modifierTexteCle?.(h.cle, texte);
+        if (!nouvelle) { retour(zone, 'Modification impossible : clé illisible ici.'); return; }
+        const ancienne = h.cle; h.cle = nouvelle;
+        ecrire('searchee-admin-cles', histo); rendreCles();
+        const champ = zone.closest('[data-dev-zone]')?.querySelector('[data-admin-cle-resultat]');
+        if (champ) champ.value = nouvelle;
+        if (codeSrv() && window.SearcheeServeur?.adminModifierCle) {
+          const r = await window.SearcheeServeur.adminModifierCle(ancienne, texte, codeSrv())
+            .catch(() => null);
+          retour(zone, r?.ok ? 'Clé modifiée et enregistrée côté serveur, droits inchangés.'
+            : 'Clé modifiée ici ; enregistrement serveur non confirmé.');
+        } else retour(zone, 'Clé modifiée, droits inchangés.');
+      }));
+      z.querySelectorAll('[data-a25-cle-partager]').forEach((b) => b.addEventListener('click', async () => {
+        const h = lire('searchee-admin-cles', [])[Number(b.dataset.a25ClePartager)];
+        if (!h?.cle) return;
+        const texte = 'Votre clé Searchee Plus : ' + h.cle;
+        try {
+          if (window.SearcheeAndroid?.partager) window.SearcheeAndroid.partager(texte);
+          else if (navigator.share) await navigator.share({ title: 'Clé Searchee Plus', text: texte });
+          else { await navigator.clipboard.writeText(texte); retour(zone, 'Clé copiée, prête à envoyer.'); }
+        } catch {}
+      }));
+      z.querySelectorAll('[data-a25-cle-suppr]').forEach((b) => b.addEventListener('click', () => {
+        const h = lire('searchee-admin-cles', []);
+        h.splice(Number(b.dataset.a25CleSuppr), 1);
+        ecrire('searchee-admin-cles', h); rendreCles();
+        retour(zone, 'Clé retirée de l’historique (une clé déjà donnée reste valable).');
+      }));
+    }
+    q('[data-a25-cles-liste]').addEventListener('click', rendreCles);
+    q('[data-a25-cles-tout-suppr]').addEventListener('click', () => {
+      localStorage.removeItem('searchee-admin-cles'); rendreCles();
+      retour(zone, 'Historique des clés supprimé (les clés déjà données restent valables).');
+    });
+
+    // Registre des clés : toutes les clés, usages, bans, restrictions.
+    let cleChoisie = null;
+    const libelleStatutCle = (s) => ({ plus: 'Plus', famille: 'Plus Famille', admin: 'Admin',
+      essai: 'Essai' }[s] || s || '?');
+    function rendreRegistre() {
+      const z = q('[data-a25-registre-zone]');
+      const cles = window.SearcheePlus?.registreCles?.() || [];
+      if (!cles.length) {
+        z.innerHTML = '<p class="aide">Aucune clé connue de cet appareil pour l’instant.</p>';
+        return;
+      }
+      z.innerHTML = '<ul class="admin25-liste">' + cles.map((c, i) => `<li>
+        <strong>${esc(libelleStatutCle(c.statut))}</strong>${c.prenom ? ' · ' + esc(c.prenom) : ''}
+        · ${c.fin ? 'fin ' + new Date(c.fin).toLocaleDateString('fr-FR') : 'sans fin'}
+        · appareils autorisés : ${c.appareilsAutorises === 0 ? 'illimités' : esc(c.appareilsAutorises ?? 1)}
+        <br>Activations : <strong>${c.nbUtilisations}</strong> · ouvertures : ${c.ouvertures || 0}
+        · téléphones vus : ${c.nbTelephones}
+        ${c.derniereUtilisation ? '· dernière activation ' + new Date(c.derniereUtilisation).toLocaleString('fr-FR') : '· jamais activée ici'}
+        ${c.jamaisUtilisee ? '· générée, pas encore utilisée' : ''}
+        ${c.bannie ? '<br><strong>BANNIE</strong>' + (c.raisonBan ? ' — ' + esc(c.raisonBan) : '') : ''}
+        ${c.restrictions ? '<br>Restrictions : ' + esc(JSON.stringify(c.restrictions)) : ''}
+        <br><button type="button" class="btn-secondaire" data-a25-reg-details="${i}">Détails</button>
+        <button type="button" class="btn-secondaire" data-a25-reg-choisir="${i}">Restreindre</button>
+        ${c.bannie
+          ? `<button type="button" class="btn-secondaire" data-a25-reg-debannir="${i}">Débannir</button>`
+          : `<button type="button" class="btn-secondaire" data-a25-reg-bannir="${i}">Bannir</button>`}
+        </li>`).join('') + '</ul>';
+      const sur = (sel, fn) => z.querySelectorAll(sel).forEach((b) =>
+        b.addEventListener('click', () => fn(cles[Number(b.dataset[Object.keys(b.dataset)[0]])])));
+      sur('[data-a25-reg-details]', (c) => vue(zone, JSON.stringify({
+        ...c, utilisations: (c.utilisations || []).map((u) => ({
+          date: new Date(u.date).toISOString(), surface: u.surface,
+          appareil: String(u.appareil).slice(0, 12) + '…' })) }, null, 2)));
+      sur('[data-a25-reg-choisir]', (c) => {
+        cleChoisie = c;
+        retour(zone, 'Clé choisie pour restriction : ' + libelleStatutCle(c.statut)
+          + (c.prenom ? ' · ' + c.prenom : '') + '. Réglez les limites ci-dessous puis appliquez.');
+      });
+      sur('[data-a25-reg-bannir]', (c) => {
+        window.SearcheePlus.bannirCle(
+          { empreinte: c.empreinte, identite: c.identite }, 'Bannie par l’admin.');
+        retour(zone, 'Clé bannie sur cet appareil. Exportez la liste des bans pour la propager.');
+        rendreRegistre();
+      });
+      sur('[data-a25-reg-debannir]', (c) => {
+        window.SearcheePlus.debannirCle(
+          { empreinte: c.empreinte, identite: c.identite });
+        retour(zone, 'Clé débannie sur cet appareil.');
+        rendreRegistre();
+      });
+    }
+    q('[data-a25-registre]').addEventListener('click', rendreRegistre);
+    q('[data-a25-ban-coller]').addEventListener('click', () => {
+      const champ = q('[data-a25-ban-cle]');
+      if (!champ.value.trim()) { retour(zone, 'Collez d’abord la clé à bannir.'); return; }
+      window.SearcheePlus.bannirCle(champ.value.trim(), 'Bannie par l’admin (clé collée).');
+      champ.value = '';
+      retour(zone, 'Clé bannie (seule son empreinte est conservée, pas la clé).');
+      rendreRegistre();
+    });
+    q('[data-a25-bans-exporter]').addEventListener('click', async () => {
+      const texte = JSON.stringify(window.SearcheePlus?.bansLire?.() || []);
+      try { await navigator.clipboard.writeText(texte);
+        retour(zone, 'Liste des bans copiée : collez-la dans « Importer des bans » sur l’autre appareil.');
+      } catch { vue(zone, texte); retour(zone, 'Copie impossible : liste affichée ci-dessous.'); }
+    });
+    q('[data-a25-bans-importer]').addEventListener('click', () => {
+      try {
+        const importes = JSON.parse(q('[data-a25-bans-import]').value);
+        if (!Array.isArray(importes)) throw new Error('format');
+        const actuels = window.SearcheePlus.bansLire();
+        for (const b of importes)
+          if (b && (b.empreinte || b.identite)
+              && !actuels.some((x) => x.empreinte === b.empreinte && x.identite === b.identite))
+            actuels.push(b);
+        ecrire('searchee-admin-cles-bannies', actuels);
+        retour(zone, importes.length + ' ban(s) importé(s) sur cet appareil.');
+        rendreRegistre();
+      } catch { retour(zone, 'Liste de bans illisible : collez exactement le texte exporté.'); }
+    });
+    // Promotions : créer, lister, modifier, désactiver, supprimer.
+    let promoEnEdition = null;
+    const libellePromo = (p) => p.type === 'mois-offert' ? 'mois offert'
+      : p.type === 'pourcentage' ? '-' + p.valeur + ' %' : '-' + p.valeur + ' €';
+    function rendrePromos() {
+      const z = q('[data-a25-promo-zone]');
+      const promos = window.SearcheePlus?.promosLire?.() || [];
+      z.innerHTML = promos.length ? '<ul class="admin25-liste">' + promos.map((p, i) => `<li>
+        <strong>${esc(p.nom)}</strong> · ${esc(libellePromo(p))}
+        · ${p.cible === 'famille' ? 'Plus Famille' : p.cible === 'plus' ? 'Plus' : 'Plus et Plus Famille'}
+        · ${p.dureeMois} mois · utilisations : ${p.utilisations || 0}${p.maxUtilisations ? '/' + p.maxUtilisations : ''}
+        ${p.fin ? '· fin ' + new Date(p.fin).toLocaleDateString('fr-FR') : ''}
+        ${p.note ? '<br>Note : ' + esc(p.note) : ''}
+        ${p.actif === false ? '<br><strong>Désactivée</strong>' : ''}
+        <br><textarea rows="2" readonly>${esc(p.code)}</textarea>
+        <br><button type="button" class="btn-secondaire" data-a25-promo-copier="${i}">Copier le code</button>
+        <button type="button" class="btn-secondaire" data-a25-promo-editer="${i}">Modifier</button>
+        <button type="button" class="btn-secondaire" data-a25-promo-bascule="${i}">${p.actif === false ? 'Réactiver' : 'Désactiver'}</button>
+        <button type="button" class="btn-secondaire" data-a25-promo-supprimer="${i}">Supprimer</button>
+        </li>`).join('') + '</ul>'
+        : '<p class="aide">Aucune promotion pour l’instant.</p>';
+      const sur = (sel, fn) => z.querySelectorAll(sel).forEach((b) =>
+        b.addEventListener('click', () => fn(promos[Number(b.dataset[Object.keys(b.dataset)[0]])])));
+      sur('[data-a25-promo-copier]', async (p) => {
+        try { await navigator.clipboard.writeText(p.code); retour(zone, 'Code promo ' + p.nom + ' copié.'); }
+        catch { retour(zone, 'Copie impossible : sélectionnez le code dans la liste.'); } });
+      sur('[data-a25-promo-editer]', (p) => {
+        promoEnEdition = p.id;
+        q('[data-a25-promo-nom]').value = p.nom;
+        q('[data-a25-promo-type]').value = p.type;
+        q('[data-a25-promo-valeur]').value = p.valeur;
+        q('[data-a25-promo-cible]').value = p.cible;
+        q('[data-a25-promo-duree]').value = p.dureeMois;
+        q('[data-a25-promo-max]').value = p.maxUtilisations || '';
+        q('[data-a25-promo-note]').value = p.note || '';
+        retour(zone, 'Promotion ' + p.nom + ' chargée dans le formulaire : modifie puis « Créer la promotion » pour enregistrer. Le code signé change.');
+      });
+      sur('[data-a25-promo-bascule]', (p) => {
+        window.SearcheePlus.promoModifier(p.id, { actif: p.actif === false });
+        rendrePromos(); });
+      sur('[data-a25-promo-supprimer]', (p) => {
+        window.SearcheePlus.promoSupprimer(p.id); rendrePromos();
+        retour(zone, 'Promotion ' + p.nom + ' supprimée de cette liste (un code déjà donné reste lisible sans serveur).'); });
+    }
+    q('[data-a25-promo-creer]').addEventListener('click', () => {
+      const fin = q('[data-a25-promo-fin]').value;
+      const donnees = {
+        nom: q('[data-a25-promo-nom]').value.trim() || 'PROMO',
+        type: q('[data-a25-promo-type]').value,
+        valeur: Number(q('[data-a25-promo-valeur]').value) || 0,
+        cible: q('[data-a25-promo-cible]').value,
+        dureeMois: Number(q('[data-a25-promo-duree]').value) || 1,
+        maxUtilisations: Number(q('[data-a25-promo-max]').value) || null,
+        fin: fin ? new Date(fin).getTime() : null,
+        note: q('[data-a25-promo-note]').value.trim() };
+      if (promoEnEdition) {
+        window.SearcheePlus.promoModifier(promoEnEdition, donnees);
+        promoEnEdition = null;
+        retour(zone, 'Promotion modifiée, nouveau code signé dans la liste.');
+      } else {
+        const p = window.SearcheePlus.promoCreer(donnees);
+        retour(zone, 'Promotion ' + p.nom + ' créée : copiez son code dans la liste et transmettez-le aux utilisateurs.');
+      }
+      rendrePromos();
+    });
+    q('[data-a25-promo-liste]').addEventListener('click', rendrePromos);
+
+    q('[data-a25-restr-appliquer]').addEventListener('click', () => {
+      if (!cleChoisie) { retour(zone, 'Choisissez d’abord une clé avec son bouton « Restreindre ».'); return; }
+      const fin = q('[data-a25-restr-fin]').value;
+      window.SearcheePlus.restreindreCle(cleChoisie.identite, {
+        maxUtilisations: Number(q('[data-a25-restr-maxutil]').value) || null,
+        cooldownH: Number(q('[data-a25-restr-cooldown]').value ?? 48),
+        appareilsMax: Number(q('[data-a25-restr-appareils]').value) || null,
+        finForcee: fin ? new Date(fin).getTime() : null });
+      retour(zone, 'Restriction appliquée à la clé choisie (sur cet appareil).');
+      rendreRegistre();
+    });
+
+    zone.querySelectorAll('[data-a25-profil]').forEach((b) => b.addEventListener('click', () => {
+      const profil = b.dataset.a25Profil;
+      pointSauvegarde('Auto avant profil ' + profil);
+      if (profil === 'nouveau' || profil === 'config') {
+        const r = lire('searchee-reglages', {});
+        r.configure = false; r.configVersion = 0;
+        if (profil === 'nouveau') { r.nom = ''; localStorage.removeItem('searchee-plus'); }
+        ecrire('searchee-reglages', r);
+        retour(zone, 'Profil ' + profil + ' prêt : rechargez la page, la configuration initiale réapparaîtra. Point de sauvegarde créé avant.');
+        return;
+      }
+      // Diagnostic seulement : aucun profil ne crée un abonnement.
+      ecrire('searchee-plus', { statut: 'gratuit' });
+      retour(zone, `Profil ${profil} actif : rechargez la page pour le voir partout. Point de sauvegarde créé avant.`);
+    }));
+    q('[data-a25-themes]').addEventListener('click', () => {
+      const themes = window.SearcheeExtras?.THEMES || {};
+      const lignes = auditThemes(themes);
+      vue(zone, lignes.map((l) => `${l.ok ? 'OK ' : 'À VOIR'} ${l.nom} · texte ${l.cTexte}:1 · secondaire ${l.cDim}:1 · accent ${l.cAccent}:1`).join('\n')
+        || 'Thèmes introuvables sur cette page.');
+      retour(zone, `${lignes.filter((l) => l.ok).length}/${lignes.length} thèmes OK en contraste (calculé, tous écrans utilisent les mêmes variables).`);
+    });
+    q('[data-a25-theme-suivant]').addEventListener('click', () => {
+      const ids = Object.keys(window.SearcheeExtras?.THEMES || {});
+      if (!ids.length) { retour(zone, 'Thèmes introuvables ici.'); return; }
+      const extras = lire('searchee-extras', {});
+      const suivant = ids[(ids.indexOf(extras.fond) + 1) % ids.length];
+      extras.fond = suivant; ecrire('searchee-extras', extras);
+      retour(zone, `Thème « ${window.SearcheeExtras.THEMES[suivant].nom} » appliqué : rechargez pour le voir sur tous les écrans, cliquez à nouveau pour le suivant.`);
+    });
+    q('[data-a25-accessibilite]').addEventListener('click', () => {
+      const problemes = [];
+      document.querySelectorAll('button, a[href]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width && (r.width < 36 || r.height < 36))
+          problemes.push(`Cible petite (${Math.round(r.width)}×${Math.round(r.height)}) : ${(el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 40)}`);
+      });
+      document.querySelectorAll('img').forEach((img) => {
+        if (!img.hasAttribute('alt')) problemes.push('Image sans texte alternatif : ' + (img.src || '').slice(0, 60));
+      });
+      document.querySelectorAll('input, select, textarea').forEach((el) => {
+        if (!el.getAttribute('aria-label') && !el.closest('label'))
+          problemes.push('Champ sans étiquette : ' + (el.name || el.placeholder || el.tagName));
+      });
+      document.querySelectorAll('h1,h2,h3,p,button').forEach((el) => {
+        if (el.scrollWidth > el.clientWidth + 4 && el.clientWidth > 0)
+          problemes.push('Texte qui déborde : ' + (el.textContent || '').trim().slice(0, 40));
+      });
+      vue(zone, problemes.length ? [...new Set(problemes)].slice(0, 60).join('\n')
+        : 'Rien à signaler sur cette page : cibles, images, étiquettes, débordements OK.');
+      retour(zone, `Audit accessibilité : ${new Set(problemes).size} point(s) sur cette page.`);
+    });
+    q('[data-a25-traductions]').addEventListener('click', () => {
+      const I = window.SearcheeI18n;
+      if (!I?.DICTIONNAIRES) { retour(zone, 'Dictionnaires introuvables ici.'); return; }
+      const r = traductionsManquantes(I.DICTIONNAIRES, I.LANGUES);
+      const lignes = r.lignes.filter((l) => l.manquantes.length)
+        .sort((a, b) => b.manquantes.length - a.manquantes.length);
+      vue(zone, [`Référence française : ${r.reference} textes.`,
+        ...lignes.map((l) => `${l.langue} : ${l.manquantes.length} manquant(s) — ${l.manquantes.slice(0, 12).join(', ')}`),
+        `Sans dictionnaire (repli anglais indiqué) : ${r.sansDict.length} langue(s).`].join('\n'));
+      retour(zone, `${lignes.length} langue(s) avec des textes manquants, ${r.sansDict.length} en repli anglais.`);
+    });
+
+    q('[data-a25-capture]').addEventListener('click', async () => {
+      const sansSecret = (v) => {
+        if (Array.isArray(v)) return v.map(sansSecret);
+        if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v)
+          .filter(([k]) => !/cle|key|secret|token|password/i.test(k)).map(([k, x]) => [k, sansSecret(x)]));
+        return v;
+      };
+      const rapport = { date: new Date().toISOString(), version: window.SearcheePlus?.VERSION || '', page: location.pathname,
+        recherche: rechercheActuelle(), ecran: `${innerWidth}x${innerHeight}`,
+        reglages: sansSecret(lire('searchee-reglages', {})),
+        sante: lire('searchee-admin-sante', {}), alertes: lire('searchee-admin-alertes', []),
+        logs: lire('searchee-logs', []).slice(-50) };
+      const blob = new Blob([JSON.stringify(rapport, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'searchee-rapport-bug.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      // Capture réelle si le navigateur l'autorise (partage d'écran),
+      // sinon rapport seul, dit honnêtement.
+      try {
+        if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('indisponible');
+        const flux = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const video = document.createElement('video');
+        video.srcObject = flux; await video.play();
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth; c.height = video.videoHeight;
+        c.getContext('2d').drawImage(video, 0, 0);
+        flux.getTracks().forEach((t) => t.stop());
+        const lien = document.createElement('a');
+        lien.href = c.toDataURL('image/png'); lien.download = 'searchee-capture-bug.png'; lien.click();
+        retour(zone, 'Capture + rapport de bug téléchargés (sans aucune clé).');
+      } catch {
+        retour(zone, 'Rapport de bug téléchargé (sans clé). Capture d’écran non autorisée ou indisponible ici : effectuez une capture du téléphone si besoin.');
+      }
+    });
+    const rendreSauvegardes = () => {
+      const points = lire('searchee-admin-sauvegardes', []);
+      const z = q('[data-a25-sauvegardes-liste]');
+      z.innerHTML = points.length ? '<ul class="admin25-liste">' + points.slice().reverse().map((p, i) => {
+        const idx = points.length - 1 - i;
+        return `<li>${esc(p.nom)} · ${Object.keys(p.donnees || {}).length} entrées
+          <button type="button" class="btn-secondaire" data-a25-restaurer="${idx}">Restaurer</button>
+          <button type="button" class="btn-secondaire" data-a25-sauv-suppr="${idx}">Supprimer</button></li>`;
+      }).join('') + '</ul>' : '<p class="aide">Aucun point de sauvegarde.</p>';
+      z.querySelectorAll('[data-a25-restaurer]').forEach((b) => b.addEventListener('click', () => {
+        const p = lire('searchee-admin-sauvegardes', [])[Number(b.dataset.a25Restaurer)];
+        if (!p) return;
+        for (const [k, v] of Object.entries(p.donnees || {})) localStorage.setItem(k, v);
+        retour(zone, `Point « ${p.nom} » restauré : rechargez la page.`);
+      }));
+      z.querySelectorAll('[data-a25-sauv-suppr]').forEach((b) => b.addEventListener('click', () => {
+        const points2 = lire('searchee-admin-sauvegardes', []);
+        points2.splice(Number(b.dataset.a25SauvSuppr), 1);
+        ecrire('se
