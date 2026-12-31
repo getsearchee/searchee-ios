@@ -1,0 +1,167 @@
+    if (aVoir) tutorielApresConfig();
+    }
+  }
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', initialiser);
+  else initialiser();
+})();
+
+// 4.0.0 : panneau admin retrouvable, accès rapide.
+// - bouton « Panneau admin » en haut des Paramètres (clé requise) ;
+// - raccourci Ctrl+Maj+A (Cmd+Maj+A sur Mac) ;
+// - bouton flottant « Admin » une fois débloqué sur cet appareil ;
+// - ?admin=1 (bouton Admin du petit panel de l'extension).
+(() => {
+  const ouvrirAdminRapide = () => {
+    if (!window.SearcheePlus?.exigerAdmin?.()) return; // 4.8.9
+    window.SearcheeI18n?.ouvrirParametres?.();
+    setTimeout(() => document.querySelector('[data-admin-rapide]')?.click(), 60);
+  };
+  window.SearcheeAdminRapide = ouvrirAdminRapide;
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+      e.preventDefault(); ouvrirAdminRapide();
+    }
+  });
+  const poserBouton = () => {
+    try {
+      if (!window.SearcheePlus?.adminActif?.()) {
+        document.querySelector('.admin-rapide-flottant')?.remove(); return;
+      }
+      if (localStorage.getItem('searchee-dev-admin-rapide') !== '1') return;
+      if (document.querySelector('.admin-rapide-flottant')) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'admin-rapide-flottant';
+      b.textContent = 'Admin'; b.title = 'Panneau admin (Ctrl+Maj+A)';
+      b.addEventListener('click', ouvrirAdminRapide);
+      document.body.appendChild(b);
+    } catch {}
+  };
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', poserBouton);
+  else poserBouton();
+  if (new URLSearchParams(location.search).get('admin') === '1')
+    setTimeout(ouvrirAdminRapide, 350);
+})();
+
+// 4.1.5 : menu hamburger organisé, titre Menu, sections séparées
+// par des lignes, accès à tout — y compris les entrées du menu du
+// bas (Recherche, Du jour, Photo, Remplir, Analyser, Messagerie)
+// en doublon dans la barre latérale.
+(() => {
+  if (!/(index\.html|annonces-du-jour\.html|remplir\.html|analyser\.html|messagerie\.html|\/)$/.test(location.pathname)) return;
+  const poser = () => {
+    if (document.querySelector('.btn-hamburger')) return;
+    document.body.classList.add('menu-hamburger-actif');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn-hamburger';
+    b.setAttribute('aria-label', 'Menu');
+    b.setAttribute('aria-expanded', 'false');
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+    const menu = document.createElement('nav');
+    menu.className = 'menu-hamburger'; menu.hidden = true;
+    menu.setAttribute('aria-label', 'Menu Searchee');
+    const item = (action, label) =>
+      '<button type="button" data-menu-action="' + action + '">' + label + '</button>';
+    const section = (titre, items) =>
+      '<div class="menu-hamburger-section"><h2 class="menu-hamburger-titre-section">'
+      + titre + '</h2>' + items + '</div>';
+    menu.innerHTML =
+      '<button type="button" class="reglages-fermer menu-hamburger-croix" data-menu-fermer aria-label="Fermer le menu">✕</button>'
+      + '<h2 class="menu-hamburger-titre">Menu</h2>'
+      + section('Navigation',
+          item('recherche', 'Accueil')
+          + item('jour', 'Annonces du jour')
+          + item('photo', 'Photo')
+          + item('remplir', 'Remplir')
+          + item('analyser', 'Analyser')
+          + item('messagerie', 'Messagerie'))
+      + section('Chercher autrement',
+          item('neuf', 'Recherche neuf')
+          + item('codebarres', 'Code-barres')
+          + item('lien', 'Coller un lien')
+          + item('carte', 'Carte'))
+      + section('Mes listes',
+          item('panier', 'Panier')
+          + item('enregistres', 'Enregistrés')
+          + item('favoris', 'Favoris')
+          + item('mesachats', 'Mes achats'))
+      + section('Compte et réglages',
+          item('abonnement', 'Mon abonnement')
+          + item('personnaliser', 'Personnaliser')
+          + item('parametres', 'Paramètres')
+          + item('tutoriel', 'Tutoriel')
+          + item('admin', 'Panneau admin'));
+    const fondMenu = document.createElement('div');
+    fondMenu.className = 'menu-hamburger-fond'; fondMenu.hidden = true;
+    const fermer = () => { menu.hidden = true; fondMenu.hidden = true;
+      b.setAttribute('aria-expanded', 'false'); };
+    fondMenu.addEventListener('click', fermer);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menu.hidden = !menu.hidden;
+      fondMenu.hidden = menu.hidden;
+      b.setAttribute('aria-expanded', String(!menu.hidden));
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) fermer();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermer(); });
+    const surAccueil = /(index\.html|\/)$/.test(location.pathname);
+    const aller = (hash) => { location.href = './index.html' + hash; };
+    const cliquerOuAller = (selecteur, hash) => {
+      const el = document.querySelector(selecteur);
+      if (el && surAccueil) el.click(); else aller(hash);
+    };
+    const ouvrirPetitPanneau = async () => {
+      try { await chrome.action.openPopup(); return; } catch {}
+      try { alert('Ouvrez le petit panneau Searchee depuis l’icône de l’extension pour Remplir ou Analyser.'); } catch {}
+    };
+    const actions = {
+      recherche: () => { if (!surAccueil) aller(''); },
+      jour: () => { location.href = './annonces-du-jour.html'; },
+      photo: () => cliquerOuAller('#btn-photo', '#photo'),
+      remplir: () => window.SearcheeAndroid
+        ? (location.href = './remplir.html') : ouvrirPetitPanneau(),
+      analyser: () => window.SearcheeAndroid
+        ? (location.href = './analyser.html') : ouvrirPetitPanneau(),
+      messagerie: () => window.SearcheeAndroid
+        ? (location.href = './messagerie.html')
+        : window.SearcheeMessagerie?.ouvrirMessagerie?.(),
+      neuf: () => cliquerOuAller('#btn-mode-neuf', '#neuf'),
+      codebarres: () => cliquerOuAller('#btn-codebarres', '#codebarres'),
+      lien: () => cliquerOuAller('#btn-lien', '#lien'),
+      carte: () => { if (surAccueil && window.SearcheeOuvrirCarte) window.SearcheeOuvrirCarte(); else aller('#carte'); },
+      panier: () => surAccueil
+        ? document.querySelector('[data-voir-panier]')?.click() : aller('#panier'),
+      enregistres: () => surAccueil
+        ? document.querySelector('[data-voir-enregistres]')?.click() : aller('#enregistres'),
+      favoris: () => surAccueil
+        ? document.querySelector('[data-voir-favoris]')?.click() : aller('#favoris'),
+      mesachats: () => surAccueil
+        ? window.SearcheeAchats?.ouvrirHistorique?.() : aller('#mes-achats'),
+      abonnement: () => window.SearcheePlus?.ouvrirPlus?.(),
+      parametres: () => window.SearcheeI18n?.ouvrirParametres?.(),
+      tutoriel: () => window.SearcheeI18n?.ouvrirTutoriel?.(),
+      admin: () => { if (window.SearcheePlus?.exigerAdmin?.()) window.SearcheeAdminRapide?.(); },
+      personnaliser: () => {
+        if (window.SearcheeExtras?.ouvrirExtras) window.SearcheeExtras.ouvrirExtras();
+        else window.SearcheePlus?.ouvrirPlus?.();
+      },
+    };
+    menu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target.closest('[data-menu-fermer]')) { fermer(); return; }
+      const btn = e.target.closest('[data-menu-action]');
+      if (!btn) return;
+      fermer();
+      actions[btn.dataset.menuAction]?.();
+    });
+    document.body.appendChild(b);
+    document.body.appendChild(fondMenu);
+    document.body.appendChild(menu);
+  };
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', poser);
+  else poser();
+})();
