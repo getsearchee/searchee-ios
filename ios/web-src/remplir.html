@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Remplir mon annonce — Searchee</title>
+<link rel="icon" type="image/png" href="./icons/icon32.png">
+<link rel="preload" href="./playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./android.css">
+<link rel="stylesheet" href="./extras.css">
+<link rel="stylesheet" href="./plus.css">
+<link rel="stylesheet" href="./admin.css">
+<script src="./theme.js"></script>
+</head>
+<body>
+<main class="page-simple">
+  <h1 class="titre-simple">Remplir mon <em>annonce</em></h1>
+  <form id="form-remplir" class="form-simple">
+    <label>Que vendez-vous&nbsp;?
+      <input id="remplir-quoi" type="text" autocomplete="off" maxlength="80" placeholder="Ex. table en chêne" required>
+    </label>
+    <label>État
+      <select id="remplir-etat">
+        <option>Comme neuf</option>
+        <option selected>Très bon état</option>
+        <option>Bon état</option>
+        <option>État correct</option>
+      </select>
+    </label>
+    <label>Prix voulu <span class="aide">(vide = prix conseillé)</span>
+      <input id="remplir-prix" type="number" min="0" inputmode="numeric" placeholder="€">
+    </label>
+    <button type="submit" class="bouton-rechercher bouton-simple" id="btn-remplir">Préparer mon annonce</button>
+    <p class="etat-recherche" id="remplir-etat-msg" role="status"></p>
+  </form>
+  <section id="remplir-resultat" class="resultat-simple" hidden>
+    <h2>Titre</h2>
+    <p id="remplir-titre" class="texte-resultat"></p>
+    <button type="button" class="bouton-filtre" data-copier="remplir-titre">Copier le titre</button>
+    <h2>Description</h2>
+    <p id="remplir-description" class="texte-resultat"></p>
+    <button type="button" class="bouton-filtre" data-copier="remplir-description">Copier la description</button>
+    <h2>Prix</h2>
+    <p id="remplir-prix-conseil" class="texte-resultat"></p>
+    <h2>Envoyer vers la plateforme</h2>
+    <p class="aide">Le texte complet (titre, description, prix) est transféré : choisissez l’application dans le partage, ou ouvrez directement la page de dépôt ; le texte est copié, prêt à coller. Relisez-le, ajoutez vos photos, puis publiez vous-même : Searchee ne publie jamais à votre place.</p>
+    <div class="envoi-plateformes">
+      <button type="button" class="bouton-rechercher" id="btn-partager-annonce">Partager l’annonce</button>
+      <button type="button" class="bouton-filtre" data-plateforme="https://www.leboncoin.fr/deposer-une-annonce">Ouvrir Leboncoin</button>
+      <button type="button" class="bouton-filtre" data-plateforme="https://www.vinted.fr/items/new">Ouvrir Vinted</button>
+      <button type="button" class="bouton-filtre" data-plateforme="https://www.ebay.fr/sl/sell">Ouvrir eBay</button>
+    </div>
+    <p class="aide" id="remplir-envoi-msg" role="status"></p>
+  </section>
+</main>
+<script src="./android.js"></script>
+<script src="./i18n.js"></script>
+<script src="./plus.js"></script>
+<script src="./extras.js"></script>
+<script src="./moteur.js"></script>
+<script src="./remplir.js"></script>
+</body>
+</html>
