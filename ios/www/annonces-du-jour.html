@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" href="./icons/icon32.png">
+<title>Searchee — Annonces du jour</title>
+<link rel="preload" href="./playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./ios.css">
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="./animations.css">
+<link rel="stylesheet" href="./extras.css">
+<link rel="stylesheet" href="./plus.css">
+<link rel="stylesheet" href="./admin.css">
+<link rel="stylesheet" href="./dev50.css">
+<link rel="stylesheet" href="./messagerie.css">
+</head>
+<body>
+<a class="btn-accueil-fixe" href="./index.html" aria-label="Retour à l’accueil">← Retour à l’accueil</a>
+
+<main class="page-accueil page-jour">
+  <h1 class="titre-accueil titre-jour"><span class="point-direct" aria-hidden="true"></span> Annonces<br>du <em>jour</em></h1>
+
+  <nav class="listes-discretes listes-discretes-jour" aria-label="Mon panier, mes enregistrés et mes favoris">
+<a class="btn-liste-discret" href="./index.html#panier" aria-label="Voir mon panier"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 3h2l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 7H6"/></svg> <span class="libelle-liste">Panier</span> <span class="compteur-liste" data-compteur-panier>0</span></a>
+<a class="btn-liste-discret" href="./index.html#enregistres" aria-label="Voir mes annonces enregistrées"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> <span class="libelle-liste">Enregistrés</span> <span class="compteur-liste" data-compteur-enregistres>0</span></a>
+<a class="btn-liste-discret" href="./index.html#favoris" aria-label="Voir mes favoris"><svg class="icone-liste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/></svg> <span class="libelle-liste">Favoris</span> <span class="compteur-liste" data-compteur-favoris>0</span></a>
+</nav>
+  <section id="section-direct" aria-label="Annonces du jour sur mes centres d’intérêt, en direct" class="jour-carte">
+    <h2 class="titre-section" data-i18n="interets">Vos centres d’intérêt</h2>
+    <form id="form-interet" class="form-interet">
+      <input id="interet-q" type="text" autocomplete="off" maxlength="80"
+             placeholder="Votre centre d’intérêt…" aria-label="Centre d’intérêt">
+      <input id="interet-prix" type="number" min="0" inputmode="numeric" placeholder="Prix max (optionnel)" aria-label="Prix max (optionnel) pour ce centre d’intérêt">
+      <button type="submit" class="bouton-filtre" data-i18n="ajouter">Ajouter</button>
+    </form>
+    <div id="liste-interets" class="groupe-liste jour-interets"></div>
+    <section aria-label="Plateformes interrogées" class="ou-chercher jour-ou-chercher">
+      <div class="ou-chercher-entete"><h2 data-i18n="ou">Où chercher&nbsp;?</h2><button type="button" id="btn-tout-recocher" class="btn-tout-recocher" data-tout-recocher data-i18n="partout">Chercher partout</button></div>
+    <p class="aide" id="aide-sites" role="status">Par défaut, tous les sites sont interrogés. Sélectionnez-en si vous souhaitez limiter la recherche.</p>
+    <div id="sites"></div>
+  </section>
+    <div class="direct-actions jour-actions">
+      <button type="button" id="btn-direct-demarrer" class="bouton-rechercher jour-cta" data-i18n="voirJour">Voir les annonces du jour</button>
+      <label class="direct-ligne jour-notif"><input type="checkbox" id="direct-notif">
+        Me prévenir par notification</label>
+    </div>
+    <p class="aide jour-etat" id="direct-etat-accueil" role="status"></p>
+  </section>
+
+  <p class="jour-pied"><a class="lien-accueil jour-retour" href="./index.html">← Retour à l’accueil</a></p>
+</main>
+
+<main id="vue-direct" class="page-resultats page-jour-resultats" hidden>
+  <h1 class="titre-resultats"><span class="point-direct" aria-hidden="true"></span> Annonces du <em class="jour-em">jour</em></h1>
+  <div class="resume jour-resume">
+    <p class="aide" id="direct-etat" role="status"></p>
+  </div>
+  <section aria-label="Contrôles du direct" class="filtres jour-filtres">
+    <button type="button" id="btn-direct-arreter" class="bouton-filtre">Arrêter le direct</button>
+    <button type="button" id="btn-direct-maintenant" class="bouton-filtre">Vérifier maintenant</button>
+    <label class="direct-ligne jour-notif"><input type="checkbox" id="direct-notif-2">
+      Notifications</label>
+    <span class="aide" id="direct-compte"></span>
+  </section>
+  <section class="demande-searchee" aria-label="Demander à Searchee AI">
+    <h2 class="demande-titre">Demander à <em>Searchee AI</em></h2>
+    <p class="demande-aide">Une question sur ces annonces ?</p>
+    <div class="demande-rapides">
+      <button type="button" data-demande="Lequel est le meilleur ?">Lequel est le meilleur ?</button>
+      <button type="button" data-demande="Le moins cher ?">Le moins cher ?</button>
+      <button type="button" data-demande="La meilleure affaire ?">Meilleure affaire ?</button>
+      <button type="button" data-demande="Meilleur rapport qualité-prix ?">Rapport qualité-prix ?</button>
+      <button type="button" data-demande="Pour jouer ?">Pour jouer</button>
+      <button type="button" data-demande="Pour travailler ?">Pour travailler</button>
+      <button type="button" data-demande="Comparez les modèles présents">Comparer les modèles</button>
+    </div>
+    <form class="demande-form">
+      <input class="demande-champ" type="text" maxlength="160" placeholder="Ex. : lequel pour jouer sous 200 € ?" aria-label="Votre question à Searchee">
+      <button type="submit">Demander</button>
+    </form>
+    <div class="demande-reponse" role="status"></div>
+  </section>
+  <div id="descriptions-jour"></div>
+  <section aria-label="Filtres des annonces du jour" class="filtres jour-filtres-intelligents">
+    <label>Prix min <input id="jour-prix-min" type="number" min="0" inputmode="numeric" placeholder="€" aria-label="Prix minimum en euros"></label>
+    <label>Prix max <input id="jour-prix-max" type="number" min="0" inputmode="numeric" placeholder="€" aria-label="Prix maximum en euros"></label>
+    <span id="jour-filtres-intelligents" class="filtres-intelligents"></span>
+    <button type="button" id="jour-filtres-reset" class="bouton-filtre">Tout effacer</button>
+  </section>
+  <h2 class="titre-bloc titre-toutes">Les meilleures annonces du jour</h2>
+  <div id="flux-direct"></div>
+  <section aria-label="Autres annonces" class="bloc-categories" id="bloc-categories-jour" hidden>
+    <h2 class="titre-bloc">Autres annonces</h2>
+    <p class="aide">Accessoires, pièces et autres modèles, classés séparément.</p>
+    <div id="categories-jour"></div>
+  </section>
+  <div class="ligne-accueil bas"><a class="lien-accueil" href="./index.html">← Retour à l’accueil</a></div>
+</main>
+
+<script src="./i18n.js"></script>
+<script src="./ios.js"></script>
+<script src="./moteur.js"></script>
+<script src="./message.js"></script>
+<script src="./jour.js"></script>
+<script src="./animations.js"></script>
+<script src="./extras.js"></script>
+<script src="./plus.js"></script>
+<script src="./admin.js"></script>
+<script src="./dev50.js"></script>
+<script src="./dev100.js"></script>
+<script src="./searchee-ai.js"></script>
+<script src="./messagerie.js"></script>
+<script src="./serveur.js"></script>
+</body>
+</html>
