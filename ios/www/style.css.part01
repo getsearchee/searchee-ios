@@ -1,4 +1,4 @@
-:0 .9rem;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+t:2.625rem;display:flex;align-items:center;gap:.45rem;border-radius:999px;border:1px solid var(--accent);background:var(--surface);color:var(--text);padding:0 .9rem;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
 .btn-searchee-ai-accueil svg{width:1.2rem;height:1.2rem;color:var(--accent)}
 .btn-searchee-ai-accueil:hover{color:var(--accent)}
 @media(max-width:560px){.accueil-actions-droite{right:.6rem}.btn-searchee-ai-accueil{padding:0 .7rem}.btn-searchee-ai-accueil span{display:none}.btn-searchee-ai-accueil::after{content:"IA";font-weight:800;color:var(--accent)}}

@@ -1,4 +1,10 @@
-[etape('Est-il complet ?',
+etape('Comment est-il ?',
+            [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
+             etat('Tissus tachés ou usés', 0.65),
+             etat('Une fonction ne marche plus', 0.5), saisPas()]),
+          completAccessoires('tous ses accessoires')];
+      case 'jouet':
+        return [etape('Est-il complet ?',
           [variante('Complet, avec boîte et notice', 'complet boite notice'),
            variante('Complet, sans boîte', 'complet'),
            etat('Il manque des pièces', 0.6), saisPas()])];
@@ -1693,13 +1699,4 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
      favori géolocalisé est un point, toucher un point ouvre sa fiche
      ici, dans l'appli. Aucun lien agenda. */
   const projCarte = (lat, lon, zoom) => {
-    const n = 2 ** zoom, rad = lat * Math.PI / 180;
-    return { x: (lon + 180) / 360 * n,
-      y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n };
-  };
-  const deprojCarte = (x, y, zoom) => {
-    const n = 2 ** zoom;
-    return { lon: x / n * 360 - 180,
-      lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI };
-  };
-  w
+    const n = 2 ** zoom, rad = lat * Math.PI / 1

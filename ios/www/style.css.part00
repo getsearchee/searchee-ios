@@ -76,7 +76,7 @@ a{color:inherit}
 /* Cartes : comme la maquette */
 .carte{display:flex;height:100%;flex-direction:column;overflow:hidden;border-radius:var(--radius);background:var(--surface)}
 .selection-item{display:flex;flex-direction:column}
-.etiquette{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;font-weight:600;color:var(--accent)}
+.etiquette{display:inline-flex;align-self:flex-start;align-items:center;gap:.5rem;margin-bottom:.5rem;font-weight:600;color:var(--accent);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:.25rem .75rem;position:relative;z-index:1}
 .carte .photo-zone{position:relative}
 .carte .photo-zone>a{display:block}
 .carte img{aspect-ratio:4/3;width:100%;object-fit:cover;display:block}
@@ -1095,4 +1095,4 @@ details.vide-grenier[open] .vide-grenier-resume{margin-bottom:10px}
 .accueil-actions-droite{position:fixed;right:1rem;top:calc(.9rem + env(safe-area-inset-top));z-index:65;display:flex;gap:.5rem;align-items:center}
 body:not(.menu-hamburger-actif) .accueil-actions-droite{top:calc(4rem + env(safe-area-inset-top))}
 .accueil-actions-droite .btn-codebarres-accueil{position:static}
-.btn-searchee-ai-accueil{height:2.625rem;display:flex;align-items:center;gap:.45rem;border-radius:999px;border:1px solid var(--accent);background:var(--surface);color:var(--text);padding
+.btn-searchee-ai-accueil{heigh

@@ -298,7 +298,7 @@ function carte(a, etiquette, rang = 99) {
   const instant = !a.neuf && !libelleStatut && (/aujourd'hui|à l'instant/i.test(a.publieLe || '') || dateLisible(a.publieLe) === "aujourd'hui");
   const details = [libelleStatut ? `<span class="statut-achat">${esc(libelleStatut)}</span>` : '', `<span class="plateforme">${esc(a.plateforme)}</span>`,
     dateLisible(a.publieLe) ? `<span>Publiée ${esc(dateLisible(a.publieLe))}</span>` : '',
-    `<span>${esc(a.lieu || 'Lieu non précisé')}</span>`,
+    a.lieu ? `<span>${esc(a.lieu)}</span>` : '',
     a.incluseAussi ? `<span>Incluse aussi : ${esc(a.incluseAussi)}</span>` : '',
     a.etat ? `<span>${esc(a.etat)}</span>` : '',
     ...(() => {
@@ -842,7 +842,7 @@ function selectionDepuis(annonces) {
   const rang = a => (ETR.includes(a.plateforme) ? 2 : 0) + (a.photo ? 0 : 1);
   const dispo = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock' && a.prix != null && !a.hs && !a.prixSuspectVerifie)
     .sort((x,y)=>rang(x)-rang(y)||(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
-  const serieuses = dispo.filter(a => dernier.mefianceSous == null || a.prix >= dernier.mefianceSous);
+  const serieuses = dispo.filter(a => (dernier.mefianceSous == null || a.prix >= dernier.mefianceSous) && (!dernier.prixHabituel || a.prix <= dernier.prixHabituel * 1.6));
   const choix = [], vues = new Set();
   const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
   ajouter('Petit prix', serieuses[0]); // vraiment le moins cher sérieux
@@ -1007,10 +1007,14 @@ function afficherResultats() {
   $('#selection-aide').textContent = '';
   $('#titre-annonces').textContent = data.categoriePrincipale || (modeNeuf ? 'Toutes les offres neuves' : 'Toutes les annonces');
   const annonces = annoncesFiltrees();
-  $('#selection').innerHTML = selectionDepuis(annonces)
+  const selection = selectionDepuis(annonces);
+  $('#selection').innerHTML = selection
     .map(([etiquette, a], i) => carte(a, etiquette, i)).join('')
     || '<p class="aide">Rien à mettre en avant avec ces filtres.</p>';
-  $('#annonces').innerHTML = rendrePrincipal(annonces);
+  // 4.9.24 : pas de doublon sélection / liste principale.
+  const urlsSelection = new Set(selection.map(([, a]) => a.url));
+  const restantes = annonces.filter(a => !urlsSelection.has(a.url));
+  $('#annonces').innerHTML = rendrePrincipal(restantes.length ? restantes : annonces);
   const categories = categoriesFiltrees();
   $('#bloc-categories').hidden = !categories.length;
   const voletsOuverts = new Set([...document.querySelectorAll('#categories details.categorie[open]')]
@@ -1527,10 +1531,4 @@ function questionPhoto(id) {
              etat('Abîmé', 0.5), saisPas()]),
           completAccessoires('son étui et ses accessoires')];
       case 'puericulture':
-        return [etape('Comment est-il ?',
-            [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
-             etat('Tissus tachés ou usés', 0.65),
-             etat('Une fonction ne marche plus', 0.5), saisPas()]),
-          completAccessoires('tous ses accessoires')];
-      case 'jouet':
-        return 
+        return [
