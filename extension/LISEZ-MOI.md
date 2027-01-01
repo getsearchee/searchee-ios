@@ -1,6 +1,6 @@
 # Searchee — extension Chrome
 
-Version 4.9.25 (même version que l'application Android).
+Version 4.9.27 (même version que l'application Android).
 L'extension est réservée aux abonnés Searchee Plus : achat dans
 l'application mobile, puis clé personnelle à entrer ici.
 

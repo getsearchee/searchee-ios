@@ -1,0 +1,304 @@
+/* Messagerie Searchee 4.1.5 — mise en page type « Mes messages » :
+   titre, filtres, lignes photo/titre/extrait/personne-date séparées,
+   badge plateforme, fil à bulles, Connecter + en bas. Thème Searchee. */
+.msg-panneau{position:fixed;inset:0;z-index:20500;background:rgba(5,4,3,.78);backdrop-filter:blur(6px);display:flex;justify-content:center;padding:calc(.6rem + env(safe-area-inset-top)) .6rem calc(.6rem + env(safe-area-inset-bottom))}
+.msg-boite{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:22px;width:min(44rem,100%);max-height:100%;overflow-y:auto;padding:1rem;box-sizing:border-box}
+.msg-app{max-width:44rem;margin:0 auto;padding-bottom:7rem;box-sizing:border-box;color:var(--text)}
+.msg-top{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin:.2rem 0 .7rem}
+.msg-top h2,.msg-top h3{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.7rem;margin:0}
+.msg-icone-btn{flex:0 0 auto;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:1.15rem;cursor:pointer}
+.msg-icone-btn:hover{border-color:var(--accent);color:var(--accent)}
+.msg-recherche{display:block;margin:.4rem 0 .7rem}
+.msg-recherche input{width:100%;box-sizing:border-box;padding:.7rem 1rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit}
+.msg-plateformes{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.35rem;scrollbar-width:none}
+.msg-plateformes::-webkit-scrollbar{display:none}
+.msg-plateformes .bouton-filtre{white-space:nowrap}
+.msg-plateformes .bouton-filtre.actif{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
+.msg-filtres{display:flex;gap:1.1rem;border-bottom:1px solid var(--border);margin:.35rem 0 0;overflow-x:auto;scrollbar-width:none}
+.msg-filtres::-webkit-scrollbar{display:none}
+.msg-filtres button{background:none;border:0;border-bottom:3px solid transparent;color:var(--text);opacity:.72;font:inherit;font-weight:600;padding:.55rem .1rem;cursor:pointer;white-space:nowrap}
+.msg-filtres button.actif{opacity:1;color:var(--accent);border-bottom-color:var(--accent)}
+.msg-statut{opacity:.68;font-size:.86rem;margin:.55rem 0}
+.msg-liste{display:flex;flex-direction:column}
+.msg-conv{content-visibility:auto;contain-intrinsic-size:auto 5.2rem;display:flex;align-items:center;gap:.85rem;width:100%;text-align:left;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);padding:.85rem .15rem;cursor:pointer;font:inherit;box-sizing:border-box;animation:msg-entree .3s ease both}
+.msg-conv:hover,.msg-conv:focus-visible{background:var(--surface)}
+.msg-conv.non-lu .msg-conv-titre{font-weight:800}
+.msg-photo{position:relative;flex:0 0 4.2rem;width:4.2rem;height:4.2rem}
+.msg-photo>img{width:100%;height:100%;object-fit:cover;border-radius:12px;display:block}
+.msg-badge-plat{position:absolute;left:-.25rem;bottom:-.35rem;background:var(--accent);color:var(--on-accent,#fff);font-size:.58rem;font-weight:800;letter-spacing:.02em;padding:.12rem .38rem;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.35);white-space:nowrap}
+.msg-avatar{width:4.2rem;height:4.2rem;border-radius:12px;background:var(--accent);color:var(--on-accent,#fff);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.2rem;overflow:hidden}
+.msg-avatar img{width:100%;height:100%;object-fit:cover}
+.msg-conv-texte{flex:1;min-width:0;display:flex;flex-direction:column;gap:.18rem}
+.msg-conv-titre{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-conv-extrait{opacity:.78;font-size:.93em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-conv-meta{opacity:.58;font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-point{flex:0 0 .65rem;width:.65rem;height:.65rem;border-radius:50%;background:var(--accent)}
+.msg-squelette{height:5.2rem;border-bottom:1px solid var(--border);background:linear-gradient(90deg,transparent,var(--surface),transparent);background-size:200% 100%;animation:msg-charge 1.2s infinite}
+@keyframes msg-charge{from{background-position:180% 0}to{background-position:-20% 0}}
+.msg-vide{text-align:center;padding:2.2rem 1rem;opacity:.9}
+.msg-connecter-plus{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(5.4rem + env(safe-area-inset-bottom));z-index:60;background:var(--accent);color:var(--on-accent,#fff);border:0;border-radius:999px;padding:.85rem 1.6rem;font:inherit;font-weight:800;font-size:1.02rem;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+.msg-connecter-plus:hover{filter:brightness(1.08)}
+.msg-sheet{position:fixed;inset:0;z-index:20600;background:rgba(5,4,3,.72);display:flex;align-items:flex-end;justify-content:center}
+.msg-sheet[hidden]{display:none}
+.msg-sheet-boite{background:var(--bg);color:var(--text);width:min(44rem,100%);max-height:88vh;overflow-y:auto;border-radius:24px 24px 0 0;padding:1.1rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom));box-sizing:border-box;animation:msg-montee .3s ease both}
+@keyframes msg-montee{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.msg-connect-ligne{display:flex;align-items:center;gap:.8rem;padding:.8rem .1rem;border-bottom:1px solid var(--border)}
+.msg-avatar-plat{width:2.9rem;height:2.9rem;flex:0 0 2.9rem;border-radius:50%}
+.msg-connect-texte{flex:1;display:flex;flex-direction:column;gap:.1rem}
+.msg-connect-texte small{opacity:.65}
+.msg-connect-ligne .bouton-filtre.actif{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
+.msg-fil-entete{display:flex;align-items:center;gap:.7rem;padding:.45rem 0;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5}
+.msg-retour{background:none;border:0;color:var(--text);font-size:1.45rem;cursor:pointer;padding:.2rem .45rem}
+.msg-fil-personne{display:flex;align-items:center;gap:.6rem;flex:1;min-width:0}
+.msg-fil-personne .msg-avatar{width:2.7rem;height:2.7rem;flex:0 0 2.7rem;border-radius:50%;font-size:1rem}
+.msg-annonce{display:flex;gap:.7rem;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:.55rem .75rem;margin:.6rem 0}
+.msg-annonce img{width:3.4rem;height:3.4rem;object-fit:cover;border-radius:10px}
+.msg-messages{display:flex;flex-direction:column;gap:.45rem;margin:.7rem 0;max-height:52vh;overflow-y:auto;padding:.2rem}
+.msg-bulle{align-self:flex-start;max-width:82%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:18px 18px 18px 5px;padding:.55rem .85rem;animation:msg-entree .3s ease both}
+.msg-bulle.moi{align-self:flex-end;background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent);border-radius:18px 18px 5px 18px}
+.msg-bulle.attente{opacity:.75}
+.msg-bulle p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-bulle small{display:block;margin-top:.2rem;opacity:.7;font-size:.78em;text-align:right}
+.msg-reponses{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.3rem;scrollbar-width:none}
+.msg-reponses::-webkit-scrollbar{display:none}
+.msg-reponses .bouton-filtre{white-space:nowrap}
+.msg-composer{display:flex;align-items:flex-end;gap:.55rem;position:sticky;bottom:calc(4.8rem + env(safe-area-inset-bottom));background:var(--bg);padding:.55rem 0}
+.msg-composer textarea{flex:1;box-sizing:border-box;border:1px solid var(--border);border-radius:22px;background:var(--surface);color:var(--text);font:inherit;padding:.75rem 1rem;resize:none;max-height:8rem}
+.msg-envoyer{flex:0 0 3rem;width:3rem;height:3rem;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);font-size:1.15rem;cursor:pointer}
+.msg-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
+.msg-note{margin-top:1rem}
+.msg-badge{position:absolute;top:.15rem;right:calc(50% - 1.7rem);background:var(--accent);color:var(--on-accent,#fff);border-radius:999px;font-size:.65rem;font-weight:800;min-width:1.15rem;height:1.15rem;display:flex;align-items:center;justify-content:center;padding:0 .25rem}
+.menu-android a{position:relative}
+@keyframes msg-entree{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.msg-conv,.msg-bulle,.msg-sheet-boite{animation:none}.msg-squelette{animation:none}}
+@media (max-width:560px){.msg-bulle{max-width:90%}.msg-photo{flex-basis:3.7rem;width:3.7rem;height:3.7rem}.msg-avatar{width:3.7rem;height:3.7rem}}
+/* 4.1.6 : chips jamais écrasées/coupées (bug capture ItZzz :
+   cercles « Tou/Lebc/Vint »), défilement horizontal propre. */
+.msg-plateformes,.msg-reponses{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding:.15rem .1rem .45rem;max-width:100%}
+.msg-plateformes .bouton-filtre,.msg-reponses .bouton-filtre{flex:0 0 auto;width:auto;max-width:none;min-width:max-content;white-space:nowrap;overflow:visible;text-overflow:clip}
+.msg-app{overflow-x:hidden}
+.msg-filtres button{flex:0 0 auto}
+/* Fil ouvert : plus de filtres/recherche/connecter au-dessus (capture). */
+.msg-mode-fil .msg-top,.msg-mode-fil .msg-recherche,.msg-mode-fil .msg-plateformes,.msg-mode-fil .msg-filtres,.msg-mode-fil .msg-connecter-plus,.msg-mode-fil .msg-note{display:none}
+.msg-mode-fil{padding-bottom:1rem}
+.msg-fil-entete .msg-fil-personne strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:52vw}
+
+/* 4.2.0 Searchee AI dans la liste : badge IA, avatar S serif */
+.msg-badge-ia{background:var(--text);color:var(--bg)}
+.msg-avatar-ia{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.6rem}
+.msg-bulle-lien{display:inline-block;margin-top:.45rem;background:none;border:1px solid currentColor;color:inherit;border-radius:999px;padding:.3rem .7rem;font:inherit;font-size:.85em;font-weight:700;cursor:pointer}
+
+/* 4.3.4 aide e-mail par plateforme, dans la feuille Connecter */
+.msg-connect-bloc{border-bottom:1px solid var(--border)}
+.msg-connect-bloc .msg-connect-ligne{border-bottom:0;flex-wrap:wrap}
+.msg-connect-ligne .bouton-filtre{flex:0 0 auto;white-space:nowrap}
+.msg-aide-email{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:.85rem 1rem;margin:0 0 .9rem;line-height:1.5}
+.msg-aide-email strong{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.08rem}
+.msg-aide-email ol{margin:.5rem 0;padding-left:1.35rem;display:flex;flex-direction:column;gap:.35rem}
+.msg-aide-email p{margin:.4rem 0 0;opacity:.82;font-size:.92em}
+
+/* 4.3.4 Connecter refait propre (ItZzz : « moche en bas ») :
+   plus de pilule flottante centrée qui recouvre la liste, mais une
+   barre pleine largeur alignée sur les conversations, collée en bas
+   au-dessus du menu, fond du thème, filet fin, + cerclé accent. */
+.msg-app{padding-bottom:1.5rem}
+.msg-connecter-plus{position:sticky;left:auto;transform:none;
+  bottom:calc(5.6rem + env(safe-area-inset-bottom));z-index:60;
+  display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  width:100%;box-sizing:border-box;text-align:left;
+  background:var(--surface);color:var(--text);
+  border:1px solid var(--border);border-radius:18px;
+  padding:.85rem 1rem;margin:1rem 0 .4rem;font:inherit;cursor:pointer;
+  box-shadow:0 12px 30px rgba(0,0,0,.28)}
+.msg-connecter-plus:hover{border-color:var(--accent);filter:none}
+.msg-connecter-plus:active{transform:scale(.995)}
+.msg-connecter-texte{display:flex;flex-direction:column;gap:.12rem;min-width:0}
+.msg-connecter-texte strong{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.12rem;font-weight:700}
+.msg-connecter-texte small{opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-connecter-plus-rond{flex:0 0 2.6rem;width:2.6rem;height:2.6rem;border-radius:50%;
+  background:var(--accent);color:var(--on-accent,#fff);
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.55rem;font-weight:600;line-height:1}
+
+/* 4.3.5 capture ItZzz : avatars ovales, Clair sur la croix, titre
+   coupé, badge IA coupé au bord. Causes : la media query mobile
+   (3.7rem) écrasait .msg-avatar-plat (flex-basis 2.9rem) -> ovale ;
+   le badge IA absolu sans parent relatif partait au bord de l'écran ;
+   la feuille fixe vivait dans un ancêtre animé (main) -> titre hors
+   écran et bouton Clair (z 40, frère de main) au-dessus de la croix.
+   La feuille est maintenant déplacée dans <body> par le JS. */
+.msg-connect-ligne .msg-avatar-plat{width:3rem;height:3rem;flex:0 0 3rem;aspect-ratio:1;border-radius:50%}
+.msg-connect-ligne .msg-badge-plat{position:static;flex:0 0 auto;align-self:center}
+.msg-sheet{z-index:2147483000;padding-top:env(safe-area-inset-top)}
+.msg-sheet-boite{max-height:calc(100dvh - env(safe-area-inset-top));padding-top:.6rem;overscroll-behavior:contain}
+.msg-sheet-boite .msg-top{position:sticky;top:-.6rem;z-index:3;background:var(--bg);padding:.7rem 0 .55rem;margin:0 0 .4rem}
+.msg-sheet-boite .msg-top h3{font-size:1.45rem;line-height:1.15;min-width:0}
+.msg-sheet-boite [data-msg-sheet-fermer]{flex:0 0 2.5rem;width:2.5rem;height:2.5rem;border-radius:50%;display:grid;place-items:center}
+body.msg-sheet-ouverte #btn-theme,body.msg-sheet-ouverte .btn-hamburger,
+body.msg-sheet-ouverte .accueil-actions-droite{visibility:hidden}
+@media (max-width:560px){.msg-connect-ligne{gap:.6rem}.msg-connect-texte{min-width:0}
+  .msg-connect-ligne .bouton-filtre{padding:.5rem .7rem}}
+
+
+/* 4.3.8 Searchee AI épurée (capture ItZzz) : pas de phrase en haut,
+   pas de bloc rappels, en-tête Searchee AI + croix cerclée en haut
+   à droite, avatar S serif (plus « SA »), composer jamais coupé. */
+.msg-mode-fil .msg-statut{display:none}
+.msg-panneau-ia{padding:calc(.45rem + env(safe-area-inset-top)) .45rem calc(.45rem + env(safe-area-inset-bottom))}
+.msg-panneau-ia .msg-boite{display:flex;flex-direction:column;height:100%;max-height:100%;overflow:hidden;padding:.75rem .85rem calc(.7rem + env(safe-area-inset-bottom))}
+.msg-panneau-ia [data-msg-corps],.msg-panneau-ia .msg-app,.msg-panneau-ia .msg-fil{display:flex;flex-direction:column;flex:1;min-height:0;width:100%}
+.msg-panneau-ia .msg-app{padding-bottom:0}
+.msg-panneau-ia .msg-messages{flex:1;min-height:0;max-height:none;margin:.55rem 0}
+.msg-panneau-ia .msg-composer{position:static;bottom:auto;padding:.45rem 0 0;flex:0 0 auto}
+.msg-panneau-ia .msg-reponses{flex:0 0 auto}
+.msg-panneau-ia .msg-actions{display:none}
+.msg-fil-entete{gap:.55rem}
+.msg-fil-personne .msg-avatar-ia{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.45rem;font-weight:700}
+.msg-fil-nom{min-width:0}
+.msg-fil-nom strong{font-family:var(--font-display,"Playfair Display",Georgia,serif);font-size:1.28rem;line-height:1.15}
+.msg-fil-entete [data-msg-fermer]{margin-left:auto;flex:0 0 2.5rem;width:2.5rem;height:2.5rem;border-radius:50%;display:grid;place-items:center}
+.msg-panneau-ia .msg-retour{display:none}
+.msg-bulle{line-height:1.45;box-shadow:0 3px 14px rgba(0,0,0,.12)}
+.msg-composer textarea{min-width:0;min-height:3rem}
+.msg-envoyer{display:grid;place-items:center}
+.msg-reflexion{display:flex;gap:.32rem;align-items:center;padding:.85rem 1rem}
+.msg-reflexion span{width:.48rem;height:.48rem;border-radius:50%;background:var(--accent);animation:msg-reflexion 1s infinite ease-in-out}
+.msg-reflexion span:nth-child(2){animation-delay:.15s}.msg-reflexion span:nth-child(3){animation-delay:.3s}
+@keyframes msg-reflexion{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.msg-reflexion span{animation:none}}
+
+/* Page fixe : aucun défilement de page, seuls les messages défilent,
+   composer ancré en bas (safe-area incluse). */
+.msg-panneau-ia{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
+.msg-panneau-ia .msg-boite{overflow:hidden}
+.msg-panneau-ia .msg-fil-entete{flex:0 0 auto;position:static}
+.msg-panneau-ia .msg-messages{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.msg-panneau-ia .msg-composer{flex:0 0 auto;background:var(--bg);border-top:1px solid var(--border);padding:.55rem 0 0}
+
+/* 4.3.8 toutes les discussions en page fixe : en-tête contact +
+   retour en haut, discussion au milieu (seule zone qui défile),
+   réponses + composer ancrés en bas. Aucun défilement de page. */
+.msg-app.msg-mode-fil{display:flex;flex-direction:column;overflow:hidden;
+  height:calc(100dvh - 6.4rem - env(safe-area-inset-bottom));padding-bottom:0}
+.msg-panneau .msg-app.msg-mode-fil{height:100%}
+.msg-mode-fil .msg-fil{display:flex;flex-direction:column;flex:1;min-height:0}
+.msg-mode-fil .msg-fil-entete{flex:0 0 auto;position:static}
+.msg-mode-fil [data-msg-annonce]{flex:0 0 auto}
+.msg-mode-fil .msg-messages{flex:1;min-height:0;max-height:none;overflow-y:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.msg-mode-fil .msg-reponses{flex:0 0 auto}
+.msg-mode-fil .msg-composer{position:static;bottom:auto;flex:0 0 auto;
+  background:var(--bg);border-top:1px solid var(--border);padding:.55rem 0 .35rem}
+.msg-mode-fil .msg-actions{flex:0 0 auto;margin:.15rem 0 0}
+/* Sur la page messagerie Android, le titre et le bouton Clair
+   disparaissent dans un fil : l'en-tête contact prend le haut. */
+body:has(.msg-mode-fil) .titre-simple,
+body:has(.msg-mode-fil) #btn-theme{display:none}
+body:has(.msg-mode-fil){overflow:hidden;overscroll-behavior:none}
+body:has(.msg-mode-fil) .page-simple{padding-top:calc(.4rem + env(safe-area-inset-top))}
+
+/* 4.3.9 page conversation réelle fixe et propre + coches WhatsApp :
+   en-tête contact en haut, annonce compacte, seuls les messages
+   défilent, réponses/composer ancrés en bas, aucun texte de statut
+   dans le fil. Bulles reçues à gauche, envoyées à droite. */
+.msg-mode-fil .msg-statut{display:none!important}
+.msg-statut[hidden]{display:none!important}
+.msg-mode-fil .msg-annonce{margin:.45rem 0;padding:.45rem .65rem;border-radius:12px}
+.msg-mode-fil .msg-annonce img{width:2.6rem;height:2.6rem}
+.msg-mode-fil .msg-messages{padding:.35rem .15rem .6rem;scrollbar-width:thin}
+.msg-bulle{align-self:flex-start}
+.msg-bulle.moi{align-self:flex-end}
+.msg-bulle small{display:flex;justify-content:flex-end;align-items:center;gap:.28rem}
+.msg-coches{font-size:.82em;letter-spacing:-.18em;opacity:.75;font-weight:700}
+.msg-coches.vu{color:#53bdeb;opacity:1}
+.msg-bulle.moi .msg-coches.vu{color:#aee7ff}
+.msg-mode-fil .msg-actions{justify-content:flex-end}
+.msg-mode-fil .msg-actions .bouton-filtre{padding:.42rem .8rem;font-size:.85rem;opacity:.85}
+.msg-fil-nom small{opacity:.62;font-size:.8rem}
+
+/* 4.4.3 audit : retour visible dans un fil (toast), envoi verrouillé,
+   zones tactiles et débordements. */
+.msg-toast{flex:0 0 auto;margin:.35rem 0 0;padding:.5rem .8rem;border:1px solid var(--border);
+  border-radius:12px;background:var(--surface);color:var(--text);font-size:.88rem;line-height:1.4}
+.msg-toast[hidden]{display:none!important}
+.msg-envoyer:disabled{opacity:.55;cursor:wait}
+.msg-conv{min-height:4.6rem}
+.msg-filtres button{min-height:2.75rem}
+.msg-plateformes .bouton-filtre,.msg-reponses .bouton-filtre{min-height:2.5rem}
+.msg-annonce span{min-width:0;overflow-wrap:anywhere}
+.msg-fil-nom{overflow:hidden}
+.msg-connect-texte{min-width:0}
+@media (max-width:560px){.msg-connect-ligne{flex-wrap:wrap}.msg-connect-texte{flex:1 1 8rem}}
+
+/* 4.4.6 voix : micro dictée dans le composer, Écouter sur les bulles */
+.msg-micro{flex:0 0 3rem;width:3rem;height:3rem;border-radius:50%;
+  border:1px solid var(--border);background:var(--surface);
+  color:var(--accent);cursor:pointer;display:grid;place-items:center}
+.msg-micro svg{width:1.35rem;height:1.35rem}
+.msg-micro:hover{border-color:var(--accent)}
+.msg-micro.ecoute{background:var(--accent);color:var(--on-accent,#fff);
+  border-color:var(--accent);animation:msg-micro-pulse 1.1s ease-in-out infinite}
+@keyframes msg-micro-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.msg-ecouter{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;
+  margin-left:.35rem;border-radius:50%;border:1px solid currentColor;
+  background:none;color:inherit;opacity:.75;cursor:pointer;vertical-align:middle}
+.msg-ecouter svg{width:.95rem;height:.95rem}
+.msg-ecouter:hover{opacity:1}
+.msg-ecouter.en-lecture{opacity:1;background:var(--accent);color:var(--on-accent,#fff);
+  border-color:var(--accent)}
+.msg-bulle.moi .msg-ecouter.en-lecture{background:var(--bg);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.msg-micro.ecoute{animation:none}}
+
+/* 4.5.0 : Copier intégré au composer (icône), plus de rangée en
+   dessous — le fil gagne de la hauteur, le bas respire. */
+.msg-copier{flex:0 0 3rem;width:3rem;height:3rem;border-radius:50%;
+  border:1px solid var(--border);background:var(--surface);
+  color:var(--text);cursor:pointer;display:grid;place-items:center}
+.msg-copier svg,.msg-envoyer svg{width:1.3rem;height:1.3rem}
+.msg-copier:hover{border-color:var(--accent);color:var(--accent)}
+.msg-panneau-ia .msg-copier{display:none}
+.msg-icone-btn{display:grid;place-items:center}
+.msg-icone-btn svg{width:1.15rem;height:1.15rem}
+
+/* 4.8.7 : mise à jour douce, seule une vraie nouvelle ligne s'anime */
+.msg-conv{animation:none}
+.msg-conv-nouvelle{animation:msg-entree .3s ease both}
+.msg-messages{overflow-anchor:none}
+
+/* 4.9.27 offres + densité + large */
+.msg-boite { width: min(56rem, 100%); }
+.msg-conv { padding: .55rem .7rem; gap: .6rem; }
+.msg-conv-titre { font-size: .98rem; }
+.msg-offre-chip { display: inline-block; margin-left: .35rem; padding: .08rem .45rem;
+  border-radius: 999px; border: 1px solid var(--accent);
+  color: var(--accent); font-size: .78rem; font-weight: 700; }
+.msg-offre-acceptee { border-color: #2fbf71; color: #2fbf71; }
+.msg-offre-refusee, .msg-offre-expiree { border-color: #e05252; color: #e05252; }
+.msg-offre-alerte { display: flex; align-items: center; gap: .6rem;
+  margin: .5rem 0; padding: .7rem .9rem; border-radius: .8rem;
+  border: 1px solid #2fbf71; background: rgba(47,191,113,.12);
+  color: var(--text); }
+.msg-offre-alerte button { margin-left: auto; background: none; border: 0;
+  color: inherit; font-size: 1rem; cursor: pointer; }
+.msg-offre-zone { margin: .4rem 0; }
+.msg-offre-etat { display: grid; gap: .15rem; padding: .65rem .8rem;
+  border: 1px solid var(--accent); border-radius: .8rem;
+  margin-bottom: .45rem; }
+.msg-offre-etat.msg-offre-acceptee { border-color: #2fbf71; }
+.msg-offre-etat.msg-offre-refusee, .msg-offre-etat.msg-offre-expiree { border-color: #e05252; }
+.msg-offre-etat small { color: var(--dim); }
+.msg-offre { border: 1px solid var(--border); border-radius: .8rem; padding: .55rem .8rem; }
+.msg-offre summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+.msg-offre-corps { display: grid; gap: .55rem; margin-top: .6rem; }
+.msg-offre-suggestions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.msg-offre-prix { display: flex; align-items: center; gap: .6rem; }
+.msg-offre-prix input { flex: 1; min-width: 0; padding: .55rem .7rem;
+  border-radius: .6rem; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 1rem; }
+.msg-offre-envoyer { padding: .65rem 1rem; border: 0; border-radius: .7rem;
+  background: var(--accent); color: #111; font-weight: 800; cursor: pointer; }
+.msg-offre-envoyer:disabled { opacity: .55; cursor: wait; }
+@media (min-width: 900px) {
+  .msg-offre-corps { grid-template-columns: auto 1fr auto; align-items: center; }
+  .msg-offre-corps .aide { grid-column: 1 / -1; }
+}

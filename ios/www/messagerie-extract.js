@@ -394,9 +394,33 @@ function extraireMessagerie() {
       && !/login|connexion|signin/i.test(a.href));
   const connecte = !login && !bloque
     && (convs.length > 0 || messages.length > 0 || boiteVide || compte);
+  /* 4.9.27 offres : état lu dans le fil officiel (jamais deviné).
+     Acceptée / refusée / expirée / en attente, montant quand la
+     plateforme l'écrit. Sert au suivi dans la messagerie Searchee. */
+  const offres = [];
+  const montantDe = (s) => {
+    const m = String(s || '').match(/(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:€|eur\b)/i);
+    return m ? Number(m[1].replace(/\s/g, '').replace(',', '.')) : null;
+  };
+  for (const m of messages) {
+    const t = sansAccent(m.texte);
+    if (!/offre|offer|proposition de prix|prix propose|vous avez propose|you offered/.test(t)) continue;
+    let statutOffre = '';
+    if (/offre acceptee|offer accepted|accepte votre offre|accepted your offer|offre validee/.test(t)) statutOffre = 'acceptee';
+    else if (/offre refusee|offer declined|offer rejected|refuse votre offre|declined your offer/.test(t)) statutOffre = 'refusee';
+    else if (/offre expiree|offer expired|offre annulee|offer cancelled|offer canceled/.test(t)) statutOffre = 'expiree';
+    else if (/offre envoyee|offer sent|vous avez propose|you offered|offre en attente|offer pending|en attente de reponse/.test(t)) statutOffre = 'en_attente';
+    if (statutOffre) offres.push({ statut: statutOffre,
+      prix: montantDe(m.texte), texte: m.texte.slice(0, 220), moi: !!m.moi });
+  }
+  // Bouton d'offre présent sur la page (fil ou annonce) : l'interface
+  // sait alors proposer le panneau d'offre, sinon état honnête.
+  const offrePossible = [...document.querySelectorAll('button, a, [role="button"]')]
+    .some((b) => /faire une offre|proposer un prix|make (an )?offer|best offer|envoyer une offre/i
+      .test(propre((b.innerText || '') + ' ' + (b.getAttribute?.('aria-label') || ''))));
   return { bloque, login, connecte, consentement,
     conversations: convs.slice(0, 60),
-    messages: messages.slice(-60), entete,
+    messages: messages.slice(-60), entete, offres, offrePossible,
     url: location.href, titre: document.title,
     diagnostic: { hote: location.hostname, chemin: location.pathname,
       titre: String(document.title || '').slice(0, 80),
@@ -445,4 +469,88 @@ function envoyerMessagerie(texte) {
   }
   envoyer.click();
   return { ok: true, clique: true };
+}
+function proposerOffreMessagerie(prixTexte) {
+  if (window.__sxOffreResult) return window.__sxOffreResult;
+  if (window.__sxOffreEnCours) return { enCours: true };
+  const prix = Number(String(prixTexte || '').replace(',', '.'));
+  if (!prix || prix <= 0) return { ok: false, raison: 'prix-invalide',
+    message: 'Prix d’offre invalide.' };
+  window.__sxOffreEnCours = true;
+  const visible = (el) => { if (!el || el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0
+      && getComputedStyle(el).visibility !== 'hidden'
+      && getComputedStyle(el).display !== 'none'; };
+  const propre = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const attendre = (ms) => new Promise((res) => setTimeout(res, ms));
+  const boutons = () => [...document.querySelectorAll('button, a, [role="button"]')]
+    .filter(visible);
+  const texteBouton = (b) => propre((b.innerText || '') + ' '
+    + (b.getAttribute?.('aria-label') || '') + ' ' + (b.title || ''));
+  const finir = (r) => { window.__sxOffreResult = r;
+    window.__sxOffreEnCours = false; return r; };
+  (async () => {
+    try {
+      const textePage = document.body?.innerText || '';
+      if (/captcha|je ne suis pas un robot|vérification de sécurité|datadome/i
+          .test(textePage.slice(0, 8000)))
+        return finir({ ok: false, raison: 'bloque',
+          message: 'La plateforme demande une vérification : Searchee ne réessaie pas automatiquement.' });
+      // 1) Ouvrir le panneau d'offre si un bouton le propose.
+      let champ = null;
+      const trouverChamp = () => [...document.querySelectorAll(
+        'input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"], input[type="text"]')]
+        .filter(visible)
+        .find((el) => /prix|offre|offer|€|montant|amount/i.test(
+          (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '')
+          + ' ' + (el.name || '') + ' ' + (el.id || '')))
+        || [...document.querySelectorAll('input[type="number"]')].filter(visible)[0]
+        || null;
+      champ = trouverChamp();
+      if (!champ) {
+        const ouvrir = boutons().find((b) =>
+          /faire une offre|proposer un prix|make (an )?offer|best offer|envoyer une offre/i
+            .test(texteBouton(b)));
+        if (!ouvrir) return finir({ ok: false, raison: 'offre-indisponible',
+          message: 'Cette plateforme ne propose pas d’offre sur cette page : ouvrez l’annonce officielle pour proposer votre prix.' });
+        ouvrir.click();
+        for (let i = 0; i < 12 && !champ; i++) {
+          await attendre(350); champ = trouverChamp();
+        }
+      }
+      if (!champ) return finir({ ok: false, raison: 'champ-introuvable',
+        message: 'Champ de prix introuvable sur la page officielle : ouvrez l’annonce pour proposer votre prix.' });
+      // 2) Écrire le prix choisi par l'utilisateur, rien d'autre.
+      champ.focus();
+      const proto = champ.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const valeur = String(prix).replace('.', ',');
+      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(champ, valeur);
+      champ.value = valeur;
+      champ.dispatchEvent(new InputEvent('input', { bubbles: true, data: valeur }));
+      champ.dispatchEvent(new Event('change', { bubbles: true }));
+      await attendre(450);
+      // 3) Confirmer : bouton d'envoi d'offre, jamais annuler/acheter.
+      const confirmer = boutons().find((b) => {
+        const t = texteBouton(b);
+        if (/annuler|cancel|retour|back|acheter|buy now|payer|pay/i.test(t)) return false;
+        return /envoyer l['’]offre|envoyer mon offre|proposer|confirmer l['’]offre|send offer|submit offer|make offer|valider/i.test(t);
+      });
+      if (!confirmer) return finir({ ok: false, raison: 'confirmation-introuvable',
+        message: 'Bouton d’envoi de l’offre introuvable : ouvrez l’annonce officielle, le prix est à saisir là-bas.' });
+      confirmer.click();
+      await attendre(1600);
+      const apres = document.body?.innerText || '';
+      const acceptee = /offre acceptée|offer accepted/i.test(apres);
+      const envoyee = acceptee
+        || /offre envoyée|offer sent|en attente de réponse|offre en attente|offer pending/i.test(apres);
+      return finir({ ok: true, offreEnvoyee: true, confirmee: envoyee,
+        statut: acceptee ? 'acceptee' : 'en_attente', prix });
+    } catch (e) {
+      return finir({ ok: false, raison: 'erreur',
+        message: 'Offre impossible ici : ouvrez l’annonce officielle.' });
+    }
+  })();
+  return { enCours: true };
 }

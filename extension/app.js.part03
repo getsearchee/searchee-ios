@@ -57,18 +57,26 @@
     }
     const { zoom } = vueCarte;
     const c = projCarte(vueCarte.lat, vueCarte.lon, zoom);
-    const gauche = c.x - 1.5, haut = c.y - 1; // vue : 3 tuiles x 2
+    /* 4.9.27 : tuiles carrées de 256 px, jamais étirées. Avant, une
+       grille fixe 3x2 était forcée en % de la zone : sur écran large
+       chaque tuile devenait très large et basse, carte écrasée.
+       On génère assez de tuiles pour couvrir la largeur réelle. */
+    const TUILE = 256;
+    const largeurVue = Math.min(window.innerWidth || 768, 2560);
+    const cols = Math.max(4, Math.min(12, Math.ceil(largeurVue / TUILE) + 2));
+    const rows = 5; // hauteur carte <= 640 px : couverture + marge des deux côtés
+    const gauche = Math.floor(c.x - cols / 2), haut = Math.floor(c.y - rows / 2);
     let tuiles = '';
-    for (let ty = Math.floor(haut); ty < haut + 2; ty++)
-      for (let tx = Math.floor(gauche); tx < gauche + 3; tx++) {
+    for (let ty = haut; ty < haut + rows; ty++)
+      for (let tx = gauche; tx < gauche + cols; tx++) {
         const n = 2 ** zoom, x = ((tx % n) + n) % n;
         if (ty < 0 || ty >= n) continue;
-        tuiles += `<img class="carte-tuile" alt="" draggable="false"
+        tuiles += `<img class="carte-tuile" alt="" draggable="false" width="256" height="256"
           src="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}"
           data-tuile-secours="https://tile.openstreetmap.org/${zoom}/${x}/${ty}.png"
-          style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
+          style="left:calc(50% + ${Math.round((tx - c.x) * TUILE)}px);top:calc(50% + ${Math.round((ty - c.y) * TUILE)}px)">`;
       }
-    return `<div class="carte-zone carte-osm" data-carte-osm>
+    return `<div class="carte-zone carte-osm" data-carte-osm data-carte-cols="${cols}">
       <div class="carte-tuiles">${tuiles}</div>
       <div class="carte-zoom" role="group" aria-label="Zoom de la carte">
         <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
@@ -283,6 +291,18 @@
         rendreCarte();
       }));
     const zoneOsm = contenu.querySelector('[data-carte-osm]');
+    if (zoneOsm && vueCarte && window.ResizeObserver) {
+      let minuteurCarte = null;
+      const observateur = new ResizeObserver(() => {
+        if (!zoneOsm.isConnected) { observateur.disconnect(); return; }
+        const colsVoulues = Math.max(4, Math.min(12,
+          Math.ceil(zoneOsm.clientWidth / 256) + 2));
+        if (colsVoulues === Number(zoneOsm.dataset.carteCols)) return;
+        clearTimeout(minuteurCarte);
+        minuteurCarte = setTimeout(() => { if (zoneOsm.isConnected) rendreCarte(); }, 250);
+      });
+      observateur.observe(zoneOsm);
+    }
     if (zoneOsm && vueCarte) {
       let depart = null;
       zoneOsm.addEventListener('pointerdown', (e) => {
@@ -292,8 +312,8 @@
       zoneOsm.addEventListener('pointerup', (e) => {
         if (!depart) return;
         const rect = zoneOsm.getBoundingClientRect();
-        const dx = (e.clientX - depart.x) / rect.width * 3;
-        const dy = (e.clientY - depart.y) / rect.height * 2;
+        const dx = (e.clientX - depart.x) / 256; // tuiles carrées 256 px
+        const dy = (e.clientY - depart.y) / 256;
         depart = null;
         if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
         const c = projCarte(vueCarte.lat, vueCarte.lon, vueCarte.zoom);

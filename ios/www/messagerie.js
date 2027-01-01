@@ -56,7 +56,40 @@
     'Bonjour, je suis intéressé par votre annonce. Quand pourrions-nous nous rencontrer ?',
     'Bonjour, proposez-vous une livraison ? Merci.',
     'Merci pour votre réponse. Je réfléchis et je reviendrai vers vous.',
+    'Bonjour, je vous ai fait une offre. Dites-moi si elle vous convient. Merci.',
+    'Bonjour, quel serait votre meilleur prix ? Merci.',
   ];
+  /* 4.9.27 offres : suivi local, envoi uniquement sur clic
+     explicite « Envoyer l'offre ». État lu dans le fil officiel
+     (acceptée/refusée/expirée/en attente), jamais deviné, aucun
+     achat automatique, aucun mot de passe stocké. */
+  const STATUTS_OFFRE = { en_attente: 'En attente', acceptee: 'Acceptée',
+    refusee: 'Refusée', expiree: 'Expirée', a_envoyer: 'À envoyer' };
+  const prixNombre = (v) => {
+    if (typeof v === 'number') return v;
+    const m = String(v || '').replace(/\s/g, '').match(/(\d+(?:[.,]\d{1,2})?)/);
+    return m ? Number(m[1].replace(',', '.')) : null;
+  };
+  const sansAccentMsg = (s) => String(s || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function statutOffreDepuisTexte(texte) {
+    const t = sansAccentMsg(texte);
+    if (!/offre|offer|proposition de prix|prix propose|vous avez propose|you offered/.test(t)) return '';
+    if (/offre acceptee|offer accepted|accepte votre offre|accepted your offer|offre validee/.test(t)) return 'acceptee';
+    if (/offre refusee|offer declined|offer rejected|refuse votre offre|declined your offer/.test(t)) return 'refusee';
+    if (/offre expiree|offer expired|offre annulee|offer cancelled|offer canceled/.test(t)) return 'expiree';
+    if (/offre envoyee|offer sent|vous avez propose|you offered|offre en attente|offer pending|en attente de reponse/.test(t)) return 'en_attente';
+    return '';
+  }
+  function offresDepuisMessages(messages) {
+    const out = [];
+    for (const m of (messages || [])) {
+      const texte = typeof m === 'string' ? m : (m?.texte || '');
+      const statut = statutOffreDepuisTexte(texte);
+      if (statut) out.push({ statut, prix: prixNombre(texte), texte });
+    }
+    return out;
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -386,7 +419,7 @@
   const signatureConversation = (c) => [c.plateforme, c.url || '',
     c.personne || '', c.annonce || c.titre || '', c.extrait || '',
     c.heure || '', c.dateISO || c.date || '', c.nonLu ? '1' : '0',
-    c.photo || '', c.prix || ''].join('|');
+    c.photo || '', c.prix || '', c.offreStatut || '', c.offrePrix || ''].join('|');
   const cleConversation = (c) => c.plateforme + '|' + (c.url
     || ((c.personne || '') + '|' + (c.annonce || c.titre || '')));
   /* 4.8.9 diff par conversation : signature par clé, on ne touche
@@ -470,7 +503,9 @@
         <button type="button" data-msg-vue="nonlus">Non lus</button>
         <button type="button" data-msg-vue="achats">Achats</button>
         <button type="button" data-msg-vue="ventes">Ventes</button>
+        <button type="button" data-msg-vue="offres">Offres</button>
       </div>
+      <div class="msg-offre-alerte" data-msg-offre-alerte hidden></div>
       <p class="msg-statut" data-msg-statut role="status" hidden></p>
       <div class="msg-liste" data-msg-liste aria-label="Conversations de la semaine"></div>
       <div class="msg-fil" data-msg-fil hidden>
@@ -483,6 +518,7 @@
             aria-label="Fermer la messagerie" title="Fermer">✕</button>
         </div>
         <div data-msg-annonce></div>
+        <div class="msg-offre-zone" data-msg-offre-zone></div>
         <div class="msg-messages" data-msg-messages></div>
         <div class="msg-reponses" data-msg-reponses></div>
         <p class="msg-toast" data-msg-toast role="status" hidden></p>
@@ -661,9 +697,68 @@
       if (b && convs[Number(b.dataset.msgConv)]) ouvrirFil(convs[Number(b.dataset.msgConv)]);
     });
     const platDe = (c) => c.plateforme === 'ia' ? IA : (PLATEFORMES.find((p) => p.id === c.plateforme) || PLATEFORMES[0]);
+    /* 4.9.27 suivi des offres (local, par conversation). */
+    etat.offres = Array.isArray(etat.offres) ? etat.offres : [];
+    const offreDe = (conv) => etat.offres
+      .filter((o) => o.url === conv?.url)
+      .sort((a, b) => (b.maj || b.date || 0) - (a.maj || a.date || 0))[0] || null;
+    const notifierOffreAcceptee = (offre) => {
+      const texte = 'Offre acceptée : ' + prixTxt(offre.prix)
+        + (offre.titre ? ' pour « ' + offre.titre + ' »' : '')
+        + ' sur ' + (PLATEFORMES.find((x) => x.id === offre.plateforme)?.nom || offre.plateforme) + '.';
+      const alerte = $('[data-msg-offre-alerte]');
+      if (alerte) { alerte.hidden = false;
+        alerte.innerHTML = '<strong>' + esc(texte) + '</strong>'
+          + '<button type="button" data-msg-offre-alerte-fermer aria-label="Fermer">✕</button>';
+        alerte.querySelector('[data-msg-offre-alerte-fermer]')
+          ?.addEventListener('click', () => { alerte.hidden = true; }); }
+      statut(texte);
+      try {
+        if (typeof Notification !== 'undefined'
+            && Notification.permission === 'granted')
+          new Notification('Searchee — offre acceptée', { body: texte });
+      } catch {}
+      try { window.SearcheeAndroid?.majWidgetType?.('messagerie',
+        'Messagerie', texte); } catch {}
+    };
+    const majOffre = (conv, patch) => {
+      let offre = offreDe(conv);
+      const avant = offre?.statut;
+      if (!offre) {
+        offre = { id: conv.url + '|' + Date.now(), url: conv.url,
+          plateforme: conv.plateforme, titre: conv.annonce || conv.titre || '',
+          annonceUrl: conv.annonceUrl || '', date: Date.now() };
+        etat.offres.push(offre);
+      }
+      Object.assign(offre, patch, { maj: Date.now() });
+      if (etat.offres.length > 200) etat.offres = etat.offres.slice(-200);
+      ecrire('searchee-messagerie', etat);
+      if (offre.statut === 'acceptee' && avant !== 'acceptee'
+          && !offre.notifiee) {
+        offre.notifiee = true;
+        ecrire('searchee-messagerie', etat);
+        notifierOffreAcceptee(offre);
+      }
+      return offre;
+    };
+    const integrerOffresLues = (conv, offresLues, messages) => {
+      const lues = (offresLues && offresLues.length)
+        ? offresLues : offresDepuisMessages(messages);
+      for (const lue of lues) {
+        const actuelle = offreDe(conv);
+        // Un état final lu sur la plateforme fait foi ; un simple
+        // « en attente » ne dégrade jamais un état final connu.
+        if (actuelle && ['acceptee', 'refusee', 'expiree'].includes(actuelle.statut)
+            && lue.statut === 'en_attente') continue;
+        majOffre(conv, { statut: lue.statut,
+          prix: lue.prix ?? actuelle?.prix ?? null });
+      }
+    };
     const toutes = () => trierConversations([conversationIA(etat),
       ...filtrerSemaine(PLATEFORMES.flatMap((p) =>
-        (etat['conversations-' + p.id] || []).map((c) => ({ ...c, plateforme: p.id }))))]);
+        (etat['conversations-' + p.id] || []).map((c) => ({ ...c, plateforme: p.id }))))]
+      .map((c) => { const o = c.plateforme === 'ia' ? null : offreDe(c);
+        return o ? { ...c, offreStatut: o.statut, offrePrix: o.prix } : c; }));
 
     function peindreChips() {
       zone.querySelectorAll('[data-msg-plat]').forEach((b) =>
@@ -677,12 +772,20 @@
       if (vue === 'nonlus') convs = convs.filter((c) => c.nonLu);
       if (vue === 'achats') convs = convs.filter((c) => sensConversation(c) === 'achat');
       if (vue === 'ventes') convs = convs.filter((c) => sensConversation(c) === 'vente');
+      if (vue === 'offres') convs = convs.filter((c) => c.offreStatut);
       if (recherche) {
         const plat = (s) => String(s || '').normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '').toLowerCase();
         const q = plat(recherche);
-        convs = convs.filter((c) => plat([c.personne, c.titre, c.annonce, c.extrait]
-          .join(' ')).includes(q));
+        convs = convs.filter((c) => {
+          const fil = etat['fil-' + cleConversation(c)];
+          const textesFil = (fil?.messages || [])
+            .map((m) => typeof m === 'string' ? m : (m?.texte || '')).join(' ');
+          const offre = offreDe(c);
+          return plat([c.personne, c.titre, c.annonce, c.extrait, textesFil,
+            offre ? 'offre ' + (STATUTS_OFFRE[offre.statut] || '') + ' '
+              + (offre.prix ?? '') : ''].join(' ')).includes(q);
+        });
       }
       const liste = $('[data-msg-liste]');
       const contexte = filtre + '#' + vue + '#' + recherche
@@ -721,7 +824,8 @@
           <span class="msg-conv-texte">
             <span class="msg-conv-titre">${esc(titre)}${c.prix ? ' · ' + esc(c.prix) : ''}</span>
             <span class="msg-conv-extrait">${esc(c.extrait || '')}</span>
-            <span class="msg-conv-meta">${esc(personne)}${date ? ' · ' + esc(date) : ''}</span>
+            <span class="msg-conv-meta">${c.offreStatut
+              ? `<span class="msg-offre-chip msg-offre-${esc(c.offreStatut)}">Offre${c.offrePrix != null ? ' ' + esc(prixTxt(c.offrePrix)) : ''} · ${esc(STATUTS_OFFRE[c.offreStatut] || c.offreStatut)}</span> ` : ''}${esc(personne)}${date ? ' · ' + esc(date) : ''}</span>
           </span>
           ${c.nonLu ? '<span class="msg-point" aria-label="Non lu"></span>' : ''}
         </button>`;
@@ -943,6 +1047,82 @@
             ? nettoyerIA(texte) : texte, b);
         }); });
     }
+    /* 4.9.27 panneau d'offre dans le fil : prix choisi par
+       l'utilisateur, envoi uniquement sur « Envoyer l'offre »,
+       état suivi ensuite dans la liste et ici. */
+    function peindreOffre(conv, entete) {
+      const zoneO = $('[data-msg-offre-zone]');
+      if (!zoneO) return;
+      if (!conv || conv.plateforme === 'ia') { zoneO.innerHTML = ''; return; }
+      const offre = offreDe(conv);
+      const prixAnnonce = prixNombre(entete?.prix || conv.prix);
+      const suggestions = prixAnnonce
+        ? [0.9, 0.8, 0.7].map((f) => Math.max(1, Math.round(prixAnnonce * f)))
+        : [];
+      const etatHtml = offre
+        ? `<div class="msg-offre-etat msg-offre-${esc(offre.statut)}">
+             <strong>Offre${offre.prix != null ? ' de ' + esc(prixTxt(offre.prix)) : ''} · ${esc(STATUTS_OFFRE[offre.statut] || offre.statut)}</strong>
+             <small>${offre.statut === 'acceptee'
+               ? 'Le vendeur a accepté. Finalisez l’achat sur la plateforme officielle, Searchee n’achète jamais à votre place.'
+               : offre.statut === 'en_attente'
+               ? 'En attente de la réponse du vendeur. Searchee vous préviendra ici si elle est acceptée.'
+               : offre.statut === 'a_envoyer'
+               ? 'Pas encore envoyée : touchez « Envoyer l’offre » quand vous êtes prêt.'
+               : 'Vous pouvez proposer un autre prix ci-dessous.'}</small>
+           </div>` : '';
+      zoneO.innerHTML = etatHtml + `
+        <details class="msg-offre" ${offre?.statut === 'a_envoyer' ? 'open' : ''}>
+          <summary>Faire une offre${prixAnnonce ? ' · annonce à ' + esc(prixTxt(prixAnnonce)) : ''}</summary>
+          <div class="msg-offre-corps">
+            ${suggestions.length ? `<div class="msg-offre-suggestions">${suggestions.map((s) =>
+              `<button type="button" class="bouton-filtre" data-msg-offre-suggestion="${s}">${esc(prixTxt(s))}</button>`).join('')}</div>` : ''}
+            <label class="msg-offre-prix"><span>Votre prix (€)</span>
+              <input type="number" min="1" step="1" inputmode="decimal"
+                data-msg-offre-prix placeholder="Ex. 40"
+                value="${offre?.prix ?? ''}"></label>
+            <button type="button" class="msg-offre-envoyer" data-msg-offre-envoyer>
+              Envoyer l’offre</button>
+            <p class="aide">L’offre part uniquement lorsque vous touchez
+            « Envoyer l’offre », via votre compte ${esc(platDe(conv).nom)} déjà
+            connecté sur cet appareil. Aucun achat automatique. Si la
+            plateforme ne permet pas l’offre ici, Searchee vous le dira et
+            vous renverra vers l’annonce officielle.</p>
+          </div>
+        </details>`;
+      zoneO.querySelectorAll('[data-msg-offre-suggestion]').forEach((b) =>
+        b.addEventListener('click', () => {
+          zoneO.querySelector('[data-msg-offre-prix]').value =
+            b.dataset.msgOffreSuggestion;
+        }));
+      zoneO.querySelector('[data-msg-offre-envoyer]')
+        ?.addEventListener('click', async (ev) => {
+          const bouton = ev.currentTarget;
+          const prix = prixNombre(zoneO.querySelector('[data-msg-offre-prix]').value);
+          if (!prix || prix <= 0) { statut('Indiquez le prix de votre offre.'); return; }
+          bouton.disabled = true;
+          const cible = entete?.annonceUrl || conv.annonceUrl || conv.url;
+          majOffre(conv, { statut: 'a_envoyer', prix,
+            annonceUrl: cible, titre: conv.annonce || conv.titre || '' });
+          statut('Envoi de votre offre de ' + prixTxt(prix) + ' via '
+            + platDe(conv).nom + '…');
+          const r = await transport(cible, 'offre', String(prix))
+            .catch(() => null);
+          bouton.disabled = false;
+          if (r?.ok) {
+            majOffre(conv, { statut: r.statut || 'en_attente', prix });
+            statut('Offre de ' + prixTxt(prix) + ' envoyée sur '
+              + platDe(conv).nom + '. Suivi ici et dans la liste.');
+            peindreOffre(conv, entete);
+            setTimeout(() => { if (conversation === conv) ouvrirFil(conv, true); }, 900);
+          } else {
+            statut((r?.message || 'Offre impossible ici.')
+              + ' Votre offre de ' + prixTxt(prix)
+              + ' est gardée en « À envoyer » : ouvrez l’annonce officielle pour la proposer.');
+            peindreOffre(conv, entete);
+          }
+          peindreListe();
+        });
+    }
     function peindreReponses(ia) {
       const zoneR = $('[data-msg-reponses]');
       zoneR.innerHTML = (ia ? QUESTIONS_IA : REPONSES).map((r) =>
@@ -962,22 +1142,24 @@
         $('[data-msg-liste]').hidden = true;
         $('[data-msg-fil]').hidden = false;
         $('[data-msg-officiel]').hidden = true;
-        zone.querySelector('.msg-actions').hidden = true;
+        { const a = zone.querySelector('.msg-actions'); if (a) a.hidden = true; }
         genererMessagesIA(etat);
         etatIA(etat).nonLu = false;
         ecrire('searchee-messagerie', etat);
         peindreMessages(etatIA(etat).messages, { personne: 'Searchee AI' });
+        peindreOffre(conv, null);
         peindreReponses(true);
         statut('');
         return;
       }
       peindreReponses(false);
-      zone.querySelector('.msg-actions').hidden = false;
+      { const a = zone.querySelector('.msg-actions'); if (a) a.hidden = false; }
       $('[data-msg-officiel]').hidden = false;
       zone.querySelector('.msg-app')?.classList.add('msg-mode-fil');
       $('[data-msg-liste]').hidden = true;
       $('[data-msg-fil]').hidden = false;
       if (conv.sansLienDirect) {
+        peindreOffre(conv, null);
         peindreMessages(conv.extrait ? [{ texte: conv.extrait, moi: false }] : [], null);
         statut('Conversation lue dans votre boîte ' + platDe(conv).nom
           + ', mais la plateforme ne donne pas son lien direct ici : '
@@ -1001,20 +1183,25 @@
       const r = await transport(conv.url, 'fil', '').catch(() => null);
       if (jeton !== jetonFil || conversation !== conv) return; // fil changé entre-temps
       if (!r?.ok) {
+        peindreOffre(conv, null);
         statut((r?.message || 'Conversation illisible en arrière-plan.')
           + ' Écrivez votre message, puis touchez « Ouvrir l’officiel » : il sera copié.');
         peindreMessages(conv.extrait ? [{ texte: conv.extrait, moi: false }] : [], null);
         return;
       }
+      if (r.entete?.annonceUrl) conv.annonceUrl = r.entete.annonceUrl;
+      integrerOffresLues(conv, r.offres, r.messages);
       if ((r.messages || []).length) {
         etat['fil-' + cleConversation(conv)] = {
           messages: r.messages.slice(-50), entete: r.entete || null,
           date: Date.now() };
         ecrireDiffere('searchee-messagerie', etat);
       }
+      peindreOffre(conv, r.entete || null);
       peindreMessages((r.messages || []).length ? r.messages
         : (conv.extrait ? [{ texte: conv.extrait, moi: false }] : []),
         r.entete || null);
+      peindreListe();
       statut('Conversation ' + platDe(conv).nom + ' · rafraîchie à '
         + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
     }
@@ -1360,13 +1547,20 @@
     window.addEventListener('searchee-messagerie-maj', surMajArrierePlan);
     const hote = zone.closest('.msg-panneau') || zone;
     clearInterval(hote._msgTimer);
+    let dernierRafraichissement = Date.now();
     hote._msgTimer = setInterval(() => {
       if (!document.body.contains(zone)) { clearInterval(hote._msgTimer); return; }
       if (document.hidden) return;
       if (iaSeule) return;
+      /* 4.9.27 : seule la conversation ouverte est relue (20 s,
+         pour voir une offre acceptée vite) ; la liste toutes les
+         60 s. Jamais les deux en même temps. */
+      const delai = conversation ? 20000 : 60000;
+      if (Date.now() - dernierRafraichissement < delai) return;
+      dernierRafraichissement = Date.now();
       if (conversation) { ouvrirFil(conversation, true); reessayerEnAttente(); }
       else chargerListe(true);
-    }, 60000);
+    }, 10000);
     return zone;
   }
   let prechargeEnCours = false, dernierPrechargement = 0;
@@ -1441,7 +1635,7 @@
     } finally { prechargeEnCours = false; }
   }
   window.SearcheeMessagerie = { ouvrirMessagerie, ouvrirIA: () => ouvrirMessagerie(null, { ia: true }), PLATEFORMES, IA, precharger, genererMessagesIA, candidatsIA, conversationIA, reponseIA,
-    filtrerSemaine, estActuelle, dateConversation, trierConversations, sensConversation, estVraie, signatureConversation, cleConversation, diffConversations, signatureMessage, diffMessages };
+    filtrerSemaine, estActuelle, dateConversation, trierConversations, sensConversation, estVraie, signatureConversation, cleConversation, diffConversations, signatureMessage, diffMessages, statutOffreDepuisTexte, offresDepuisMessages, prixNombre, STATUTS_OFFRE };
   const demarrer = () => {
     document.querySelector('#btn-searchee-ai')?.addEventListener('click',
       () => ouvrirMessagerie(null, { ia: true }));

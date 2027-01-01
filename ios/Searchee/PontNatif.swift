@@ -244,7 +244,7 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
             url: cible, delaiMs: min(20000, max(3000, delaiMs)), script: script,
             satisfait: { resultat in
                 guard let cle = cleResultats else { return !resultat.isEmpty }
-                return !((resultat[cle] as? [Any])?.isEmpty ?? true)
+                return !(resultat[cle] as? [Any])?.isEmpty ?? false
             }
         ) { [weak self] resultat in
             self?.repondre(id, resultat.isEmpty ? ["erreur": "page illisible"] : resultat)
@@ -261,10 +261,15 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
         // "envoyer" + texte) ; lecture sinon. Même extracteur que
         // l'extension, session officielle partagée.
         let appel: String
-        if action == "envoyer" {
+        if action == "envoyer" || action == "offre" {
             let texteJS = (try? JSONSerialization.data(withJSONObject: [texteMessage]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
-            appel = "envoyerMessagerie(\(texteJS)[0])"
+            // Offre uniquement sur clic explicite dans Searchee :
+            // proposerOffreMessagerie garde son résultat dans la
+            // page, les sondages suivants le relisent.
+            appel = action == "offre"
+                ? "proposerOffreMessagerie(\(texteJS)[0])"
+                : "envoyerMessagerie(\(texteJS)[0])"
         } else {
             appel = "extraireMessagerie()"
         }
@@ -274,8 +279,15 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
             return
         }
         VisiteurWeb.partage.visiter(
-            url: cible, delaiMs: 15000, script: script,
-            satisfait: { !$0.isEmpty }
+            url: cible, delaiMs: action == "offre" ? 25000 : 15000,
+            script: script,
+            satisfait: { resultat in
+                if action == "offre" {
+                    return resultat["enCours"] as? Bool != true
+                        && !resultat.isEmpty
+                }
+                return !resultat.isEmpty
+            }
         ) { [weak self] resultat in
             self?.repondre(id, resultat)
         }

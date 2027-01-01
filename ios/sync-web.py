@@ -108,7 +108,9 @@ def extraire_fonction(nom, signature=None):
 (WWW / "messagerie-extract.js").write_text(
     extraire_fonction("extraireMessagerie") + "\n"
     + extraire_fonction("envoyerMessagerie",
-                        "function envoyerMessagerie(texte)") + "\n",
+                        "function envoyerMessagerie(texte)") + "\n"
+    + extraire_fonction("proposerOffreMessagerie",
+                        "function proposerOffreMessagerie(prixTexte)") + "\n",
     encoding="utf-8")
 
 for page in ["remplir.html", "analyser.html", "messagerie.html"]:
