@@ -1214,7 +1214,7 @@ function photoFin(jeton) { if (jeton === photoJeton) photoChargement(false); }
 function requeteSimilairePhoto(texte) {
   const t = String(texte || '').toLowerCase().normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  const categories = ['chaise','fauteuil','canape','table','bureau','commode','armoire','buffet','etagere','bibliotheque','lit','matelas','lampe','lampadaire','miroir','tapis','vase','horloge','pendule','velo','trottinette','poussette','guitare','piano','violon','console','telephone','smartphone','ordinateur','television','casque','ecouteurs','montre','sac','chaussures','manteau','robe','machine a laver','refrigerateur','four','aspirateur','cafetiere'];
+  const categories = ['chaise','fauteuil','canape','table','bureau','commode','armoire','buffet','etagere','bibliotheque','lit','matelas','lampe','lampadaire','miroir','tapis','vase','horloge','pendule','vtt','vtc','bmx','velo electrique','velo','trottinette','poussette','guitare','piano','violon','console','telephone','smartphone','ordinateur','television','casque','ecouteurs','montre','sac','chaussures','manteau','robe','machine a laver','refrigerateur','four','aspirateur','cafetiere'];
   const precisions = ['bois massif','bois','cuir','metal','marbre','rotin','osier','velours','tissu','ancien','ancienne','vintage','antique','scandinave','industriel','rustique','moderne','electrique','sans fil'];
   const cat = categories.find((c) => new RegExp('\\b' + c.replace(/ /g, '\\s+') + 's?\\b').test(t));
   if (!cat) return '';
@@ -1529,4 +1529,4 @@ function questionPhoto(id) {
             [etat('Très bon état, prêt à jouer', 1.05), etat('Bon état', 1),
              etat('À régler ou petites réparations', 0.7),
              etat('Abîmé', 0.5), saisPas()]),
-          completAccessoires('son étu
+  

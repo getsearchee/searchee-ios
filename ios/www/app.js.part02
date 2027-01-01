@@ -1,4 +1,13 @@
-at, lon, zoom) => {
+
+    return sombre
+      ? `invert(.88) hue-rotate(${180 + rotation}deg) saturate(1.25) brightness(.92) contrast(1.02)`
+      : `grayscale(.28) sepia(.5) hue-rotate(${rotation}deg) saturate(1.45) brightness(1.02) contrast(1.01)`;
+  }
+  /* 4.9.1 : vraie carte à points (tuiles OpenStreetMap dessinées par
+     Searchee, plus d'iframe Google) : chaque magasin / vide-grenier /
+     favori géolocalisé est un point, toucher un point ouvre sa fiche
+     ici, dans l'appli. Aucun lien agenda. */
+  const projCarte = (lat, lon, zoom) => {
     const n = 2 ** zoom, rad = lat * Math.PI / 180;
     return { x: (lon + 180) / 360 * n,
       y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n };

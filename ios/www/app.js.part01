@@ -1,4 +1,4 @@
-i et ses accessoires')];
+        completAccessoires('son étui et ses accessoires')];
       case 'puericulture':
         return [etape('Comment est-il ?',
             [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
@@ -424,9 +424,18 @@ async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton, optio
   const insuffisant = (r.grille.nbAnnonces < 3 || r.grille.prixHabituel == null)
     && r.prixNeuf == null;
   const sim = photoIdentification?.similaire
-    || requeteSimilairePhoto(nomChoisi + ' ' + requete);
-  if (insuffisant && sim && sim.toLowerCase() !== requete.toLowerCase()) {
-    const r2 = await lancer(sim);
+    || requeteSimilairePhoto(nomChoisi + ' ' + requete)
+    || (requete.trim().split(/\s+/).length <= 2 ? requete.trim() + ' adulte' : '');
+  if (insuffisant && sim) {
+    // Repli élargi : tous les sites, requête générique (ex. VTT).
+    const r2 = await (async () => {
+      const [occasion, neuf] = await Promise.all([
+        avecDelai(window.SearcheeMoteur.rechercher(sim, {})),
+        avecDelai(window.SearcheeMoteur.rechercherNeuf(sim, {}))]);
+      return { occasion, neuf,
+        grille: grillePrix(occasion?.annonces || [], { prixHabituelRef: occasion?.prixHabituel }),
+        prixNeuf: neuf?.prixLeMoinsCher ?? null };
+    })();
     if (jeton !== photoJeton) return;
     if (r2.grille.prixHabituel != null || r2.prixNeuf != null) {
       afficherPhotoResultat(sim, r2.occasion || r2.neuf, r2.grille, r2.prixNeuf,
@@ -1692,12 +1701,3 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     // sepia ramène la carte vers une base chaude (~35°), puis on
     // tourne vers la teinte de l'accent ; sombre = inversion douce.
     const rotation = Math.round((teinte - 35 + 360) % 360);
-    return sombre
-      ? `invert(.88) hue-rotate(${180 + rotation}deg) saturate(1.25) brightness(.92) contrast(1.02)`
-      : `grayscale(.28) sepia(.5) hue-rotate(${rotation}deg) saturate(1.45) brightness(1.02) contrast(1.01)`;
-  }
-  /* 4.9.1 : vraie carte à points (tuiles OpenStreetMap dessinées par
-     Searchee, plus d'iframe Google) : chaque magasin / vide-grenier /
-     favori géolocalisé est un point, toucher un point ouvre sa fiche
-     ici, dans l'appli. Aucun lien agenda. */
-  const projCarte = (l
