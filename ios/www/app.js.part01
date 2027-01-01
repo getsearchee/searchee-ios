@@ -1,4 +1,159 @@
-toNative(
+apot : le prix d’un ordinateur complet et celui d’un capot seul n’ont rien à voir.',
+      choix: [
+        { label: 'L’ordinateur complet', requete: nom, nom, facteur: 1, reponse: 'Ordinateur complet', suite },
+        { label: 'Seulement le capot / la coque', requete: `capot ${nom}`,
+          requeteFinale: `capot ${nom}`, nom: `Capot de ${nom}`, facteur: 1,
+          reponse: 'Capot seul' },
+        { label: 'Je ne sais pas', requete: nom, nom, facteur: 1, incertain: true, suite },
+        direct,
+      ] };
+  }
+  return chaîner(construireEtapes());
+}
+window.__searcheeQuestionPhoto = questionPhoto;
+let photoAmbiguiteEnCours = null;
+function afficherQuestionPhoto(ambiguite, accumule = null) {
+  photoAmbiguiteEnCours = { ...ambiguite,
+    reponses: accumule?.reponses || [],
+    facteur: accumule?.facteur ?? 1,
+    suffixes: accumule?.suffixes || [],
+    requeteBase: accumule?.requeteBase || null,
+    nomBase: accumule?.nomBase || null };
+  photoChargement(false);
+  const vu = (ambiguite.vu || []).length && !accumule
+    ? `<p class="aide">D’après votre photo : ${esc(ambiguite.vu.join(', '))}. Nous ne vous le redemandons pas.</p>` : '';
+  const progression = ambiguite.total > 1
+    ? `<p class="aide">Question ${ambiguite.etape || 1} sur ${ambiguite.total} — « Je ne sais pas » est toujours possible, le prix s’affichera quand même.</p>` : '';
+  $('#photo-resultat-direct').innerHTML =
+    vu + progression +
+    `<div class="gros">${esc(ambiguite.question)}</div>` +
+    '<p class="aide">' + esc(ambiguite.aide || 'Votre réponse change le prix, nous préférons donc vous poser la question avant.') + '</p>' +
+    '<div class="photo-choix">' +
+    ambiguite.choix.map((c, i) =>
+      `<button type="button" data-photo-choix="${i}">${esc(c.label)}</button>`).join('') +
+    '</div>';
+  $('#photo-resultat-direct').hidden = false;
+  try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
+}
+
+function extraireNomIdentification(html) {
+  const propre = (s) => String(s || '').replace(/<[^>]+>/g, ' ')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+  const candidats = [];
+  for (const m of String(html).matchAll(/data-title="([^"]{3,90})"/g)) candidats.push(m[1]);
+  for (const m of String(html).matchAll(/"title":"([^"]{3,90})"/g)) candidats.push(m[1]);
+  const og = String(html).match(/property="og:title" content="([^"]{3,90})"/);
+  if (og) candidats.push(og[1]);
+  return candidats.map(propre).filter(Boolean);
+}
+// 2.4.1 : identification par consensus. Avant, le premier titre venu
+// gagnait (souvent générique ou un accessoire). Maintenant : nettoyage
+// (prix, sites, « acheter »…), fréquence des mots entre résultats,
+// codes modèle et marques valorisés, accessoires/génériques pénalisés.
+// Niveau de confiance honnête selon l'accord entre résultats.
+function nomDepuisTitres(titres) {
+  const generiques = /^(google|search|recherche|résultats|results|images|exact matches|visual matches|all|tous|produits|products|shopping|correspondances|visually similar|related|plus|voir|avis|reviews|accueil|menu|connexion|panier)/i;
+  const sites = /\b(amazon|ebay|leboncoin|vinted|fnac|darty|boulanger|cdiscount|rakuten|back ?market|idealo|kelkoo|wikipedia|youtube|pinterest|instagram|facebook|tiktok)\b/gi;
+  const marques = /\b(sony|microsoft|nintendo|samsung|apple|xiaomi|logitech|jbl|bose|dyson|philips|lg|hp|dell|lenovo|asus|acer|msi|canon|nikon|gopro|garmin|soundcore|anker|razer|corsair|steelseries|hyperx|sega|atari|lego|ikea|herman miller|vitra|knoll)\b/i;
+  const accessoire = /\b(coque|housse|étui|etui|chargeur|câble|cable|support|protection|verre trempé|adaptateur|remplacement|compatible avec|pour iphone|pour samsung|miniature|maquette|réplique|replique|imitation|jouet|affiche|poster|autocollant|sticker|décoration|decoration|pièce détachée|piece detachee|boîte vide|boite vide|notice seule)\b/i;
+  const nettoyer = (brut) => String(brut || '')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/\s*[-|–]\s*(google|search|recherche).*$/i, '')
+    .replace(/\b\d{1,4}([.,]\d{2})?\s*(€|eur|\$|£)\b/gi, '')
+    .replace(sites, '')
+    .replace(/\b(acheter|buy|commander|livraison gratuite|en stock|occasion|reconditionné|prix|avis|test|comparatif|meilleur prix)\b/gi, '')
+    .replace(/^(affiche|poster|miniature|maquette|réplique|replique|jouet|autocollant|sticker)\s+/i, '')
+    .replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ')
+    .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '').trim();
+  const propres = [];
+  for (const brut of titres || []) {
+    const nom = nettoyer(brut);
+    if (nom.length >= 3 && nom.length <= 80 && !generiques.test(nom)
+        && /[a-zà-ÿ]/i.test(nom)
+        && !propres.some(x => x.toLowerCase() === nom.toLowerCase()))
+      propres.push(nom);
+  }
+  if (!propres.length) return null;
+  const tokensDe = (s) => s.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  const freq = new Map();
+  for (const nom of propres)
+    for (const w of new Set(tokensDe(nom)))
+      if (w.length >= 3) freq.set(w, (freq.get(w) || 0) + 1);
+  const scorer = (nom, rang) => {
+    const tokens = [...new Set(tokensDe(nom))].filter(w => w.length >= 3);
+    let score = tokens.reduce((n, w) => n + Math.min(4, (freq.get(w) || 1) - 1) * 2, 0);
+    if (tokens.some(w => /[a-z]/.test(w) && /\d/.test(w) && w.length >= 4)) score += 5; // code modèle
+    if (tokens.some(w => /^\d{2,4}(go|gb|to|tb|pouces|cm|mm|w)$/.test(w))) score += 2; // capacité/taille
+    if (/\b(pro|max|ultra|plus|mini|se|xl|slim|digital|oled|wireless|bluetooth)\b/i.test(nom)) score += 2; // variante précise
+    if (marques.test(nom)) score += 4;
+    if (/^(produit|objet|article|appareil|accessoire|modele|model|item)\b/i.test(nom)) score -= 6;
+    if (accessoire.test(nom)) score -= 12;
+    if (nom.length > 55) score -= 3;
+    if (tokens.length <= 1) score -= 4;
+    score += Math.max(0, 6 - rang); // les premiers résultats comptent plus
+    return score;
+  };
+  const classes = propres.map((nom, i) => ({ nom, score: scorer(nom, i) }))
+    .sort((x, y) => y.score - x.score);
+  const meilleur = classes[0];
+  const tokensMeilleur = new Set(tokensDe(meilleur.nom).filter(w => w.length >= 3));
+  const accord = propres.filter(nom =>
+    tokensDe(nom).filter(w => tokensMeilleur.has(w)).length >= Math.min(2, tokensMeilleur.size)).length;
+  const marge = meilleur.score - (classes[1]?.score ?? -99);
+  const niveau = accord >= 4 && meilleur.score >= 14 && marge >= 3 ? 'sur'
+    : accord >= 2 && marge >= 1 ? 'probable' : 'hesitant';
+  const alternatives = [];
+  for (const c of classes) {
+    // Alternatives vraiment différentes : code modèle / variante, pas
+    // trois fois le même nom avec un mot en plus.
+    const cle = tokensDe(c.nom).filter(w => /\d/.test(w)
+      || /^(pro|max|ultra|plus|mini|se|xl|slim|digital|oled)$/.test(w)).join(' ')
+      || tokensDe(c.nom).slice(0, 3).join(' ');
+    if (!alternatives.some(a => tokensDe(a.nom).slice(0, 3).join(' ') === cle))
+      alternatives.push({ nom: c.nom, requete: c.nom });
+    if (alternatives.length >= 4) break;
+  }
+  return { nom: meilleur.nom, requete: meilleur.nom, niveau, alternatives,
+    avertissement: niveau === 'sur'
+      ? 'Identification nette d’après votre photo.'
+      : 'Identifié d’après votre photo. Si ce n’est pas le bon modèle, touchez une autre proposition ou écrivez son nom.' };
+}
+async function fichierEnBase64(fichier) {
+  const buf = new Uint8Array(await fichier.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+// Photo réduite avant envoi : plus rapide, identification aussi bonne.
+async function preparerPhoto(fichier, recadrerCentre = false) {
+  try {
+    if (!recadrerCentre && (!fichier || fichier.size < 900000)) return fichier;
+    const bitmap = await createImageBitmap(fichier);
+    // Recadrage central (72 %) : l'objet est presque toujours au centre,
+    // ça enlève le fond qui perturbe l'identification.
+    const sx = recadrerCentre ? bitmap.width * 0.14 : 0;
+    const sy = recadrerCentre ? bitmap.height * 0.14 : 0;
+    const sw = recadrerCentre ? bitmap.width * 0.72 : bitmap.width;
+    const sh = recadrerCentre ? bitmap.height * 0.72 : bitmap.height;
+    const echelle = Math.min(1, 1200 / Math.max(sw, sh));
+    if (!recadrerCentre && echelle >= 1 && fichier.size < 2500000) return fichier;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sw * echelle));
+    canvas.height = Math.max(1, Math.round(sh * echelle));
+    const ctx = canvas.getContext('2d');
+    try { ctx.filter = 'contrast(1.06) saturate(1.05)'; } catch {}
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.82));
+    return blob && (recadrerCentre || blob.size < fichier.size)
+      ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : fichier;
+  } catch { return fichier; }
+}
+async function titresPhoto(fichier) {
+  if (window.SearcheePhotoNative) {
+    const r = await window.SearcheePhotoNative(
       await fichierEnBase64(fichier), fichier.type || 'image/jpeg');
     return [...(r?.titres || []),
       ...(r?.html ? extraireNomIdentification(r.html) : [])];
@@ -104,9 +259,17 @@ function afficherPhotoResultat(nomChoisi, data, grille, prixNeuf, options = {}) 
   const neufGrille = grille?.grille?.find((g) => g.id === 'neuf')?.prix ?? null;
   const prixNeufAffiche = prixNeuf ?? neufGrille;
   const neufEstime = prixNeuf == null && neufGrille != null;
+  // Estimation pour l'exemplaire photographié, d'après les réponses
+  // adaptées à sa famille (un meuble rayé n'est pas « HS »). La
+  // grille et le prix neuf restent les prix habituels du modèle.
+  const facteur = Number(options.facteur) > 0 ? Number(options.facteur) : 1;
+  const estimationVotre = grille?.prixHabituel != null
+    ? Math.max(1, Math.round(grille.prixHabituel * facteur)) : null;
+  const reponses = (options.reponses || []).filter(Boolean);
   photoPrixDemande = { prixNeuf: prixNeufAffiche,
-    prixHabituel: grille?.prixHabituel ?? null, nom: nomChoisi,
-    prixBonEtat: grille?.grille?.find((g) => g.id === 'bon')?.prix ?? null };
+    prixHabituel: estimationVotre ?? grille?.prixHabituel ?? null, nom: nomChoisi,
+    prixBonEtat: estimationVotre
+      ?? grille?.grille?.find((g) => g.id === 'bon')?.prix ?? null };
   const id = photoIdentification || { niveau: 'probable', alternatives: [], avertissement: '' };
   const intro = similaire ? 'Objets similaires :'
     : id.niveau === 'sur' ? 'On dirait :'
@@ -128,6 +291,10 @@ function afficherPhotoResultat(nomChoisi, data, grille, prixNeuf, options = {}) 
       ? (prixNeufAffiche != null
           ? `<p class="prix-neuf-gros">Prix neuf${neufEstime || similaire ? ' estimé' : ''} : <span>${esc(prixFmt(prixNeufAffiche))}</span></p>`
           : '<p class="aide">Prix neuf non trouvé pour cet objet.</p>') +
+        (estimationVotre != null && reponses.length
+          ? `<p class="prix-neuf-gros">Pour le vôtre, d’après vos réponses (${esc(reponses.join(' · ').toLowerCase())}) : <span>environ ${esc(prixFmt(estimationVotre))}</span></p>` +
+            `<p class="aide">Fourchette raisonnable : ${esc(prixFmt(Math.max(1, Math.round(estimationVotre * 0.85))))} à ${esc(prixFmt(Math.round(estimationVotre * 1.15)))}. Le prix neuf et la grille ci-dessous restent les prix habituels du modèle.</p>`
+          : '') +
         (grille.prixHabituel != null
           ? `<p>Prix habituel en occasion : <strong>${esc(prixFmt(grille.prixHabituel))}</strong>` +
             (grille.mefianceSous != null
@@ -150,7 +317,7 @@ function afficherPhotoResultat(nomChoisi, data, grille, prixNeuf, options = {}) 
   try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
 }
 
-async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton) {
+async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton, options = {}) {
   const { grillePrix } = await import(URL_PRIX_LIB);
   const avecDelai = (promesse, ms = 10000) => Promise.race([
     Promise.resolve(promesse).catch(() => null),
@@ -177,29 +344,57 @@ async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton) {
     if (jeton !== photoJeton) return;
     if (r2.grille.prixHabituel != null || r2.prixNeuf != null) {
       afficherPhotoResultat(sim, r2.occasion || r2.neuf, r2.grille, r2.prixNeuf,
-        { similaire: true });
+        { similaire: true, facteur: options.facteur, reponses: options.reponses });
       return;
     }
   }
   afficherPhotoResultat(nomChoisi, r.occasion || r.neuf, r.grille, r.prixNeuf,
     { similaire: !!photoIdentification?.similaire
-        && photoIdentification.similaire.toLowerCase() === requete.toLowerCase() });
+        && photoIdentification.similaire.toLowerCase() === requete.toLowerCase(),
+      facteur: options.facteur, reponses: options.reponses });
 }
 
 $('#photo-resultat-direct').addEventListener('click', async (e) => {
   const choixBtn = e.target.closest('[data-photo-choix]');
   if (choixBtn && photoAmbiguiteEnCours) {
-    const choix = photoAmbiguiteEnCours.choix[Number(choixBtn.dataset.photoChoix)];
-    photoAmbiguiteEnCours = null;
+    const enCours = photoAmbiguiteEnCours;
+    const choix = enCours.choix[Number(choixBtn.dataset.photoChoix)];
     if (!choix) return;
+    // Accumulation des réponses d'étape en étape : facteur d'état,
+    // précisions de recherche (lot, taille, stockage…), libellés.
+    const accumule = {
+      reponses: choix.direct || choix.incertain ? enCours.reponses
+        : [...enCours.reponses, choix.reponse || choix.label],
+      facteur: (enCours.facteur ?? 1) * (Number(choix.facteur) > 0 ? Number(choix.facteur) : 1),
+      suffixes: choix.suffixe ? [...enCours.suffixes, choix.suffixe] : enCours.suffixes,
+      requeteBase: choix.requeteFinale || enCours.requeteBase,
+      nomBase: choix.requeteFinale ? choix.nom : enCours.nomBase,
+    };
+    if (choix.suite && !choix.direct) {
+      afficherQuestionPhoto(choix.suite, accumule);
+      return;
+    }
+    photoAmbiguiteEnCours = null;
+    const nomBase = accumule.nomBase || choix.nom;
+    const requete = accumule.requeteBase
+      || (accumule.suffixes.length
+        ? `${photoIdentification?.nom || nomBase} ${accumule.suffixes.join(' ')}`
+        : choix.requete);
+    const nomAffiche = accumule.suffixes.length && !accumule.requeteBase
+      ? `${photoIdentification?.nom || nomBase} ${accumule.suffixes.join(' ')}`
+      : nomBase;
     if (photoIdentification) photoIdentification = { ...photoIdentification,
-      nom: choix.nom, requete: choix.requete,
-      avertissement: choix.incertain
-        ? 'Estimation pour l’objet complet, sans certitude : si c’est une pièce seule, écrivez son nom exact.'
-        : choix.direct ? 'Prix direct, sans précision supplémentaire.'
-        : 'Prix d’après votre réponse : ' + choix.label.toLowerCase() + '.' };
+      nom: nomAffiche, requete,
+      avertissement: choix.direct
+        ? 'Prix direct, sans précision supplémentaire.'
+        : accumule.reponses.length
+          ? 'Estimation d’après vos réponses : ' + accumule.reponses.join(' · ').toLowerCase() + '.'
+          : 'Estimation sans précision d’état : la grille ci-dessous donne les prix selon l’état.' };
     const jeton = photoDebut();
-    try { await chercherDepuisPhoto(choix.requete, choix.nom, jeton); }
+    try {
+      await chercherDepuisPhoto(requete, nomAffiche, jeton,
+        { facteur: accumule.facteur, reponses: accumule.reponses });
+    }
     catch { if (jeton === photoJeton) $('#photo-message').textContent = 'La recherche des prix n’a pas répondu, réessayez dans un instant.'; }
     finally { photoFin(jeton); }
     return;
@@ -282,6 +477,10 @@ $('#photo-nom-form').addEventListener('submit', async (e) => {
   if (!nom) return;
   photoIdentification = { nom, requete: nom, niveau: 'probable', alternatives: [],
     avertissement: 'Prix d’après le nom que vous avez écrit.' };
+  // Même intelligence que pour une photo identifiée : questions
+  // adaptées à l'objet écrit (meuble, vêtement, électronique…).
+  const question = questionPhoto(photoIdentification);
+  if (question) { $('#photo-nom-form').hidden = true; afficherQuestionPhoto(question); return; }
   const jeton = photoDebut();
   try { await chercherDepuisPhoto(nom, nom, jeton); }
   catch { if (jeton === photoJeton) $('#photo-message').textContent = 'La recherche des prix n’a pas répondu, réessayez dans un instant.'; }
@@ -1492,207 +1691,4 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     const pointMoi = (mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
       ? `<span class="carte-point-moi" style="left:${mx}%;top:${my}%"
           title="Vous" aria-hidden="true"></span>` : '';
-    const sansPosition = liste.filter((it) =>
-      it.latitude == null || it.longitude == null).length;
-    return `<div class="carte-zone carte-osm" data-carte-osm>
-      <div class="carte-tuiles">${tuiles}</div>${pointMoi}${points}
-      <div class="carte-zoom" role="group" aria-label="Zoom de la carte">
-        <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
-        <button type="button" data-carte-zoom="-1" aria-label="Dézoomer">−</button>
-      </div>
-      <span class="carte-attribution">© OpenStreetMap contributors © CARTO</span>
-      <span class="carte-points-compte">${poses} point(s) sur la carte${
-        sansPosition ? ` · ${sansPosition} sans position précise (dans la liste)` : ''}</span>
-    </div>`;
-  }
-  /* Géocodage doux des vide-greniers/favoris sans coordonnées
-     (adresse ou lieu lu sur la fiche), caché sur l'appareil. */
-  async function geocoderItemsCarte(items) {
-    const cache = lire('searchee-carte-geocode', {}) || {};
-    let change = false, demandes = 0;
-    for (const it of items) {
-      if (it.latitude != null && it.longitude != null) continue;
-      const q = String(it.adresse || it.lieu || '').trim();
-      if (q.length < 4) continue;
-      const cle = q.toLowerCase();
-      if (cle in cache) {
-        if (cache[cle]) { it.latitude = cache[cle][0]; it.longitude = cache[cle][1]; change = true; }
-        continue;
-      }
-      if (demandes >= 12) break;
-      demandes++;
-      try {
-        const rep = await fetchCarte('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q='
-          + encodeURIComponent(q));
-        const data = rep.ok ? await rep.json() : [];
-        cache[cle] = data[0] ? [Number(data[0].lat), Number(data[0].lon)] : null;
-        if (cache[cle]) { it.latitude = cache[cle][0]; it.longitude = cache[cle][1]; change = true; }
-      } catch { cache[cle] = null; }
-      await new Promise((res) => setTimeout(res, 1100)); // Nominatim : 1 req/s
-    }
-    try { localStorage.setItem('searchee-carte-geocode', JSON.stringify(cache)); } catch {}
-    return change;
-  }
-
-  function rendreCarte() {
-    const r = reglagesCarte();
-    const ville = String(r.ville || '').trim();
-    const rayon = Number(r.rayon) > 0 ? Number(r.rayon) : 30;
-    const centre = (r.latitude && r.longitude)
-      ? `${r.latitude},${r.longitude}` : (ville || 'France');
-    const groupes = itemsCarte();
-    const vgWeekEnd = groupes.videGreniers.filter((it) => estWeekEndCarte(it.date));
-    const compteurs = { magasins: groupes.magasins.length,
-      'vide-greniers': (weekEndCarte ? vgWeekEnd : groupes.videGreniers).length,
-      favoris: groupes.favoris.length };
-    let liste = filtreCarte === 'vide-greniers'
-      ? (weekEndCarte ? vgWeekEnd : groupes.videGreniers)
-      : (groupes[filtreCarte] || []);
-    liste = liste.filter((it) => it.distanceKm == null || it.distanceKm <= rayon);
-    const chip = (id, nom) => `<button type="button" class="bouton-filtre"
-      data-carte-filtre="${id}" aria-pressed="${filtreCarte === id}">
-      ${nom} (${compteurs[id]})</button>`;
-    const dateFr = (iso) => iso
-      ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR',
-          { weekday: 'long', day: 'numeric', month: 'long' }) : '';
-    const coeur = (it) => `<button type="button" class="carte-favori-btn${estFavoriLieu(it) ? ' actif' : ''}"
-      data-carte-favori="${esc(cleLieuCarte(it))}" aria-pressed="${estFavoriLieu(it)}"
-      aria-label="${estFavoriLieu(it) ? 'Retirer des favoris' : 'Ajouter aux favoris'} : ${esc(it.titre)}"
-      title="Favori">${ICONES_CARTE.favori}</button>`;
-    const etatHtml = (it) => {
-      if (it.type === 'magasin') {
-        const e = etatOuverture(it.horaires);
-        return `<span class="carte-ouvert${e.ouvert === true ? ' oui' : e.ouvert === false ? ' non' : ''}">${esc(e.libelle)}</span>`;
-      }
-      return it.horaires ? `<span class="carte-ouvert">${esc(it.horaires)}</span>` : '';
-    };
-    const visuel = (it, grand) => it.image
-      ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">`
-      : `<span class="carte-item-icone${grand ? ' grand' : ''}" aria-hidden="true">${it.type === 'magasin' ? ICONES_CARTE.pin : ICONES_CARTE.videGrenier}</span>`;
-    const itemHtml = (it, i) => `<article class="carte-item" data-carte-item="${i}"
-      tabindex="0" role="button" aria-label="Voir la fiche : ${esc(it.titre)}">
-      <span class="carte-item-visuel">${visuel(it)}</span>
-      <div class="carte-item-corps">
-        <div class="carte-item-titre"><span class="carte-badge">${esc(it.badge || '')}</span>${esc(it.titre)}</div>
-        <div class="carte-item-meta">${esc([it.adresse || it.lieu,
-          it.date ? dateFr(it.date) : '',
-          it.distanceKm != null ? it.distanceKm + ' km' : '',
-          it.entree || '', it.exposants || ''].filter(Boolean).join(' · ')
-          || 'Lieu non précisé')}</div>
-        ${etatHtml(it)}
-      </div>${coeur(it)}</article>`;
-    const ficheHtml = (it) => {
-      const destination = (it.latitude != null && it.longitude != null)
-        ? `${it.latitude},${it.longitude}` : (it.adresse || it.lieu || it.titre);
-      const lignes = [
-        it.date ? ['Date', dateFr(it.date) + (it.horaires ? ' · ' + it.horaires : '')] : null,
-        it.type === 'magasin' && it.horaires ? ['Horaires', it.horaires] : null,
-        (it.adresse || it.lieu) ? ['Adresse', it.adresse || it.lieu] : null,
-        it.distanceKm != null ? ['Distance', it.distanceKm + ' km'] : null,
-        it.entree ? ['Entrée', it.entree] : null,
-        it.exposants ? ['Exposants', it.exposants] : null,
-        it.telephone ? ['Téléphone', it.telephone] : null,
-      ].filter(Boolean);
-      return `<section class="carte-fiche" aria-label="Fiche : ${esc(it.titre)}">
-        <button type="button" class="bouton-filtre" data-carte-retour>← Retour à la liste</button>
-        <div class="carte-fiche-visuel">${visuel(it, true)}${coeur(it)}</div>
-        <h3 class="carte-fiche-titre"><span class="carte-badge">${esc(it.badge || '')}</span>${esc(it.titre)}</h3>
-        ${etatHtml(it)}
-        <dl class="carte-fiche-lignes">${lignes.map(([k, v]) =>
-          `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-        ${it.description ? `<p class="carte-fiche-desc">${esc(it.description)}</p>` : ''}
-        <div class="carte-fiche-actions">
-          <a class="bouton-rechercher" target="_blank" rel="noopener noreferrer"
-            href="${esc(lienItineraire(destination))}">Itinéraire</a>
-          <a class="bouton-filtre" target="_blank" rel="noopener noreferrer"
-            href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destination)}">Voir sur Google Maps</a>
-          ${it.latitude != null ? `<a class="bouton-filtre" target="_blank" rel="noopener noreferrer"
-            href="https://www.openstreetmap.org/?mlat=${it.latitude}&mlon=${it.longitude}#map=16/${it.latitude}/${it.longitude}">Voir sur OpenStreetMap</a>` : ''}
-          ${it.telephone ? `<a class="bouton-filtre" href="tel:${esc(it.telephone.replace(/[^+\d]/g, ''))}">Appeler</a>` : ''}
-        </div>
-        <p class="carte-etat">Informations affichées ici, dans Searchee. Dates et
-        horaires peuvent changer : vérifiez avant de partir.</p>
-      </section>`;
-    };
-    const chargement = etatMagasinsCarte.chargement || etatVgCarte.chargement;
-    const message = filtreCarte === 'magasins' ? etatMagasinsCarte.message
-      : filtreCarte === 'vide-greniers' ? etatVgCarte.message : '';
-    const videTexte = !ville && !(r.latitude && r.longitude)
-      ? 'Indiquez votre ville, ou sélectionnez « Ma position » : les magasins et les vide-greniers autour de vous apparaîtront ici.'
-      : filtreCarte === 'magasins'
-        ? 'Aucun magasin seconde main, dépôt-vente ou Emmaüs référencé dans ce rayon. Élargissez le rayon ou changez de ville.'
-        : filtreCarte === 'vide-greniers'
-          ? (weekEndCarte
-            ? 'Aucun vide-grenier lu pour ce week-end autour de vous. Touchez « Tous les prochains » pour voir les dates suivantes.'
-            : 'Aucun vide-grenier lu autour de vous pour le moment.')
-          : 'Vous n’avez encore aucun lieu favori : sélectionnez le cœur sur un magasin ou un vide-grenier pour le conserver ici.';
-    const defilement = panneau.scrollTop;
-    ouvrir(`<div class="carte-vue">
-      <h3 class="carte-titre-section">Carte</h3>
-      <div class="carte-cadre${carteThemeActive() ? ' carte-theme' : ''}">
-        ${cartePointsHtml(r, ville, rayon, liste)}
-        <div class="carte-zone-boutons">
-        <button type="button" class="carte-theme-bouton" data-carte-theme
-          aria-pressed="${carteThemeActive()}"
-          aria-label="Carte aux couleurs de mon thème"
-          title="Carte aux couleurs de mon thème">
-          <span class="carte-theme-pastille" aria-hidden="true"></span>
-          <span>Thème</span></button>
-        </div>
-        ${ville ? `<div class="carte-cadre-pied">
-          <span class="carte-lieu-actuel">Autour de ${esc(ville)} · rayon ${rayon} km</span>
-        </div>` : ''}
-      </div>
-      <form class="carte-reglages" data-carte-form>
-        <label class="carte-ville">Votre ville
-          <input name="ville" maxlength="60" autocomplete="address-level2"
-            value="${esc(ville)}" placeholder="Ville ou code postal"></label>
-        <label class="carte-rayon">Rayon (km)
-          <input name="rayon" type="number" min="1" max="200" inputmode="numeric"
-            value="${rayon}"></label>
-        <button type="submit" class="bouton-rechercher">Centrer</button>
-        <button type="button" class="bouton-filtre" data-carte-position>Ma position</button>
-      </form>
-      <div class="carte-filtres" role="group" aria-label="Catégories de la carte">
-        ${chip('magasins', 'Magasins')}${chip('vide-greniers', 'Vide-greniers')}${chip('favoris', 'Favoris')}
-        ${filtreCarte === 'vide-greniers' ? `<button type="button" class="bouton-filtre"
-          data-carte-weekend aria-pressed="${weekEndCarte}">${weekEndCarte ? 'Ce week-end' : 'Tous les prochains'}</button>` : ''}
-      </div>
-      ${ficheCarte ? ficheHtml(ficheCarte) : `
-      ${chargement ? '<p class="carte-etat" role="status">Je cherche autour de vous…</p>' : ''}
-      ${message ? `<p class="carte-etat" role="status">${esc(message)}</p>` : ''}
-      <div class="carte-liste">${liste.length ? liste.slice(0, 80).map(itemHtml).join('')
-        : `<p class="carte-etat">${esc(videTexte)}</p>`}</div>`}
-    </div>`);
-    panneau.scrollTop = defilement;
-    const cadreCarte = contenu.querySelector('.carte-cadre');
-    const appliquerFiltreCarte = () => {
-      const tuiles = cadreCarte?.querySelector('.carte-tuiles');
-      if (tuiles) tuiles.style.filter = carteThemeActive() ? filtreCarteTheme() : '';
-    };
-    appliquerFiltreCarte();
-    contenu.querySelector('[data-carte-theme]')?.addEventListener('click', (e) => {
-      const actif = !carteThemeActive();
-      try { localStorage.setItem('searchee-carte-theme', actif ? '1' : '0'); } catch {}
-      cadreCarte?.classList.toggle('carte-theme', actif);
-      e.currentTarget.setAttribute('aria-pressed', String(actif));
-      appliquerFiltreCarte();
-    });
-    contenu.querySelectorAll('[data-carte-filtre]').forEach((b) =>
-      b.addEventListener('click', () => {
-        filtreCarte = b.dataset.carteFiltre; ficheCarte = null; rendreCarte();
-      }));
-    contenu.querySelector('[data-carte-weekend]')?.addEventListener('click', () => {
-      weekEndCarte = !weekEndCarte; rendreCarte();
-    });
-    contenu.querySelectorAll('[data-carte-item]').forEach((el) => {
-      const ouvrirFiche = () => { ficheCarte = liste[Number(el.dataset.carteItem)]; rendreCarte(); };
-      el.addEventListener('click', (e) => {
-        if (e.target.closest('[data-carte-favori]')) return;
-        ouvrirFiche();
-      });
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrirFiche(); }
-      });
-    });
-    contenu.querySelectorAll('[data-carte-point]').forEach((
+  

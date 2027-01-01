@@ -1229,295 +1229,338 @@ function ambiguitePhoto(id) {
 }
 window.__searcheeAmbiguitePhoto = ambiguitePhoto;
 
-// 4.3.1 : question intelligente AVANT le prix, en général — pas
-// seulement complet/pièce. Une seule question, celle qui change le
-// plus le prix pour CET objet (souris : gaming/bureautique, filaire/
-// sans fil, ou récepteur inclus si le modèle est net ; téléphone :
-// stockage ou écran ; console : manette/boîte ; chaise : une ou
-// lot…). Toujours un choix « Donnez-moi le prix directement » pour
-// ne jamais bloquer. La réponse modifie vraiment la requête de prix.
+// 4.9.22 : photo vraiment adaptée à l'objet. Avant, la détection
+// « électronique » lisait aussi les titres des résultats similaires :
+// un meuble dont les titres parlaient de TV ou d'écran héritait des
+// options « Défaut / HS », absurdes pour un meuble. Maintenant :
+// 1) la famille de l'objet vient d'abord du nom identifié (les titres
+//    ne servent que si le nom est générique ou une marque seule) ;
+// 2) un meuble reste un meuble, même « meuble TV » ou « bureau » ;
+// 3) deux ou trois questions courtes maximum, propres à la famille
+//    (meuble : surface, stabilité, complet ; électronique : marche /
+//    défaut / HS ; vêtement : état, taille ; vélo : roule, révision…),
+//    avec « Je ne sais pas » à chaque étape et un accès direct au prix ;
+// 4) ce que le nom identifié dit déjà (matière, électrique, lot,
+//    stockage, taille, rayures…) n'est pas redemandé ;
+// 5) les réponses d'état ajustent l'estimation « pour le vôtre »
+//    (facteur), les réponses de variante (lot, stockage, taille…)
+//    précisent la recherche de prix.
+function sansAccentsPhoto(x) {
+  return String(x || '').toLowerCase().normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+}
+function familleDepuisTextePhoto(t) {
+  if (/poussette|siege auto|lit bebe|chaise haute|transat bebe|nacelle/.test(t)) return 'puericulture';
+  if (/lampe|lampadaire|lustre/.test(t)) return 'art-deco';
+  if (/matelas|chaise|fauteuil|canape|table basse|table a manger|table de|table ronde|table rectangulaire|bureau|commode|armoire|buffet|etagere|bibliotheque|vitrine|secretaire|banquette|tabouret|chevet|paravent|meuble|console d.entree|console en bois|console marbre|\blit\b|sommiers?|tete de lit|dressing|penderie|coiffeuse|guéridon|gueridon/.test(t)) return 'meuble';
+  if (/machine a laver|lave-linge|lave linge|seche-linge|lave-vaisselle|refrigerateur|frigo|congelateur|\bfour\b|micro-ondes|micro ondes|aspirateur|cafetiere|machine a cafe|nespresso|bouilloire|grille-pain|robot cuisine|robot menager|plaque de cuisson|hotte|cave a vin|climatiseur|radiateur electrique|batterie de cuisine|airfryer|friteuse/.test(t)) return 'electromenager';
+  if (/\bvelo\b|trottinette|draisienne/.test(t)) return 'velo';
+  if (/baskets?|sneakers?|chaussures?|bottes?|talons|mocassins|escarpins|sandales/.test(t)) return 'chaussures';
+  if (/sac a main|sacoche|valise|maroquinerie|portefeuille/.test(t)) return 'sac';
+  if (/\brobe\b|manteau|\bjean\b|\bpull\b|veste|pantalon|chemise|\bjupe\b|\bshort\b|maillot|doudoune|parka|tailleur|costume|blouson|sweat|t-shirt|tee-shirt/.test(t)) return 'vetement';
+  if (/guitare|piano|violon|violoncelle|synthe|synthetiseur|\bampli\b|trompette|saxophone|clarinette|flute|ukulele|mandoline|accordeon/.test(t)) return 'instrument';
+  if (/lego|playmobil|\bjouet\b|peluche|puzzle|console de jeu/.test(t)) return 'jouet';
+  if (/\blivre\b|\bbd\b|bande dessinee|manga|\broman\b|encyclopedie|dictionnaire/.test(t)) return 'livre';
+  if (/tapis de course|velo elliptique|\bskis?\b|raquette|paddle|halteres|planche de surf|kayak|tente de camping|sac de couchage|chaussures de ski|snowboard/.test(t)) return 'sport';
+  if (/tondeuse|perceuse|visseuse|tronconneuse|taille-haie|debroussailleuse|nettoyeur haute pression|karcher|compresseur|scie circulaire|meuleuse|ponceuse/.test(t)) return 'outillage';
+  if (/montre connectee|smartwatch/.test(t)) return 'electronique';
+  if (/\bmontre\b|\bbague\b|collier|bracelet|boucles d.oreilles|pendentif/.test(t)) return 'montre-bijou';
+  if (/tableau|peinture|\bvase\b|miroir|horloge|pendule|sculpture|lampe|lampadaire|lustre|\btapis\b|statuette|gravure|lithographie/.test(t)) return 'art-deco';
+  if (/souris|mouse|clavier|iphone|smartphone|telephone|galaxy|pixel|redmi|ps5|ps4|xbox|switch|\bconsole\b|playstation|casque|ecouteurs|airpods|television|\btv\b|ecran|moniteur|ordinateur|macbook|pc portable|laptop|notebook|imac|appareil photo|camera|objectif|enceinte|drone|imprimante|tablette|ipad/.test(t)) return 'electronique';
+  return null;
+}
+function categoriePhoto(id) {
+  const nom = String(id?.nom || '').trim();
+  const n = sansAccentsPhoto(nom);
+  const directe = familleDepuisTextePhoto(n);
+  if (directe) return directe;
+  // Nom générique ou marque/modèle seul (ex. un nom de designer, un
+  // modèle d'aspirateur) : les titres similaires donnent la famille.
+  const titres = sansAccentsPhoto((id?.titres || []).join(' '));
+  return familleDepuisTextePhoto(titres) || 'autre';
+}
+window.__searcheeCategoriePhoto = categoriePhoto;
+// Ce que l'identification dit déjà : on l'affiche et on ne le
+// redemande pas. Uniquement depuis le nom identifié, jamais depuis
+// les titres d'annonces similaires (ce ne sont pas votre objet).
+function vuSurPhoto(nom) {
+  const n = sansAccentsPhoto(nom);
+  const vu = [];
+  const matiere = ['bois massif', 'bois', 'cuir', 'velours', 'rotin', 'osier', 'marbre', 'metal', 'tissu']
+    .find((m) => new RegExp('\\b' + m + '\\b').test(n));
+  if (matiere) vu.push('en ' + matiere);
+  if (/electrique/.test(n)) vu.push('électrique');
+  const lot = n.match(/lot de (\d+)/);
+  if (lot) vu.push('lot de ' + lot[1]);
+  const stockage = n.match(/\b(64|128|256|512)\s*(go|gb)\b/);
+  if (stockage) vu.push(stockage[1] + ' Go');
+  if (/ecran casse|vitre cassee/.test(n)) vu.push('écran cassé');
+  if (/raye|rayures|taches|abime|a restaurer/.test(n)) vu.push('traces ou défauts signalés');
+  if (/incomplet|manquant|sans accessoires/.test(n)) vu.push('incomplet');
+  if (/neuf avec etiquette/.test(n)) vu.push('neuf avec étiquette');
+  if (/avec boite|complet/.test(n)) vu.push('complet, avec boîte ou accessoires');
+  return vu;
+}
 function questionPhoto(id) {
-  const ambiguite = ambiguitePhoto(id);
-  if (ambiguite) return ambiguite;
   const nom = String(id?.nom || '').trim();
   if (!nom) return null;
-  const sansAccents = (x) => String(x).toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  const n = sansAccents(nom);
-  const tout = sansAccents(nom + ' ' + (id?.titres || []).join(' '));
-  const direct = { label: 'Donnez-moi le prix directement', requete: nom, nom, direct: true };
-  // Électronique : toujours pouvoir dire HS / pour pièces avant le
-  // prix, car un appareil qui marche et un HS n'ont pas le même prix.
-  const electronique = /souris|mouse|clavier|iphone|smartphone|telephone|galaxy|pixel|redmi|ps5|ps4|xbox|switch|console|playstation|casque|ecouteurs|airpods|television|tv\b|ecran|moniteur|ordinateur|macbook|pc portable|laptop|notebook|imac|appareil photo|camera|montre connectee|enceinte|drone|imprimante|aspirateur|machine a cafe|nespresso|dyson|robot|tablette|ipad/.test(tout);
-  const faire = (question, choix, aide) => {
-    if (!electronique) return { question,
-      aide: aide || 'Une seule question : votre réponse change le prix, nous préférons donc vous la poser avant.',
-      choix: [...choix, direct] };
-    // État électronique, toujours les mêmes options : Marche bien
-    // (les choix ci-dessus, ou le choix explicite quand la question
-    // ne porte que sur l'état) / Bug ou défaut / HS / Je sais pas.
-    const deja = (re) => choix.some((x) => re.test(x.label));
-    const etat = [];
-    if (!deja(/bug|défaut|defaut/i)) etat.push(
-      { label: 'Défaut', requete: `${nom} defaut bug`, nom: `${nom} avec défaut` });
-    if (!deja(/^HS/i)) etat.push(
-      { label: 'HS', requete: `${nom} HS pour pieces`, nom: `${nom} HS / pour pièces` });
-    if (!deja(/je (ne )?sais pas/i)) etat.push(
-      { label: 'Je ne sais pas', requete: nom, nom, incertain: true });
-    return { question: /fonctionne|marche|HS/.test(question) ? question
-        : question.replace(/\s*\?$/, '') + ' Et fonctionne-t-il bien, présente-t-il un défaut, ou est-il HS ?',
-      aide: aide || 'S’il fonctionne bien, touchez votre cas ci-dessus. Sinon : Défaut, HS, ou Je ne sais pas. Le prix change complètement.',
-      choix: [...choix, ...etat] };
-  };
-  const c = (label, ajout, nomAffiche) => ({ label,
-    requete: ajout ? `${nom} ${ajout}` : nom, nom: nomAffiche || (ajout ? `${nom} ${ajout}` : nom) });
-  if (/\bhs\b|en panne|pour pieces|ne fonctionne plus|defectueux/.test(n)) {
-    const propre = nom.replace(/\b(HS|en panne|pour pièces|pour pieces|défectueux|defectueux)\b/gi, '').replace(/\s+/g, ' ').trim() || nom;
-    return faire(`Question avant le prix : fonctionne-t-il bien, présente-t-il un défaut, ou est-il HS ?`,
-      [{ label: 'Fonctionne bien', requete: propre, nom: propre },
-       { label: 'Défaut', requete: `${propre} defaut bug`, nom: `${propre} avec défaut` },
-       { label: 'HS', requete: `${propre} HS pour pieces`, nom: `${propre} HS / pour pièces` },
-       { label: 'Je ne sais pas', requete: propre, nom: propre, incertain: true }]);
-  }
-  // Modèle hésitant entre propositions vraiment différentes : le
-  // plus intelligent est de demander lequel, avant tout prix.
-  const alts = (id?.alternatives || []).filter((a) => a?.nom && a?.requete);
-  if (id?.niveau === 'hesitant' && alts.length > 1 && !id?.similaire) {
-    return faire(`Question avant le prix : sur votre photo, de quel modèle s’agit-il ?`,
-      alts.slice(0, 3).map((a) => ({ label: a.nom, requete: a.requete, nom: a.nom })),
-      'Nous hésitons entre ces modèles et le prix n\'est pas le même : indiquez-nous lequel, nous vous donnerons le prix adapté.');
-  }
-  // Souris : type + connexion si générique, complétude si modèle net.
-  if (/\bsouris\b|mouse/.test(tout)) {
-    const gaming = /gaming|gamer|pro x|superlight|viper|deathadder|g502|g pro|mx master|mx anywhere/.test(tout);
-    const sansFil = /sans fil|wireless|bluetooth|superlight|mx master|mx anywhere/.test(tout);
-    const filaire = /filaire|wired|cable/.test(tout);
-    if (!gaming && !sansFil && !filaire) return faire(
-      `Question avant le prix : c'est une souris gaming ou bureautique, sans fil ou filaire ?`,
-      [c('Gaming sans fil', 'gaming sans fil'), c('Gaming filaire', 'gaming filaire'),
-       c('Bureautique sans fil', 'bureautique sans fil'), c('Bureautique filaire', 'bureautique filaire')]);
-    return faire(`Question avant le prix : avez-vous aussi le récepteur USB et le câble, ou la souris seule ?`,
-      [c('Souris seule', '', nom),
-       { label: 'Avec récepteur USB / câble', requete: `${nom} avec recepteur usb cable`, nom: `${nom} avec récepteur/câble` },
-       { label: 'Avec boîte et accessoires', requete: `${nom} complet boite accessoires`, nom: `${nom} complet avec boîte` }]);
-  }
-  if (/iphone|smartphone|telephone|galaxy|pixel|redmi/.test(n)) {
-    if (!/\b(64|128|256|512)\s*(go|gb)\b|1\s*to/.test(n)) return faire(
-      `Question avant le prix : quelle est sa capacité de stockage ?`,
-      ['64 Go','128 Go','256 Go','512 Go'].map((x) => c(x, x)));
-    return faire(`Question avant le prix : l'écran est intact, ou cassé / rayé ?`,
-      [c('Écran intact', '', nom),
-       { label: 'Écran cassé', requete: `${nom} ecran casse`, nom: `${nom} écran cassé` },
-       { label: 'Batterie fatiguée', requete: `${nom} batterie a changer`, nom: `${nom} batterie à changer` }]);
-  }
-  if (/ps5|ps4|xbox|switch|console|playstation/.test(n)) return faire(
-    `Question avant le prix : c'est la console seule, ou avec manette et boîte ?`,
-    [c('Console seule', 'console seule'),
-     { label: 'Avec manette', requete: `${nom} avec manette`, nom: `${nom} avec manette` },
-     { label: 'Complet avec boîte', requete: `${nom} complet boite manette`, nom: `${nom} complet avec boîte` }]);
-  if (/casque|ecouteurs|airpods|headphones|earbuds/.test(tout)) return faire(
-    `Question avant le prix : avez-vous le boîtier / chargeur avec, ou seulement le casque / les écouteurs ?`,
-    [c('Seulement le casque / les écouteurs', '', nom),
-     { label: 'Avec boîtier / chargeur', requete: `${nom} avec boitier chargeur`, nom: `${nom} avec boîtier/chargeur` },
-     { label: 'Complet avec boîte', requete: `${nom} complet boite`, nom: `${nom} complet avec boîte` }]);
-  if (/chaise|fauteuil/.test(n)) return faire(
-    `Question avant le prix : c'est une seule chaise / un seul fauteuil, ou un lot ?`,
-    [c('Un seul', '', nom),
-     { label: 'Lot de 2', requete: `lot 2 ${nom}`, nom: `Lot de 2 — ${nom}` },
-     { label: 'Lot de 4 ou plus', requete: `lot 4 ${nom}`, nom: `Lot de 4+ — ${nom}` }]);
-  if (/canape|table|commode|armoire|buffet|etagere|bibliotheque|bureau|lit\b|matelas/.test(n)) return faire(
-    `Question avant le prix : c'est en bon état prêt à utiliser, ou à restaurer / avec défauts ?`,
-    [c('Bon état, prêt à utiliser', '', nom),
-     { label: 'À restaurer', requete: `${nom} a restaurer`, nom: `${nom} à restaurer` },
-     { label: 'Avec défauts visibles', requete: `${nom} defauts`, nom: `${nom} avec défauts` }]);
-  if (/velo|trottinette/.test(n)) {
-    if (!/electrique/.test(n)) return faire(
-      `Question avant le prix : c'est électrique ou classique ?`,
-      [c('Électrique', 'electrique'), c('Classique, sans moteur', '', nom)]);
-    return faire(`Question avant le prix : la batterie tient encore bien la charge ?`,
-      [c('Batterie en bon état', '', nom),
-       { label: 'Batterie fatiguée', requete: `${nom} batterie fatiguee`, nom: `${nom} batterie fatiguée` }]);
-  }
-  if (/television|tv\b|ecran|moniteur/.test(n)) {
-    if (!/\b(24|27|32|43|50|55|65|75)\s*(pouces|")/.test(n)) return faire(
-      `Question avant le prix : quelle est la taille de l’écran ?`,
-      ['24 pouces','27 pouces','32 pouces','43 pouces','55 pouces'].map((x) => c(x, x)));
-  }
-  if (/ordinateur|macbook|pc portable|laptop|notebook|imac/.test(n)) {
-    // Ordinateur fermé photographié par le dessus : on ne voit que
-    // le capot, impossible de savoir si c'est la machine complète
-    // ou le capot/coque seul. Si l'identification n'est pas nette
-    // ou parle de capot/fermé, on demande, adapté à l'incertitude.
-    const capotVu = /capot|coque|ferme|closed|dessus|superieur/.test(tout);
-    if (capotVu || id?.niveau !== 'sur') return faire(
-      `Question avant le prix : sur votre photo, on voit surtout le dessus : s’agit-il de l'ordinateur complet fermé, ou seulement le capot / la coque ?`,
-      [{ label: "L'ordinateur complet", requete: nom, nom },
-       { label: 'Seulement le capot / la coque', requete: `capot ${nom}`, nom: `Capot de ${nom}` },
-       { label: 'Je ne sais pas', requete: nom, nom, incertain: true }],
-      'Fermé, on ne voit que le capot : le prix d\'un ordinateur complet et celui d\'un capot seul n\'ont rien à voir, nous vous posons donc la question avant.');
-    return faire(
-    `Question avant le prix : fonctionne-t-il bien, présente-t-il un défaut (batterie, écran, lenteur), ou est-il HS ?`,
-    [{ label: 'Fonctionne bien', requete: nom, nom },
-     { label: 'Défaut', requete: `${nom} defaut bug`, nom: `${nom} avec défaut` },
-     { label: 'HS', requete: `${nom} HS pour pieces`, nom: `${nom} HS / pour pièces` },
-     { label: 'Je ne sais pas', requete: nom, nom, incertain: true }]);
-  }
-  if (/appareil photo|camera|objectif/.test(n)) return faire(
-    `Question avant le prix : c'est le boîtier seul, ou avec un objectif ?`,
-    [c('Boîtier seul', 'boitier seul'),
-     { label: 'Avec objectif', requete: `${nom} avec objectif`, nom: `${nom} avec objectif` },
-     { label: 'Kit complet avec accessoires', requete: `${nom} kit complet`, nom: `${nom} kit complet` }]);
-  if (/montre/.test(n)) return faire(
-    `Question avant le prix : c'est une montre connectée ou classique, et avez-vous le chargeur / la boîte ?`,
-    [c('Montre seule', '', nom),
-     { label: 'Avec chargeur', requete: `${nom} avec chargeur`, nom: `${nom} avec chargeur` },
-     { label: 'Complète avec boîte', requete: `${nom} complet boite`, nom: `${nom} complète avec boîte` }]);
-  if (/clavier/.test(tout)) return faire(
-    `Question avant le prix : c'est un clavier gaming mécanique ou bureautique, sans fil ou filaire ?`,
-    [c('Gaming mécanique', 'gaming mecanique'), c('Bureautique sans fil', 'bureautique sans fil'),
-     c('Bureautique filaire', 'bureautique filaire')]);
-  if (/guitare|piano|violon|synthe|ampli/.test(n)) return faire(
-    `Question avant le prix : avez-vous l’étui / les accessoires avec, ou l’instrument seul ?`,
-    [c('Instrument seul', '', nom),
-     { label: 'Avec étui / accessoires', requete: `${nom} avec etui accessoires`, nom: `${nom} avec étui/accessoires` }]);
-  // Repli général intelligent : complétude, ce qui change le plus
-  // souvent le prix d'occasion, sans question absurde par objet.
-  return faire(`Question avant le prix : sur votre photo, s’agit-il de l'objet seul, ou avec ses accessoires et sa boîte ?`,
-    [c('Objet seul', '', nom),
-     { label: 'Avec accessoires', requete: `${nom} avec accessoires`, nom: `${nom} avec accessoires` },
-     { label: 'Complet avec boîte', requete: `${nom} complet boite accessoires`, nom: `${nom} complet avec boîte` }]);
-}
-window.__searcheeQuestionPhoto = questionPhoto;
-let photoAmbiguiteEnCours = null;
-function afficherQuestionPhoto(ambiguite) {
-  photoAmbiguiteEnCours = ambiguite;
-  photoChargement(false);
-  $('#photo-resultat-direct').innerHTML =
-    `<div class="gros">${esc(ambiguite.question)}</div>` +
-    '<p class="aide">' + esc(ambiguite.aide || 'Le prix change complètement selon votre réponse, nous préférons donc vous poser la question.') + '</p>' +
-    '<div class="photo-choix">' +
-    ambiguite.choix.map((c, i) =>
-      `<button type="button" data-photo-choix="${i}">${esc(c.label)}</button>`).join('') +
-    '</div>';
-  $('#photo-resultat-direct').hidden = false;
-  try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
-}
+  const n = sansAccentsPhoto(nom);
+  const tout = sansAccentsPhoto(nom + ' ' + (id?.titres || []).join(' '));
+  const famille = categoriePhoto(id);
+  const vu = vuSurPhoto(nom);
+  const direct = { label: 'Donnez-moi le prix directement', requete: nom, nom, direct: true, facteur: 1 };
+  // Choix d'état : facteur d'estimation. Choix de variante : suffixe
+  // de recherche. requeteFinale : recherche entièrement différente.
+  const etat = (label, facteur) => ({ label, requete: nom, nom, facteur, reponse: label });
+  const variante = (label, suffixe, nomAffiche) => ({ label,
+    requete: suffixe ? `${nom} ${suffixe}` : nom, nom: nomAffiche || nom,
+    suffixe: suffixe || '', facteur: 1, reponse: label });
+  const recherche = (label, requete, nomAffiche, facteur = 1) => ({ label,
+    requete, requeteFinale: requete, nom: nomAffiche || requete, facteur, reponse: label });
+  const saisPas = () => ({ label: 'Je ne sais pas', requete: nom, nom, facteur: 1, incertain: true });
+  const etape = (question, choix, aide) => ({ question, choix, aide, famille, vu });
+  const etatElectronique = () => etape(
+    'Fonctionne-t-il bien ?',
+    [etat('Fonctionne bien', 1), etat('Petit défaut ou bug', 0.65),
+     recherche('HS, pour pièces', `${nom} HS pour pieces`, `${nom} HS / pour pièces`),
+     saisPas()],
+    'Un appareil qui fonctionne et un appareil HS ne valent pas du tout la même chose.');
+  const completAccessoires = (quoi = 'ses accessoires') => etape(
+    `L’avez-vous complet, avec ${quoi} ?`,
+    [variante('Complet', 'complet accessoires', `${nom} complet`),
+     variante('Objet seul', '', nom),
+     etat('Il manque quelque chose', 0.85), saisPas()]);
 
-function extraireNomIdentification(html) {
-  const propre = (s) => String(s || '').replace(/<[^>]+>/g, ' ')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ').trim();
-  const candidats = [];
-  for (const m of String(html).matchAll(/data-title="([^"]{3,90})"/g)) candidats.push(m[1]);
-  for (const m of String(html).matchAll(/"title":"([^"]{3,90})"/g)) candidats.push(m[1]);
-  const og = String(html).match(/property="og:title" content="([^"]{3,90})"/);
-  if (og) candidats.push(og[1]);
-  return candidats.map(propre).filter(Boolean);
-}
-// 2.4.1 : identification par consensus. Avant, le premier titre venu
-// gagnait (souvent générique ou un accessoire). Maintenant : nettoyage
-// (prix, sites, « acheter »…), fréquence des mots entre résultats,
-// codes modèle et marques valorisés, accessoires/génériques pénalisés.
-// Niveau de confiance honnête selon l'accord entre résultats.
-function nomDepuisTitres(titres) {
-  const generiques = /^(google|search|recherche|résultats|results|images|exact matches|visual matches|all|tous|produits|products|shopping|correspondances|visually similar|related|plus|voir|avis|reviews|accueil|menu|connexion|panier)/i;
-  const sites = /\b(amazon|ebay|leboncoin|vinted|fnac|darty|boulanger|cdiscount|rakuten|back ?market|idealo|kelkoo|wikipedia|youtube|pinterest|instagram|facebook|tiktok)\b/gi;
-  const marques = /\b(sony|microsoft|nintendo|samsung|apple|xiaomi|logitech|jbl|bose|dyson|philips|lg|hp|dell|lenovo|asus|acer|msi|canon|nikon|gopro|garmin|soundcore|anker|razer|corsair|steelseries|hyperx|sega|atari|lego|ikea|herman miller|vitra|knoll)\b/i;
-  const accessoire = /\b(coque|housse|étui|etui|chargeur|câble|cable|support|protection|verre trempé|adaptateur|remplacement|compatible avec|pour iphone|pour samsung|miniature|maquette|réplique|replique|imitation|jouet|affiche|poster|autocollant|sticker|décoration|decoration|pièce détachée|piece detachee|boîte vide|boite vide|notice seule)\b/i;
-  const nettoyer = (brut) => String(brut || '')
-    .replace(/\s+/g, ' ').trim()
-    .replace(/\s*[-|–]\s*(google|search|recherche).*$/i, '')
-    .replace(/\b\d{1,4}([.,]\d{2})?\s*(€|eur|\$|£)\b/gi, '')
-    .replace(sites, '')
-    .replace(/\b(acheter|buy|commander|livraison gratuite|en stock|occasion|reconditionné|prix|avis|test|comparatif|meilleur prix)\b/gi, '')
-    .replace(/^(affiche|poster|miniature|maquette|réplique|replique|jouet|autocollant|sticker)\s+/i, '')
-    .replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ')
-    .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '').trim();
-  const propres = [];
-  for (const brut of titres || []) {
-    const nom = nettoyer(brut);
-    if (nom.length >= 3 && nom.length <= 80 && !generiques.test(nom)
-        && /[a-zà-ÿ]/i.test(nom)
-        && !propres.some(x => x.toLowerCase() === nom.toLowerCase()))
-      propres.push(nom);
-  }
-  if (!propres.length) return null;
-  const tokensDe = (s) => s.toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
-  const freq = new Map();
-  for (const nom of propres)
-    for (const w of new Set(tokensDe(nom)))
-      if (w.length >= 3) freq.set(w, (freq.get(w) || 0) + 1);
-  const scorer = (nom, rang) => {
-    const tokens = [...new Set(tokensDe(nom))].filter(w => w.length >= 3);
-    let score = tokens.reduce((n, w) => n + Math.min(4, (freq.get(w) || 1) - 1) * 2, 0);
-    if (tokens.some(w => /[a-z]/.test(w) && /\d/.test(w) && w.length >= 4)) score += 5; // code modèle
-    if (tokens.some(w => /^\d{2,4}(go|gb|to|tb|pouces|cm|mm|w)$/.test(w))) score += 2; // capacité/taille
-    if (/\b(pro|max|ultra|plus|mini|se|xl|slim|digital|oled|wireless|bluetooth)\b/i.test(nom)) score += 2; // variante précise
-    if (marques.test(nom)) score += 4;
-    if (/^(produit|objet|article|appareil|accessoire|modele|model|item)\b/i.test(nom)) score -= 6;
-    if (accessoire.test(nom)) score -= 12;
-    if (nom.length > 55) score -= 3;
-    if (tokens.length <= 1) score -= 4;
-    score += Math.max(0, 6 - rang); // les premiers résultats comptent plus
-    return score;
+  const construireEtapes = () => {
+    // Modèle hésitant entre propositions vraiment différentes : le
+    // plus intelligent est de demander lequel, avant tout prix.
+    const alts = (id?.alternatives || []).filter((a) => a?.nom && a?.requete);
+    if (id?.niveau === 'hesitant' && alts.length > 1 && !id?.similaire
+        && famille === 'electronique') {
+      return [etape('Sur votre photo, de quel modèle s’agit-il ?',
+        alts.slice(0, 3).map((a) => recherche(a.nom, a.requete, a.nom)),
+        'Nous hésitons entre ces modèles et le prix n’est pas le même.')];
+    }
+    switch (famille) {
+      case 'meuble': {
+        const etapes = [];
+        if (/chaise|fauteuil|tabouret/.test(n) && !/lot de \d+/.test(n)) {
+          etapes.push(etape('C’est un seul siège, ou un lot ?',
+            [variante('Un seul', '', nom),
+             recherche('Lot de 2', `lot 2 ${nom}`, `Lot de 2 — ${nom}`),
+             recherche('Lot de 4 ou plus', `lot 4 ${nom}`, `Lot de 4 ou plus — ${nom}`),
+             saisPas()]));
+        }
+        if (/matelas/.test(n)) {
+          etapes.push(etape('Comment est le matelas ?',
+            [etat('Propre, sans tache ni odeur', 1),
+             etat('Quelques traces d’usage', 0.7),
+             etat('Taches ou odeur', 0.4), saisPas()]));
+          return etapes;
+        }
+        if (!/raye|rayures|taches|abime|a restaurer/.test(n)) {
+          etapes.push(etape('Comment est la surface ?',
+            [etat('Très propre, sans marque', 1.1),
+             etat('Petites traces d’usage', 0.85),
+             etat('Rayures ou taches visibles', 0.65),
+             etat('Abîmé, à restaurer', 0.45), saisPas()],
+            'Pour un meuble, c’est l’état de la surface qui fait le prix, pas un « HS ».'));
+        }
+        if (!/incomplet|manquant/.test(n)) {
+          etapes.push(etape('Est-il stable et complet ?',
+            [etat('Stable, tiroirs et portes fonctionnent', 1),
+             etat('Un tiroir ou une porte coince', 0.85),
+             etat('Pièce manquante', 0.75),
+             etat('Branlant ou incomplet', 0.55), saisPas()]));
+        }
+        return etapes.length ? etapes : [etape('Comment est-il, dans l’ensemble ?',
+          [etat('Très bon état', 1), etat('Traces d’usage', 0.8),
+           etat('À restaurer', 0.5), saisPas()])];
+      }
+      case 'electronique': {
+        const etapes = [];
+        if (/\bsouris\b|mouse/.test(n)) {
+          if (!/gaming|sans fil|filaire|wireless/.test(n)) etapes.push(etape(
+            'C’est une souris gaming ou bureautique, sans fil ou filaire ?',
+            [variante('Gaming sans fil', 'gaming sans fil'),
+             variante('Gaming filaire', 'gaming filaire'),
+             variante('Bureautique sans fil', 'bureautique sans fil'),
+             variante('Bureautique filaire', 'bureautique filaire'), saisPas()]));
+          else etapes.push(etape('Avez-vous le récepteur USB et le câble ?',
+            [variante('Souris seule', '', nom),
+             variante('Avec récepteur / câble', 'avec recepteur usb cable'),
+             variante('Complète avec boîte', 'complet boite accessoires'), saisPas()]));
+        } else if (/iphone|smartphone|telephone|galaxy|pixel|redmi/.test(n)) {
+          if (!/\b(64|128|256|512)\s*(go|gb)\b|1\s*to/.test(n)) etapes.push(etape(
+            'Quelle est sa capacité de stockage ?',
+            ['64 Go', '128 Go', '256 Go', '512 Go'].map((x) => variante(x, x)).concat(saisPas())));
+          else if (!/ecran casse/.test(n)) etapes.push(etape(
+            'Comment sont l’écran et la batterie ?',
+            [etat('Écran intact, batterie correcte', 1),
+             recherche('Écran cassé', `${nom} ecran casse`, `${nom} écran cassé`),
+             etat('Batterie fatiguée', 0.8), saisPas()]));
+        } else if (/ps5|ps4|xbox|switch|console|playstation/.test(n)) {
+          etapes.push(etape('C’est la console seule, ou avec manette et boîte ?',
+            [variante('Console seule', 'console seule'),
+             variante('Avec manette', 'avec manette'),
+             variante('Complète avec boîte', 'complet boite manette'), saisPas()]));
+        } else if (/casque|ecouteurs|airpods/.test(n)) {
+          etapes.push(etape('Avez-vous le boîtier ou le chargeur avec ?',
+            [variante('Casque / écouteurs seuls', '', nom),
+             variante('Avec boîtier / chargeur', 'avec boitier chargeur'),
+             variante('Complet avec boîte', 'complet boite'), saisPas()]));
+        } else if (/television|\btv\b|ecran|moniteur/.test(n)
+            && !/\b(24|27|32|43|50|55|65|75)\s*(pouces|")/.test(n)) {
+          etapes.push(etape('Quelle est la taille de l’écran ?',
+            ['24 pouces', '27 pouces', '32 pouces', '43 pouces', '55 pouces']
+              .map((x) => variante(x, x)).concat(saisPas())));
+        } else if (/appareil photo|camera|objectif/.test(n)) {
+          etapes.push(etape('C’est le boîtier seul, ou avec un objectif ?',
+            [variante('Boîtier seul', 'boitier seul'),
+             variante('Avec objectif', 'avec objectif'),
+             variante('Kit complet', 'kit complet'), saisPas()]));
+        } else if (/clavier/.test(n) && !/gaming|mecanique|sans fil|filaire/.test(n)) {
+          etapes.push(etape('C’est un clavier gaming mécanique ou bureautique ?',
+            [variante('Gaming mécanique', 'gaming mecanique'),
+             variante('Bureautique sans fil', 'bureautique sans fil'),
+             variante('Bureautique filaire', 'bureautique filaire'), saisPas()]));
+        }
+        etapes.push(etatElectronique());
+        return etapes;
+      }
+      case 'electromenager':
+        return [etape('Fonctionne-t-il correctement ?',
+            [etat('Oui, sans souci', 1),
+             etat('Bruit, fuite ou petit souci', 0.65),
+             etat('Ne fonctionne plus', 0.3), saisPas()]),
+          completAccessoires('ses accessoires d’origine')];
+      case 'velo': {
+        const etapes = [];
+        if (!/electrique|classique|musculaire/.test(n)) etapes.push(etape(
+          'C’est électrique ou classique ?',
+          [variante('Électrique', 'electrique'),
+           variante('Classique, sans moteur', '', nom), saisPas()]));
+        etapes.push(etape('Roule-t-il en l’état ?',
+          [etat('Oui, prêt à rouler', 1),
+           etat('Petite révision à prévoir (pneus, freins)', 0.8),
+           etat('À réparer avant de rouler', 0.55), saisPas()]));
+        if (/electrique/.test(n)) etapes.push(etape('La batterie tient-elle encore bien la charge ?',
+          [etat('Batterie en bon état', 1), etat('Batterie fatiguée', 0.7), saisPas()]));
+        return etapes;
+      }
+      case 'vetement': {
+        const etapes = [etape('Comment est-il ?',
+          [etat('Neuf avec étiquette', 1.15), etat('Très bon état', 1),
+           etat('Usure visible', 0.75), etat('Taches ou trous', 0.45), saisPas()])];
+        if (!/taille\s*(xs|s|m|l|xl|xxl|\d{2})\b/.test(n)) etapes.push(etape(
+          'Quelle est sa taille ?',
+          ['XS', 'S', 'M', 'L', 'XL'].map((x) => variante('Taille ' + x, 'taille ' + x)).concat(saisPas())));
+        return etapes;
+      }
+      case 'chaussures': {
+        const etapes = [etape('Comment sont-elles ?',
+          [etat('Comme neuves', 1.1), etat('Bon état', 1),
+           etat('Semelles usées', 0.65), etat('Abîmées', 0.45), saisPas()])];
+        if (!/\b(3[6-9]|4[0-7])\b/.test(n)) etapes.push(etape('Quelle est la pointure ?',
+          ['38', '40', '42', '44', '46'].map((x) => variante('Pointure ' + x, x)).concat(saisPas())));
+        return etapes;
+      }
+      case 'sac':
+        return [etape('Comment est-il ?',
+            [etat('Très bon état, coins propres', 1.1), etat('Bon état', 1),
+             etat('Coins ou anses usés', 0.7), etat('Abîmé', 0.5), saisPas()]),
+          etape('Avez-vous la housse, la boîte ou la facture ?',
+            [variante('Avec housse / boîte / facture', 'avec housse boite facture'),
+             variante('Sac seul', '', nom), saisPas()])];
+      case 'instrument':
+        return [etape('Comment est-il ?',
+            [etat('Très bon état, prêt à jouer', 1.05), etat('Bon état', 1),
+             etat('À régler ou petites réparations', 0.7),
+             etat('Abîmé', 0.5), saisPas()]),
+          completAccessoires('son étui et ses accessoires')];
+      case 'puericulture':
+        return [etape('Comment est-il ?',
+            [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
+             etat('Tissus tachés ou usés', 0.65),
+             etat('Une fonction ne marche plus', 0.5), saisPas()]),
+          completAccessoires('tous ses accessoires')];
+      case 'jouet':
+        return [etape('Est-il complet ?',
+          [variante('Complet, avec boîte et notice', 'complet boite notice'),
+           variante('Complet, sans boîte', 'complet'),
+           etat('Il manque des pièces', 0.6), saisPas()])];
+      case 'livre':
+        return [etape('Comment est-il ?',
+          [etat('Comme neuf', 1.1), etat('Bon état', 1),
+           etat('Couverture ou pages abîmées', 0.6), saisPas()])];
+      case 'sport':
+        return [etape('Comment est-il ?',
+            [etat('Très bon état, prêt à utiliser', 1.05), etat('Bon état', 1),
+             etat('Usure visible', 0.7), etat('À réparer', 0.5), saisPas()]),
+          completAccessoires('ses accessoires')];
+      case 'outillage':
+        return [etape('Fonctionne-t-il correctement ?',
+            [etat('Oui, sans souci', 1), etat('Petit souci', 0.7),
+             etat('Ne fonctionne plus', 0.35), saisPas()]),
+          completAccessoires('sa batterie, son chargeur ou ses accessoires')];
+      case 'montre-bijou':
+        return [etape('Comment est-elle ?',
+            [etat('Très bon état', 1.05), etat('Bon état', 1),
+             etat('Rayures ou usure visible', 0.7),
+             etat('Ne fonctionne plus / abîmée', 0.45), saisPas()]),
+          etape('Avez-vous la boîte ou les papiers ?',
+            [variante('Avec boîte / papiers', 'avec boite papiers'),
+             variante('Sans boîte ni papiers', '', nom), saisPas()])];
+      case 'art-deco': {
+        if (/lampe|lampadaire|lustre/.test(n)) return [etape('S’allume-t-elle ?',
+            [etat('Oui, elle s’allume', 1),
+             etat('Ne s’allume pas', 0.5), saisPas()]),
+          etape('Comment est-elle, par ailleurs ?',
+            [etat('Très bon état', 1), etat('Petites traces', 0.8),
+             etat('Abîmée ou incomplète', 0.55), saisPas()])];
+        return [etape('Comment est-il ?',
+          [etat('Très bon état, sans défaut', 1.1), etat('Bon état', 1),
+           etat('Petit défaut (fêlure, cadre, tache)', 0.65),
+           etat('Abîmé', 0.45), saisPas()])];
+      }
+      default:
+        return [etape('Comment est-il, dans l’ensemble ?',
+            [etat('Très bon état', 1.05), etat('Bon état', 1),
+             etat('Traces d’usage', 0.8),
+             etat('Abîmé ou incomplet', 0.55), saisPas()]),
+          completAccessoires()];
+    }
   };
-  const classes = propres.map((nom, i) => ({ nom, score: scorer(nom, i) }))
-    .sort((x, y) => y.score - x.score);
-  const meilleur = classes[0];
-  const tokensMeilleur = new Set(tokensDe(meilleur.nom).filter(w => w.length >= 3));
-  const accord = propres.filter(nom =>
-    tokensDe(nom).filter(w => tokensMeilleur.has(w)).length >= Math.min(2, tokensMeilleur.size)).length;
-  const marge = meilleur.score - (classes[1]?.score ?? -99);
-  const niveau = accord >= 4 && meilleur.score >= 14 && marge >= 3 ? 'sur'
-    : accord >= 2 && marge >= 1 ? 'probable' : 'hesitant';
-  const alternatives = [];
-  for (const c of classes) {
-    // Alternatives vraiment différentes : code modèle / variante, pas
-    // trois fois le même nom avec un mot en plus.
-    const cle = tokensDe(c.nom).filter(w => /\d/.test(w)
-      || /^(pro|max|ultra|plus|mini|se|xl|slim|digital|oled)$/.test(w)).join(' ')
-      || tokensDe(c.nom).slice(0, 3).join(' ');
-    if (!alternatives.some(a => tokensDe(a.nom).slice(0, 3).join(' ') === cle))
-      alternatives.push({ nom: c.nom, requete: c.nom });
-    if (alternatives.length >= 4) break;
+
+  // Enchaînement des étapes : chaque réponse mène à la suivante,
+  // la dernière lance le prix. « Prix directement » dès la première.
+  const chaîner = (etapes) => {
+    for (let i = etapes.length - 1; i >= 0; i--) {
+      etapes[i].etape = i + 1;
+      etapes[i].total = etapes.length;
+      etapes[i].choix = etapes[i].choix.map((c) => ({ ...c,
+        suite: i + 1 < etapes.length ? etapes[i + 1] : null }));
+      if (i === 0) etapes[i].choix.push(direct);
+    }
+    return etapes[0];
+  };
+
+  // Ambiguïté complet / pièce seule d'abord (le prix n'a rien à
+  // voir), puis les questions de la famille pour l'objet complet.
+  const ambiguite = ambiguitePhoto(id);
+  if (ambiguite) {
+    const suite = chaîner(construireEtapes());
+    ambiguite.famille = famille;
+    ambiguite.vu = vu;
+    ambiguite.choix = ambiguite.choix.map((c, i) =>
+      i === 1 ? c : { ...c, suite });
+    return ambiguite;
   }
-  return { nom: meilleur.nom, requete: meilleur.nom, niveau, alternatives,
-    avertissement: niveau === 'sur'
-      ? 'Identification nette d’après votre photo.'
-      : 'Identifié d’après votre photo. Si ce n’est pas le bon modèle, touchez une autre proposition ou écrivez son nom.' };
-}
-async function fichierEnBase64(fichier) {
-  const buf = new Uint8Array(await fichier.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < buf.length; i += 0x8000)
-    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-// Photo réduite avant envoi : plus rapide, identification aussi bonne.
-async function preparerPhoto(fichier, recadrerCentre = false) {
-  try {
-    if (!recadrerCentre && (!fichier || fichier.size < 900000)) return fichier;
-    const bitmap = await createImageBitmap(fichier);
-    // Recadrage central (72 %) : l'objet est presque toujours au centre,
-    // ça enlève le fond qui perturbe l'identification.
-    const sx = recadrerCentre ? bitmap.width * 0.14 : 0;
-    const sy = recadrerCentre ? bitmap.height * 0.14 : 0;
-    const sw = recadrerCentre ? bitmap.width * 0.72 : bitmap.width;
-    const sh = recadrerCentre ? bitmap.height * 0.72 : bitmap.height;
-    const echelle = Math.min(1, 1200 / Math.max(sw, sh));
-    if (!recadrerCentre && echelle >= 1 && fichier.size < 2500000) return fichier;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(sw * echelle));
-    canvas.height = Math.max(1, Math.round(sh * echelle));
-    const ctx = canvas.getContext('2d');
-    try { ctx.filter = 'contrast(1.06) saturate(1.05)'; } catch {}
-    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.82));
-    return blob && (recadrerCentre || blob.size < fichier.size)
-      ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : fichier;
-  } catch { return fichier; }
-}
-async function titresPhoto(fichier) {
-  if (window.SearcheePhotoNative) {
-    const r = await window.SearcheePho
+  // Ordinateur fermé photographié par le dessus : complet ou capot ?
+  if (famille === 'electronique'
+      && /ordinateur|macbook|pc portable|laptop|notebook|imac/.test(n)
+      && (/capot|coque|ferme|closed|dessus|superieur/.test(tout) || id?.niveau !== 'sur')) {
+    const suite = chaîner([etatElectronique()]);
+    return { famille, vu, etape: 1, total: 2,
+      question: 'Sur votre photo, on voit surtout le dessus : s’agit-il de l’ordinateur complet fermé, ou seulement le capot / la coque ?',
+      aide: 'Fermé, on ne voit que le c
