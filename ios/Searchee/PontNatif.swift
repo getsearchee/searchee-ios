@@ -282,9 +282,9 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
             url: cible, delaiMs: action == "offre" ? 25000 : 15000,
             script: script,
             satisfait: { resultat in
-                if action == "offre" {
-                    return resultat["enCours"] as? Bool != true
-                        && !resultat.isEmpty
+                if action == "offre",
+                   let enCours = resultat["enCours"] as? Bool, enCours {
+                    return false
                 }
                 return !resultat.isEmpty
             }
