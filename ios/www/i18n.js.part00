@@ -207,7 +207,7 @@
     heuresCalmesDebut: '', heuresCalmesFin: '', affichage: 'grille',
     taillePhotos: 'normale', texteGrand: false, contrasteRenforce: false,
     animationsReduites: false, boutonsGrands: false, lectureSimplifiee: false,
-    // 4.9.23 : tailles préférées (vêtements / chaussures), appliquées
+    // 4.9.24 : tailles préférées (vêtements / chaussures), appliquées
     // par défaut sur ces recherches ; vide = toutes les tailles.
     taillesPreferees: [], pointuresPreferees: [] };
   function reglages() {

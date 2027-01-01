@@ -237,7 +237,7 @@ const LIBELLES_STATUT = { achat_en_cours: 'Achat en cours', reserve: 'Réservé'
 // seulement sur la sélection (pas de surcharge sur toutes les cartes).
 function etiquetteAffaire(a, etiquette) {
   const habituel = dernier?.prixHabituel;
-  if (!etiquette || !habituel || a.prix == null || a.hs || a.statutAchat
+  if (!etiquette || !habituel || a.prix == null || a.hs || a.statutAchat || !a.photo || ['Marktplaats','Kleinanzeigen','Subito','2dehands','2ememain'].includes(a.plateforme)
       || a.stock === 'Rupture de stock') return '';
   const ecart = Math.round((1 - a.prix / habituel) * 100);
   if (ecart < 5) return '';
@@ -302,7 +302,7 @@ function carte(a, etiquette, rang = 99) {
     a.incluseAussi ? `<span>Incluse aussi : ${esc(a.incluseAussi)}</span>` : '',
     a.etat ? `<span>${esc(a.etat)}</span>` : '',
     ...(() => {
-      // 4.9.23 : taille/pointure lue dans l'annonce, affichée telle
+      // 4.9.24 : taille/pointure lue dans l'annonce, affichée telle
       // quelle ; si un filtre taille ou les tailles préférées sont
       // actifs et que l'annonce ne précise rien, on le dit sobrement.
       const cat = window.SearcheeMoteur?.categorieTaille?.(dernier?.recherche || '');
@@ -781,7 +781,7 @@ function appliquerFiltres(liste) {
         return !vals.length || vals.includes(v);
       return vals.includes(v);
     }))
-    // 4.9.23 : tailles préférées des Paramètres, appliquées par
+    // 4.9.24 : tailles préférées des Paramètres, appliquées par
     // défaut sur les recherches vêtements/chaussures, sauf si
     // l'utilisateur choisit autre chose (ou « Toutes ») dans les filtres.
     .filter(a => {
@@ -829,7 +829,7 @@ function categoriesFiltrees() {
 function selectionDepuis(annonces) {
   if (modeNeuf) {
     const dispo = annonces.filter(a => a.prix != null && a.stock !== 'Rupture de stock' && !a.hs && !a.tropCher && !a.prixSuspectVerifie)
-      .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+      .sort((x,y)=>((x.paysCode&&x.paysCode!=='FR'?2:0)+(x.photo?0:1))-((y.paysCode&&y.paysCode!=='FR'?2:0)+(y.photo?0:1))||(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
     const choix = [], vues = new Set();
     const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
     ajouter('Le moins cher', dispo[0]);
@@ -838,8 +838,10 @@ function selectionDepuis(annonces) {
     ajouter('Bonne affaire', dispo.find(a => a.prix > (dispo[0]?.prix ?? 0)));
     return choix.slice(0,3);
   }
+  const ETR = ['Marktplaats','Kleinanzeigen','Subito','OLX Portugal','CustoJusto','willhaben','Tori','DoneDeal','2dehands','2ememain'];
+  const rang = a => (ETR.includes(a.plateforme) ? 2 : 0) + (a.photo ? 0 : 1);
   const dispo = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock' && a.prix != null && !a.hs && !a.prixSuspectVerifie)
-    .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+    .sort((x,y)=>rang(x)-rang(y)||(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
   const serieuses = dispo.filter(a => dernier.mefianceSous == null || a.prix >= dernier.mefianceSous);
   const choix = [], vues = new Set();
   const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
@@ -896,8 +898,8 @@ function rendrePrincipal(annonces) {
   // Modèle exact : le moins cher de tous les sites et pays en premier,
   // les autres offres exactes en une ligne, Voir tout déplie la grille.
   return (voirToutPrincipal
-    ? `<div class="grille">${annonces.map((a, i) => carte(a, i === 0 ? 'Le moins cher — tous sites, tous pays' : null, i)).join('')}</div>`
-    : ligneOffres(annonces, 'Le moins cher — tous sites, tous pays'))
+    ? `<div class="grille">${annonces.map((a, i) => carte(a, i === 0 ? 'La meilleure offre d’abord' : null, i)).join('')}</div>`
+    : ligneOffres(annonces, 'La meilleure offre d’abord'))
     + (annonces.length > 2
       ? `<button type="button" class="btn-voir-tout" data-voir-tout aria-expanded="${voirToutPrincipal}">${voirToutPrincipal ? 'Réduire' : `Voir tout (${annonces.length} offres)`}</button>`
       : '');
@@ -1531,12 +1533,4 @@ function questionPhoto(id) {
              etat('Une fonction ne marche plus', 0.5), saisPas()]),
           completAccessoires('tous ses accessoires')];
       case 'jouet':
-        return [etape('Est-il complet ?',
-          [variante('Complet, avec boîte et notice', 'complet boite notice'),
-           variante('Complet, sans boîte', 'complet'),
-           etat('Il manque des pièces', 0.6), saisPas()])];
-      case 'livre':
-        return [etape('Comment est-il ?',
-          [etat('Comme neuf', 1.1), etat('Bon état', 1),
-           etat('Couverture ou pages abîmées', 0.6), saisPas()])];
-   
+        return 
