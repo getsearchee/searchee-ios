@@ -3302,36 +3302,14 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
           data-tuile-secours="https://tile.openstreetmap.org/${zoom}/${x}/${ty}.png"
           style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
       }
-    let points = '', poses = 0;
-    liste.forEach((it, i) => {
-      if (it.latitude == null || it.longitude == null) return;
-      const m = projCarte(Number(it.latitude), Number(it.longitude), zoom);
-      const px = (m.x - gauche) / 3 * 100, py = (m.y - haut) / 2 * 100;
-      if (px < -4 || px > 104 || py < -6 || py > 106) return;
-      poses++;
-      const genre = filtreCarte === 'favoris' ? 'favori'
-        : it.type === 'magasin' ? 'magasin' : 'vide-grenier';
-      points += `<button type="button" class="carte-point ${genre}"
-        data-carte-point="${i}" style="left:${px}%;top:${py}%"
-        title="${esc(it.titre)}" aria-label="Voir la fiche : ${esc(it.titre)}">
-        <span aria-hidden="true"></span></button>`;
-    });
-    const moi = projCarte(centre.latitude, centre.longitude, zoom);
-    const mx = (moi.x - gauche) / 3 * 100, my = (moi.y - haut) / 2 * 100;
-    const pointMoi = (centreReel && mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
-      ? `<span class="carte-point-moi" style="left:${mx}%;top:${my}%"
-          title="Vous" aria-hidden="true"></span>` : '';
-    const sansPosition = liste.filter((it) =>
-      it.latitude == null || it.longitude == null).length;
     return `<div class="carte-zone carte-osm" data-carte-osm>
-      <div class="carte-tuiles">${tuiles}</div>${pointMoi}${points}
+      <div class="carte-tuiles">${tuiles}</div>
       <div class="carte-zoom" role="group" aria-label="Zoom de la carte">
         <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
         <button type="button" data-carte-zoom="-1" aria-label="Dézoomer">−</button>
       </div>
       <span class="carte-attribution">© Esri, HERE, Garmin, © OpenStreetMap contributors</span>
-      <span class="carte-points-compte">${centreReel ? `${poses} point(s) sur la carte` : 'Écrivez votre ville ou touchez « Ma position »'}${
-        sansPosition ? ` · ${sansPosition} sans position précise (dans la liste)` : ''}</span>
+      <span class="carte-points-compte">${centreReel ? 'Magasins et vide-greniers dans la liste ci-dessous' : 'Écrivez votre ville ou touchez « Ma position »'}</span>
     </div>`;
   }
   /* Géocodage doux des vide-greniers/favoris sans coordonnées

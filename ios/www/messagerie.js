@@ -452,6 +452,8 @@
       <div class="msg-app">
       <header class="msg-top">
         <h2>Mes messages</h2>
+        <button type="button" class="msg-icone-btn" data-msg-fermer-panneau
+          aria-label="Fermer la messagerie" title="Fermer">✕</button>
         <button type="button" class="msg-icone-btn" data-msg-rafraichir
           aria-label="Rafraîchir les conversations" title="Rafraîchir">↻</button>
       </header>
@@ -477,8 +479,8 @@
           <div class="msg-fil-personne" data-msg-personne></div>
           <button type="button" class="msg-icone-btn" data-msg-officiel
             aria-label="Ouvrir la messagerie officielle" title="Messagerie officielle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4L10 14M9 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></button>
-          <button type="button" class="msg-icone-btn" data-msg-fermer hidden
-            aria-label="Fermer Searchee AI" title="Fermer">✕</button>
+          <button type="button" class="msg-icone-btn" data-msg-fermer
+            aria-label="Fermer la messagerie" title="Fermer">✕</button>
         </div>
         <div data-msg-annonce></div>
         <div class="msg-messages" data-msg-messages></div>
@@ -1075,9 +1077,17 @@
     $('[data-msg-recherche]').addEventListener('input', (ev) => {
       recherche = ev.target.value.trim(); peindreListe();
     });
-    $('[data-msg-fermer]').addEventListener('click', () => {
+    const fermerMessagerie = () => {
       arreterLecture();
-      document.querySelector('.msg-panneau')?.remove();
+      const panneau = zone.closest('.msg-panneau')
+        || document.querySelector('.msg-panneau');
+      if (panneau) panneau.remove();
+      else document.querySelector('[data-accueil]')?.click();
+    };
+    $('[data-msg-fermer]').addEventListener('click', fermerMessagerie);
+    $('[data-msg-fermer-panneau]').addEventListener('click', fermerMessagerie);
+    zone.closest('.msg-panneau')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') fermerMessagerie();
     });
     $('[data-msg-retour]').addEventListener('click', () => {
       arreterLecture();
