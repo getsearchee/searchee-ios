@@ -310,3 +310,8 @@ textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 .taille-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:2.6rem;min-height:2.4rem;padding:.35rem .7rem;border:var(--filet);border-radius:999px;font-weight:600}
 .taille-chip input:checked+span{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .taille-chip input:focus-visible+span{box-shadow:0 0 0 3px rgb(var(--accent-rgb)/.35)}
+
+/* 4.9.24 : bouton photo compact, ne recouvre plus les cartes ; badges sans chevauchement */
+.btn-photo{bottom:5.5rem;padding:.7rem 1rem;font-size:.9rem}
+.badge-pays{top:.5rem}.badge-neuf+.badge-pays{top:2.6rem}
+main{padding-bottom:7rem}

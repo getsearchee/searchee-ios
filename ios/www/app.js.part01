@@ -1,4 +1,6 @@
-etape('Comment est-il ?',
+i et ses accessoires')];
+      case 'puericulture':
+        return [etape('Comment est-il ?',
             [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
              etat('Tissus tachés ou usés', 0.65),
              etat('Une fonction ne marche plus', 0.5), saisPas()]),
@@ -1698,5 +1700,4 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
      Searchee, plus d'iframe Google) : chaque magasin / vide-grenier /
      favori géolocalisé est un point, toucher un point ouvre sa fiche
      ici, dans l'appli. Aucun lien agenda. */
-  const projCarte = (lat, lon, zoom) => {
-    const n = 2 ** zoom, rad = lat * Math.PI / 1
+  const projCarte = (l

@@ -1,4 +1,4 @@
-ees.length };
+.length, sourcesBloquees: web.bloquees.length };
   cacheAvis.set(cle, res);
   return res;
 }

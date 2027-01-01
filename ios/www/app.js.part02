@@ -1,4 +1,5 @@
-80;
+at, lon, zoom) => {
+    const n = 2 ** zoom, rad = lat * Math.PI / 180;
     return { x: (lon + 180) / 360 * n,
       y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n };
   };

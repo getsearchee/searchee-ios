@@ -861,10 +861,10 @@ function ligneOffres(liste, etiquetteMoinsCher) {
   if (!liste.length) return '';
   const [moinsCher, ...autres] = liste;
   const etiquette = (moinsCher.hs || moinsCher.prixSuspectVerifie || moinsCher.statutAchat || moinsCher.stock === 'Rupture de stock') ? null : etiquetteMoinsCher;
-  return `<div class="moins-cher">${carte(moinsCher, etiquette, 0)}</div>`
-    + (autres.length
+  return `<div class="grille">${carte(moinsCher, etiquette, 0)}${autres.slice(0,2).map((a,i)=>carte(a,null,i+1)).join('')}</div>`
+    + (autres.length > 2
       ? `<div class="rangee-offres" aria-label="Autres offres, de la moins chère à la plus chère">`
-        + autres.map((a, i) => carte(a, null, i + 1)).join('') + '</div>'
+        + autres.slice(2).map((a, i) => carte(a, null, i + 3)).join('') + '</div>'
       : '');
 }
 function rendrePrincipal(annonces) {
@@ -1529,6 +1529,4 @@ function questionPhoto(id) {
             [etat('Très bon état, prêt à jouer', 1.05), etat('Bon état', 1),
              etat('À régler ou petites réparations', 0.7),
              etat('Abîmé', 0.5), saisPas()]),
-          completAccessoires('son étui et ses accessoires')];
-      case 'puericulture':
-        return [
+          completAccessoires('son étu

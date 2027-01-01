@@ -371,8 +371,7 @@ async function rechercherNeuf(q, { sites = null, prixMax = null, sansCache = fal
   // 1.5.0 : catégories intelligentes aussi en neuf (imprimante d'abord,
   // cartouches/papier/accessoires en dessous, rien supprimé).
   const triNeuf = trierEnCategories(offres, q, analyserRequete(q), 'neuf');
-  const trierNeuf = (liste) => liste.sort((a, b) => (a.stock === 'Rupture de stock') - (b.stock === 'Rupture de stock')
-    || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9));
+  const trierNeuf = (liste) => liste.sort((a, b) => (a.stock === 'Rupture de stock') - (b.stock === 'Rupture de stock') || rangAffichage(a) - rangAffichage(b) || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9));
   offres = trierNeuf(triNeuf.principal);
   triNeuf.categories.forEach(c => trierNeuf(c.annonces));
   annoterAttributs(offres, q);
@@ -1481,4 +1480,4 @@ async function chercherAvisModele(modele) {
   avis.sort((x, y) => x.priorite - y.priorite);
   const res = { avis: avis.slice(0, 4),
     statut: web.sources.length ? 'lu' : 'bloque',
-    sourcesLues: web.sources.length, sourcesBloquees: web.bloqu
+    sourcesLues: web.sources
