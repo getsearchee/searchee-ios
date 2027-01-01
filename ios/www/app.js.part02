@@ -1,4 +1,8 @@
-
+ * fond[2]) / 255;
+    const sombre = lumFond < 0.45;
+    // sepia ramène la carte vers une base chaude (~35°), puis on
+    // tourne vers la teinte de l'accent ; sombre = inversion douce.
+    const rotation = Math.round((teinte - 35 + 360) % 360);
     return sombre
       ? `invert(.88) hue-rotate(${180 + rotation}deg) saturate(1.25) brightness(.92) contrast(1.02)`
       : `grayscale(.28) sepia(.5) hue-rotate(${rotation}deg) saturate(1.45) brightness(1.02) contrast(1.01)`;
@@ -59,10 +63,9 @@
       for (let tx = Math.floor(gauche); tx < gauche + 3; tx++) {
         const n = 2 ** zoom, x = ((tx % n) + n) % n;
         if (ty < 0 || ty >= n) continue;
-        const sous = 'abcd'[(x + ty) % 4];
         tuiles += `<img class="carte-tuile" alt="" draggable="false"
-          src="https://${sous}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
-          onerror="this.onerror=null;this.src='https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}'"
+          src="https://basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
+          data-tuile-secours="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}"
           style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
       }
     let points = '', poses = 0;
@@ -159,7 +162,7 @@
       return it.horaires ? `<span class="carte-ouvert">${esc(it.horaires)}</span>` : '';
     };
     const visuel = (it, grand) => it.image
-      ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">`
+      ? `<img src="${esc(it.image)}" alt="" loading="lazy" data-img-optionnelle="1">`
       : `<span class="carte-item-icone${grand ? ' grand' : ''}" aria-hidden="true">${it.type === 'magasin' ? ICONES_CARTE.pin : ICONES_CARTE.videGrenier}</span>`;
     const itemHtml = (it, i) => `<article class="carte-item" data-carte-item="${i}"
       tabindex="0" role="button" aria-label="Voir la fiche : ${esc(it.titre)}">

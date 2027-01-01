@@ -965,6 +965,11 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     rendreCarte(); chargerCarte();
   };
   window.SearcheeOuvrirCarte = ouvrirCarte;
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img?.dataset?.tuileSecours) { img.src = img.dataset.tuileSecours; delete img.dataset.tuileSecours; }
+    else if (img?.dataset?.imgOptionnelle) img.remove();
+  }, true);
   document.querySelector('#btn-carte')?.addEventListener('click', ouvrirCarte);
   const lancer = (q) => {
     fermer();
@@ -1696,8 +1701,4 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
       else teinte = 60 * ((r - g) / d + 4);
     }
     teinte = (teinte + 360) % 360;
-    const lumFond = (0.2126 * fond[0] + 0.7152 * fond[1] + 0.0722 * fond[2]) / 255;
-    const sombre = lumFond < 0.45;
-    // sepia ramène la carte vers une base chaude (~35°), puis on
-    // tourne vers la teinte de l'accent ; sombre = inversion douce.
-    const rotation = Math.round((teinte - 35 + 360) % 360);
+    const lumFond = (0.2126 * fond[0] + 0.7152 * fond[1] + 0.0722
