@@ -17,7 +17,7 @@
    ItZzz (créateur) a l'accès complet gratuit par sa clé admin. */
 (() => {
   'use strict';
-  const VERSION = '4.9.26';
+  const VERSION = '4.9.27';
   const CLE = 'searchee-plus';
   const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };

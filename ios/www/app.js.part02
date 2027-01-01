@@ -57,7 +57,7 @@
     }
     const { zoom } = vueCarte;
     const c = projCarte(vueCarte.lat, vueCarte.lon, zoom);
-    /* 4.9.26 : tuiles carrées de 256 px, jamais étirées. Avant, une
+    /* 4.9.27 : tuiles carrées de 256 px, jamais étirées. Avant, une
        grille fixe 3x2 était forcée en % de la zone : sur écran large
        chaque tuile devenait très large et basse, carte écrasée.
        On génère assez de tuiles pour couvrir la largeur réelle. */

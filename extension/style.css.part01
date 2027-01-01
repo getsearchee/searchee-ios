@@ -1,0 +1,318 @@
+t:2.625rem;display:flex;align-items:center;gap:.45rem;border-radius:999px;border:1px solid var(--accent);background:var(--surface);color:var(--text);padding:0 .9rem;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.btn-searchee-ai-accueil svg{width:1.2rem;height:1.2rem;color:var(--accent)}
+.btn-searchee-ai-accueil:hover{color:var(--accent)}
+@media(max-width:560px){.accueil-actions-droite{right:.6rem}.btn-searchee-ai-accueil{padding:0 .7rem}.btn-searchee-ai-accueil span{display:none}.btn-searchee-ai-accueil::after{content:"IA";font-weight:800;color:var(--accent)}}
+
+/* 4.2.9 : tutoriel — Suivant jamais caché en bas : boîte limitée
+   à l'écran (zone sûre), défilement interne, actions collées en bas. */
+.tutoriel-boite{max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+.tutoriel-actions{position:sticky;bottom:0;background:var(--surface);padding:12px 0 calc(4px + env(safe-area-inset-bottom));margin-top:8px;z-index:2}
+@media(max-height:640px){.tutoriel-appli{display:none}.tutoriel-icone{width:60px;height:60px;margin-bottom:8px}.tutoriel-boite{padding-top:20px}}
+
+/* 4.3.2 : recherches récentes supprimables + total panier bien visible */
+.recentes-entete{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.btn-effacer-recentes{flex:0 0 auto;border:1px solid var(--border);border-radius:999px;padding:.45rem .95rem;color:var(--dim);background:transparent;font:inherit;font-weight:700;cursor:pointer}
+.btn-effacer-recentes:hover{color:var(--bad);border-color:var(--bad)}
+.btn-effacer-recentes[hidden]{display:none}
+.recente{gap:.35rem}
+.recente .recente-relancer{flex:1 1 auto;min-width:0}
+.recente-texte{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recente .recente-supprimer{flex:0 0 auto;width:2.5rem;height:2.5rem;display:grid;place-items:center;border:1px solid var(--border);border-radius:50%;background:var(--surface2,var(--surface));color:var(--dim);font-size:1rem;line-height:1;cursor:pointer}
+.recente .recente-supprimer:hover{color:var(--bad);border-color:var(--bad)}
+.panier-total{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1rem 0 0;padding:1rem 1.15rem;border:1.5px solid var(--accent);border-radius:16px;background:var(--surface);box-shadow:0 12px 30px rgb(0 0 0/.22)}
+.panier-total[hidden]{display:none}
+.panier-total-libelle{display:flex;flex-direction:column;gap:.15rem;font-family:var(--font-display);font-size:1.25rem;font-weight:800}
+.panier-total-libelle small{font-family:inherit;font-size:.85rem;font-weight:600;color:var(--dim)}
+.panier-total-montant{font-family:var(--font-display);font-size:2rem;font-weight:800;color:var(--accent);white-space:nowrap}
+@media(max-width:640px){.panier-total-montant{font-size:1.65rem}.panier-total-libelle{font-size:1.1rem}}
+
+/* 4.3.7 logo IA accueil : vrai S serif droit + pastille IA,
+   boutons haut-droite égaux, jamais écrasés ni ovales. */
+.accueil-actions-droite>*{flex:0 0 auto}
+.btn-searchee-ai-accueil{position:relative;white-space:nowrap}
+.logo-ia-s{font-family:var(--font-display,"Playfair Display",Georgia,serif);
+  font-size:1.45rem;font-weight:700;line-height:1;color:var(--accent)}
+.logo-ia-badge{font-size:.62rem;font-weight:800;letter-spacing:.04em;
+  color:var(--on-accent,#fff);background:var(--accent);
+  border-radius:999px;padding:.14rem .34rem;line-height:1}
+@media(max-width:560px){
+  .btn-searchee-ai-accueil .logo-ia-texte{display:none}
+  .btn-searchee-ai-accueil::after{content:none}
+  .btn-searchee-ai-accueil,.accueil-actions-droite .btn-codebarres-accueil{
+    height:2.625rem;min-width:2.625rem;justify-content:center;padding:0 .65rem}
+}
+
+/* 4.3.9 petit logo IA en haut : discret, à côté du code-barres. */
+.btn-searchee-ai-accueil{height:2.25rem;gap:.32rem;padding:0 .65rem;font-size:.78rem}
+.logo-ia-s{font-size:1.12rem}
+.logo-ia-badge{font-size:.54rem;padding:.1rem .28rem}
+@media(max-width:560px){
+  .btn-searchee-ai-accueil{height:2.25rem;min-width:2.25rem;padding:0 .5rem}
+}
+/* 4.3.9 correctif capture : cercle vide en haut à droite sur mobile
+   (thème rose) — l'ancienne règle max-560px masquait TOUS les span
+   du bouton IA, S et pastille compris. On les réaffiche, seul le
+   texte « Searchee AI » reste masqué sur petit écran. */
+.btn-searchee-ai-accueil .logo-ia-s{display:inline-block;color:var(--accent)}
+.btn-searchee-ai-accueil .logo-ia-badge{display:inline-block}
+@media(max-width:560px){
+  .btn-searchee-ai-accueil span.logo-ia-s{display:inline-block}
+  .btn-searchee-ai-accueil span.logo-ia-badge{display:inline-block}
+  .btn-searchee-ai-accueil span.logo-ia-texte{display:none}
+}
+
+/* 4.5.0 sobre, publiable : aplats, filets, aucun dégradé décoratif. */
+:root[data-mode="neuf"] body:not(.theme-personnalise){background:var(--bg)}
+.etapes-barre span{background:var(--accent)}
+.visionneuse-panier{background:var(--accent);box-shadow:none}
+.visionneuse-actions button.actif-liste{box-shadow:inset 0 0 0 2px #fff}
+.comparaison-marque{display:inline-block;font-family:"Playfair Display",Georgia,serif;
+  font-style:normal;font-weight:800;font-size:2.6rem;line-height:1;color:var(--accent)}
+
+/* 4.5.1 : Carte plein écran opaque (capture ItZzz : texte de
+   derrière coupé en haut du panneau). */
+.panneau-photo.panneau-carte-plein{inset:0;max-height:100dvh;height:100dvh;
+  border-radius:0;background:var(--bg);overflow-y:auto;text-align:left;
+  padding:calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom))}
+@media(min-width:640px){.panneau-photo.panneau-carte-plein{left:0;right:0;bottom:0;width:auto;border-radius:0}}
+
+/* 4.6.0 interface plus simple et pro : lecture, zones tactiles,
+   focus visible, aplats. Aucun effet décoratif ajouté. */
+.aide,.demande-aide{line-height:1.45;max-width:42rem}
+button,a,input,select,textarea,summary{outline-offset:3px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,
+textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
+.chip-site,.bouton-filtre,.demande-rapides button,.btn-liste-discret,
+.btn-mode-discret,.btn-tout-recocher{min-height:2.75rem}
+.chip-site{padding:.55rem .8rem}
+.filtres{gap:.65rem;align-items:end}
+.filtres label{display:grid;gap:.3rem;font-size:.86rem;font-weight:600}
+.filtres input,.filtres select{min-height:2.75rem;box-sizing:border-box}
+.demande-rapides{display:flex;flex-wrap:wrap;gap:.45rem}
+.demande-rapides button{border-radius:999px}
+.carte,.jour-carte,.panier-ligne{box-shadow:none}
+@media(max-width:560px){
+  .filtres{display:grid;grid-template-columns:1fr 1fr}
+  .filtres>*{min-width:0}
+  .demande-form{display:grid;grid-template-columns:1fr auto;gap:.5rem}
+  .demande-champ{min-width:0}
+}
+
+/* Serveur facultatif : coupe-circuit (fonction masquée tant qu'elle
+   est coupée côté serveur) et bandeau serveur avec croix cerclée.
+   Bandeau contenu dans l'écran : texte qui passe à la ligne sans
+   jamais être coupé ni décalé, bouton et croix toujours visibles. */
+.serveur-coupe{display:none!important}
+.banniere-serveur{position:sticky;top:0;z-index:9000;box-sizing:border-box;width:100%;max-width:100vw;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.5rem .8rem;padding:.6rem .8rem;background:var(--accent,#f97316);color:#111;font-weight:700;font-size:.95rem;line-height:1.35;text-align:center}
+.banniere-serveur-texte{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.banniere-serveur-action{flex:0 1 auto;max-width:100%;border:0;border-radius:999px;padding:.45rem 1rem;background:#111;color:#fff;font:inherit;font-weight:800;cursor:pointer;white-space:normal}
+.banniere-serveur-action:disabled{opacity:.55}
+.banniere-serveur-croix{flex:0 0 auto;width:2rem;height:2rem;border-radius:50%;
+  border:1px solid currentColor;background:transparent;color:inherit;
+  cursor:pointer;font-size:.85rem;line-height:1;display:grid;place-items:center}
+.banniere-serveur-croix:hover{opacity:.75}
+
+/* 4.8.7 Carte : Magasins / Vide-greniers / Favoris, fiche dans Searchee */
+.carte-item{cursor:pointer;text-align:left;width:100%;box-sizing:border-box}
+.carte-item-visuel{flex:0 0 auto;display:grid}
+.carte-item-visuel img{width:76px;height:76px;object-fit:cover;border-radius:14px}
+.carte-item-icone svg{width:30px;height:30px}
+.carte-favori-btn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--dim);display:grid;place-items:center;cursor:pointer}
+.carte-favori-btn svg{width:20px;height:20px}
+.carte-favori-btn.actif{color:#fff;background:var(--accent);border-color:var(--accent)}
+.carte-favori-btn.actif svg{fill:currentColor}
+.carte-ouvert{display:inline-block;margin-top:5px;font-size:.86rem;font-weight:650;color:var(--dim)}
+.carte-ouvert.oui{color:#2e9e5b}.carte-ouvert.non{color:#c0392b}
+.carte-fiche{display:grid;gap:12px;border:1px solid var(--border);border-radius:18px;padding:14px;background:var(--surface)}
+.carte-fiche-visuel{position:relative;border-radius:16px;overflow:hidden;background:var(--surface2);min-height:180px;display:grid;place-items:center}
+.carte-fiche-visuel img{width:100%;max-height:340px;object-fit:cover;display:block}
+.carte-fiche-visuel .carte-favori-btn{position:absolute;top:10px;right:10px}
+.carte-item-icone.grand{width:110px;height:110px;border-radius:24px}
+.carte-item-icone.grand svg{width:52px;height:52px}
+.carte-fiche-titre{font-size:1.35rem;margin:0;line-height:1.3}
+.carte-fiche-lignes{display:grid;gap:8px;margin:0}
+.carte-fiche-lignes div{display:flex;gap:12px;justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:7px}
+.carte-fiche-lignes dt{color:var(--dim);flex:0 0 auto}
+.carte-fiche-lignes dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+.carte-fiche-desc{color:var(--dim);line-height:1.55;margin:0;white-space:pre-line}
+.carte-fiche-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:480px){.carte-item-visuel img{width:60px;height:60px}}
+
+/* 4.9.1 Carte à points (tuiles OpenStreetMap, points cliquables) */
+.carte-osm{position:relative;height:min(68vh,640px);min-height:420px;overflow:hidden;background:var(--surface2);touch-action:pan-y;cursor:grab}
+.carte-osm:active{cursor:grabbing}
+.carte-tuiles{position:absolute;inset:0}
+/* 4.9.27 : tuile carrée fixe, jamais déformée (avant : 33%/50% étirés) */
+.carte-tuile{position:absolute;width:256px;height:256px;max-width:none;object-fit:none;user-select:none;-webkit-user-drag:none}
+.carte-point{position:absolute;z-index:3;width:28px;height:28px;margin:-26px 0 0 -14px;padding:0;border:0;background:none;cursor:pointer}
+.carte-point span{display:block;width:20px;height:20px;margin:0 auto;background:#e85d2a;border:2px solid #fff7ef;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 3px 10px rgb(0 0 0/.45)}
+.carte-point.vide-grenier span{background:#f5efe8;border-color:#e85d2a}
+.carte-point.favori span{background:#c62f4d;border-color:#fff7ef}
+.carte-point:hover span,.carte-point:focus-visible span{scale:1.25}
+.carte-point-moi{position:absolute;z-index:2;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#2f7de1;border:3px solid #fff;box-shadow:0 2px 8px rgb(0 0 0/.5)}
+.carte-zoom{position:absolute;z-index:4;top:12px;right:12px;display:grid;gap:6px}
+.carte-zoom button{width:38px;height:38px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:20px;line-height:1;cursor:pointer}
+.carte-attribution{position:absolute;z-index:4;right:8px;bottom:6px;font-size:.68rem;color:#333;background:rgb(255 255 255/.75);padding:1px 6px;border-radius:6px}
+.carte-points-compte{position:absolute;z-index:4;left:10px;bottom:8px;max-width:min(62%,430px);font-size:.82rem;line-height:1.35;font-weight:600;color:#f5efe8;background:rgb(13 11 9/.82);padding:6px 12px;border-radius:14px}
+.carte-zone-boutons{position:relative}
+.carte-sans-centre{display:grid;place-items:center;min-height:220px;padding:20px;text-align:center}
+@media(max-width:480px){.carte-osm{height:60vh;min-height:380px}.carte-points-compte{max-width:56%;font-size:.78rem}.carte-attribution{max-width:36%;text-align:right;font-size:.58rem;line-height:1.25}.carte-zone-boutons .carte-theme-bouton{bottom:54px}}
+.carte-zone-boutons .carte-theme-bouton{bottom:40px}
+
+/* ===== 4.9.5 : corrections interface (captures Thomas 31/12) ===== */
+/* 1. Configuration : titre et champ jamais coupés par Suivant/clavier.
+   Actions non collantes, panneau défilant depuis le haut, libellé
+   doublant le titre masqué, champs lisibles sans zoom. */
+.reglages-fond.config-premiere{align-items:flex-start;overflow-y:auto;
+  padding:calc(.75rem + env(safe-area-inset-top)) .75rem calc(.75rem + env(safe-area-inset-bottom))}
+.config-premiere .reglages-panneau{margin:0 auto;max-height:none;overflow:visible}
+.config-premiere .reglages-actions{position:static;background:transparent;
+  border-top:0;padding:0;margin-top:.4rem}
+.config-premiere .etape-titre{line-height:1.25;overflow-wrap:break-word}
+.config-premiere .etape-config{gap:.8rem}
+.config-premiere .etape-config[data-etape="2"] .champ-reglage>span,
+.config-premiere .etape-config[data-etape="3"] .champ-reglage>span,
+.config-premiere .etape-config[data-etape="4"] .champ-reglage>span,
+.config-premiere .etape-config[data-etape="5"] .champ-reglage>span,
+.config-premiere .etape-config[data-etape="7"] .champ-reglage:first-of-type>span{display:none}
+.config-premiere .champ-reglage input,.config-premiere .champ-reglage select{
+  font-size:16px;min-height:3.1rem;scroll-margin-bottom:6rem}
+.config-premiere .reglages-entete{margin-bottom:.8rem}
+.config-premiere .reglages-form{margin-top:.8rem;gap:.9rem}
+/* 2. Annonces du jour : rien sous le hamburger, contrôles en ligne
+   propre, case à cocher normale, compteur sur sa ligne. */
+.page-jour-resultats{padding-top:calc(4.6rem + env(safe-area-inset-top))}
+.page-jour{padding-top:calc(1rem + env(safe-area-inset-top))}
+.jour-resume{padding-left:.25rem;overflow-wrap:anywhere}
+.filtres.jour-filtres{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.filtres.jour-filtres .bouton-filtre{flex:1 1 10rem;justify-content:center;
+  min-height:2.9rem;white-space:normal;text-align:center}
+.filtres.jour-filtres label.jour-notif{display:flex;flex-direction:row;
+  align-items:center;gap:.55rem;flex:1 1 100%;min-height:2.9rem;
+  padding:.55rem 1rem;border-radius:999px}
+.filtres.jour-filtres label.jour-notif input{width:1.25rem;height:1.25rem;
+  min-height:0;flex:0 0 auto;margin:0;accent-color:var(--accent)}
+.filtres.jour-filtres #direct-compte{flex:1 1 100%}
+.jour-filtres-intelligents label{min-width:0}
+.demande-searchee{overflow:hidden}
+.demande-rapides button{max-width:100%;white-space:normal}
+/* Sections accueil (Panier/Enregistrés/Favoris) : titres jamais
+   coupés par le menu du bas ni par le hamburger au défilement. */
+.section-accueil{scroll-margin-top:calc(4.6rem + env(safe-area-inset-top));
+  scroll-margin-bottom:7rem}
+.section-accueil .titre-section{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.page-accueil{padding-bottom:7.5rem}
+/* 5. Bouton Clair/Sombre supprimé partout. */
+#btn-theme{display:none!important}
+/* Panneaux : au-dessus du menu latéral et de son fond. */
+.panneau-photo{z-index:95}
+.menu-hamburger{z-index:96}
+.menu-hamburger-fond{z-index:94}
+.btn-hamburger{z-index:93}
+@media(max-width:560px){
+  .filtres.jour-filtres{display:flex}
+  .jour-carte{margin-top:1.5rem}
+  .titre-jour{margin-top:4.5rem}
+  .listes-discretes{flex-wrap:wrap}
+  .btn-liste-discret{flex:1 1 30%;justify-content:center;white-space:nowrap}
+}
+
+/* ===== 4.9.12 : accueil mobile sans chevauchement (captures Thomas) ===== */
+.page-accueil{box-sizing:border-box;max-width:100%}
+#extras-affaire{position:relative;z-index:1;clear:both;box-sizing:border-box;
+  width:min(100%,44rem);overflow-wrap:anywhere}
+#extras-affaire h2,#extras-affaire p{overflow-wrap:anywhere}
+.ou-chercher-entete{flex-wrap:nowrap}
+.ou-chercher-entete h2{white-space:nowrap;flex:0 0 auto}
+.ou-chercher-entete .btn-tout-recocher{white-space:nowrap;flex:0 1 auto;min-width:0}
+.listes-discretes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
+.btn-liste-discret{min-width:0;justify-content:center;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.btn-liste-discret .icone-liste{flex:0 0 auto}
+.lien-extension-pc{box-sizing:border-box;max-width:100%;padding:0 .5rem}
+.btn-extension-pc{max-width:100%;white-space:normal;line-height:1.25;text-align:center}
+@media(max-width:560px){
+  .page-accueil{padding-top:calc(4.4rem + env(safe-area-inset-top))}
+  .page-accueil .titre-accueil{margin-top:.6rem}
+  .accueil-actions-droite{max-width:calc(100vw - 5.2rem)}
+  .btn-liste-discret{font-size:.82rem;padding:.55rem .25rem;gap:.3rem}
+  .ou-chercher-entete{gap:.5rem}
+  .ou-chercher-entete .btn-tout-recocher{font-size:.82rem;padding:.45rem .7rem}
+  #extras-affaire{margin:1rem auto;padding:1rem}
+}
+/* 4.9.12 bis : Enregistrés jamais chevauché, même petit écran / grande police */
+.listes-discretes{gap:.2rem;padding-left:.1rem;padding-right:.1rem}
+.btn-liste-discret{font-size:.8rem;letter-spacing:-.01em;padding:.55rem .15rem;gap:.25rem}
+.btn-liste-discret .icone-liste{width:1rem;height:1rem}
+.btn-liste-discret .compteur-liste{flex:0 0 auto;min-width:1.15rem;padding:.05rem .3rem}
+@media(max-width:380px){
+  .btn-liste-discret{font-size:.74rem;gap:.18rem}
+  .btn-liste-discret .icone-liste{width:.9rem;height:.9rem}
+}
+
+/* Menu : titre et sections (Navigation, Chercher autrement,
+   Mes listes, Compte et réglages) en italique couleur du thème ;
+   entrées en blanc lisible adapté au thème (var(--text) : blanc
+   en sombre, foncé en clair), jamais en italique. */
+.menu-hamburger-titre,
+.menu-hamburger-titre-section{
+  font-style:italic!important;
+  color:var(--accent)!important}
+.menu-hamburger-section button{
+  font-style:normal!important;
+  color:var(--text)!important}
+.menu-hamburger-section button:hover,
+.menu-hamburger-section button:focus-visible{
+  color:var(--accent)!important}
+
+/* ===== 4.9.13 bis : accueil 360/390, grande police comprise =====
+   Aucune troncature : Enregistrés + compteur, Affaire du jour et
+   Où chercher passent à la ligne au lieu d'être coupés. */
+.page-accueil>*{max-width:100%;min-width:0}
+.listes-discretes{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr) minmax(0,.85fr);
+  gap:.25rem;width:100%}
+.btn-liste-discret{display:flex;flex-wrap:wrap;align-items:center;
+  justify-content:center;min-width:0;max-width:100%;height:auto;
+  white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.2;text-align:center}
+.btn-liste-discret .libelle-liste{min-width:0;white-space:nowrap}
+.btn-liste-discret .compteur-liste{flex:0 0 auto}
+#extras-affaire{width:100%;max-width:100%;margin-inline:auto;
+  overflow-wrap:anywhere;word-break:break-word}
+#extras-affaire h2,#extras-affaire p,#extras-affaire a{
+  max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+#extras-affaire .extras-ligne{flex-wrap:wrap}
+#extras-affaire .extras-btn{max-width:100%;white-space:normal}
+.ou-chercher{box-sizing:border-box;width:100%;max-width:100%}
+.ou-chercher-entete{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.ou-chercher-entete h2{flex:1 1 auto;min-width:0;white-space:normal;
+  overflow-wrap:anywhere}
+.ou-chercher-entete .btn-tout-recocher{flex:0 1 auto;min-width:0;
+  max-width:100%;white-space:normal;text-align:center;line-height:1.2}
+.ou-chercher .chip-site{max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;text-align:left}
+@media(max-width:560px){
+  .page-accueil{padding-left:.75rem;padding-right:.75rem}
+  .btn-liste-discret{font-size:.8rem;padding:.55rem .2rem;gap:.25rem}
+  .ou-chercher{padding:.85rem .75rem .95rem}
+}
+@media(max-width:380px){
+  .btn-liste-discret{font-size:.75rem}
+  .btn-liste-discret .icone-liste{width:.9rem;height:.9rem}
+}
+
+.banniere-serveur-jauge{flex:1 1 100%;height:.55rem;border-radius:999px;background:rgba(0,0,0,.25);overflow:hidden}
+.banniere-serveur-jauge-barre{height:100%;width:0;border-radius:999px;background:#111;transition:width .25s ease}
+
+/* 4.9.23 : choix des tailles préférées dans les Paramètres */
+.tailles-choix{display:flex;flex-wrap:wrap;gap:.45rem;margin:.35rem 0 .9rem}
+.taille-chip{cursor:pointer}
+.taille-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.taille-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:2.6rem;min-height:2.4rem;padding:.35rem .7rem;border:var(--filet);border-radius:999px;font-weight:600}
+.taille-chip input:checked+span{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.taille-chip input:focus-visible+span{box-shadow:0 0 0 3px rgb(var(--accent-rgb)/.35)}
+
+/* 4.9.24 : bouton photo compact, ne recouvre plus les cartes ; badges sans chevauchement */
+.btn-photo{bottom:5.5rem;padding:.7rem 1rem;font-size:.9rem}
+.badge-pays{top:.5rem}.badge-neuf+.badge-pays{top:2.6rem}
+main{padding-bottom:7rem}

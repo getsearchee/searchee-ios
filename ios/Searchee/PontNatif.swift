@@ -261,13 +261,15 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
         // "envoyer" + texte) ; lecture sinon. Même extracteur que
         // l'extension, session officielle partagée.
         let appel: String
-        if action == "envoyer" {
+        if action == "envoyer" || action == "offre" {
             let texteJS = (try? JSONSerialization.data(withJSONObject: [texteMessage]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
             // Offre uniquement sur clic explicite dans Searchee :
             // proposerOffreMessagerie garde son résultat dans la
             // page, les sondages suivants le relisent.
-            appel = "envoyerMessagerie(\(texteJS)[0])"
+            appel = action == "offre"
+                ? "proposerOffreMessagerie(\(texteJS)[0])"
+                : "envoyerMessagerie(\(texteJS)[0])"
         } else {
             appel = "extraireMessagerie()"
         }
@@ -277,9 +279,15 @@ final class PontNatif: NSObject, WKScriptMessageHandler {
             return
         }
         VisiteurWeb.partage.visiter(
-            url: cible, delaiMs: 15000,
+            url: cible, delaiMs: action == "offre" ? 25000 : 15000,
             script: script,
-            satisfait: { !$0.isEmpty }
+            satisfait: { resultat in
+                if action == "offre",
+                   let enCours = resultat["enCours"] as? Bool, enCours {
+                    return false
+                }
+                return !resultat.isEmpty
+            }
         ) { [weak self] resultat in
             self?.repondre(id, resultat)
         }
