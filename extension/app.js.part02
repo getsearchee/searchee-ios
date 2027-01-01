@@ -1,0 +1,1704 @@
+        completAccessoires('son étui et ses accessoires')];
+      case 'puericulture':
+        return [etape('Comment est-il ?',
+            [etat('Très propre, tout fonctionne', 1.05), etat('Bon état', 1),
+             etat('Tissus tachés ou usés', 0.65),
+             etat('Une fonction ne marche plus', 0.5), saisPas()]),
+          completAccessoires('tous ses accessoires')];
+      case 'jouet':
+        return [etape('Est-il complet ?',
+          [variante('Complet, avec boîte et notice', 'complet boite notice'),
+           variante('Complet, sans boîte', 'complet'),
+           etat('Il manque des pièces', 0.6), saisPas()])];
+      case 'livre':
+        return [etape('Comment est-il ?',
+          [etat('Comme neuf', 1.1), etat('Bon état', 1),
+           etat('Couverture ou pages abîmées', 0.6), saisPas()])];
+      case 'sport':
+        return [etape('Comment est-il ?',
+            [etat('Très bon état, prêt à utiliser', 1.05), etat('Bon état', 1),
+             etat('Usure visible', 0.7), etat('À réparer', 0.5), saisPas()]),
+          completAccessoires('ses accessoires')];
+      case 'outillage':
+        return [etape('Fonctionne-t-il correctement ?',
+            [etat('Oui, sans souci', 1), etat('Petit souci', 0.7),
+             etat('Ne fonctionne plus', 0.35), saisPas()]),
+          completAccessoires('sa batterie, son chargeur ou ses accessoires')];
+      case 'montre-bijou':
+        return [etape('Comment est-elle ?',
+            [etat('Très bon état', 1.05), etat('Bon état', 1),
+             etat('Rayures ou usure visible', 0.7),
+             etat('Ne fonctionne plus / abîmée', 0.45), saisPas()]),
+          etape('Avez-vous la boîte ou les papiers ?',
+            [variante('Avec boîte / papiers', 'avec boite papiers'),
+             variante('Sans boîte ni papiers', '', nom), saisPas()])];
+      case 'art-deco': {
+        if (/lampe|lampadaire|lustre/.test(n)) return [etape('S’allume-t-elle ?',
+            [etat('Oui, elle s’allume', 1),
+             etat('Ne s’allume pas', 0.5), saisPas()]),
+          etape('Comment est-elle, par ailleurs ?',
+            [etat('Très bon état', 1), etat('Petites traces', 0.8),
+             etat('Abîmée ou incomplète', 0.55), saisPas()])];
+        return [etape('Comment est-il ?',
+          [etat('Très bon état, sans défaut', 1.1), etat('Bon état', 1),
+           etat('Petit défaut (fêlure, cadre, tache)', 0.65),
+           etat('Abîmé', 0.45), saisPas()])];
+      }
+      default:
+        return [etape('Comment est-il, dans l’ensemble ?',
+            [etat('Très bon état', 1.05), etat('Bon état', 1),
+             etat('Traces d’usage', 0.8),
+             etat('Abîmé ou incomplet', 0.55), saisPas()]),
+          completAccessoires()];
+    }
+  };
+
+  // Enchaînement des étapes : chaque réponse mène à la suivante,
+  // la dernière lance le prix. « Prix directement » dès la première.
+  const chaîner = (etapes) => {
+    for (let i = etapes.length - 1; i >= 0; i--) {
+      etapes[i].etape = i + 1;
+      etapes[i].total = etapes.length;
+      etapes[i].choix = etapes[i].choix.map((c) => ({ ...c,
+        suite: i + 1 < etapes.length ? etapes[i + 1] : null }));
+      if (i === 0) etapes[i].choix.push(direct);
+    }
+    return etapes[0];
+  };
+
+  // Ambiguïté complet / pièce seule d'abord (le prix n'a rien à
+  // voir), puis les questions de la famille pour l'objet complet.
+  const ambiguite = ambiguitePhoto(id);
+  if (ambiguite) {
+    const suite = chaîner(construireEtapes());
+    ambiguite.famille = famille;
+    ambiguite.vu = vu;
+    ambiguite.choix = ambiguite.choix.map((c, i) =>
+      i === 1 ? c : { ...c, suite });
+    return ambiguite;
+  }
+  // Ordinateur fermé photographié par le dessus : complet ou capot ?
+  if (famille === 'electronique'
+      && /ordinateur|macbook|pc portable|laptop|notebook|imac/.test(n)
+      && (/capot|coque|ferme|closed|dessus|superieur/.test(tout) || id?.niveau !== 'sur')) {
+    const suite = chaîner([etatElectronique()]);
+    return { famille, vu, etape: 1, total: 2,
+      question: 'Sur votre photo, on voit surtout le dessus : s’agit-il de l’ordinateur complet fermé, ou seulement le capot / la coque ?',
+      aide: 'Fermé, on ne voit que le capot : le prix d’un ordinateur complet et celui d’un capot seul n’ont rien à voir.',
+      choix: [
+        { label: 'L’ordinateur complet', requete: nom, nom, facteur: 1, reponse: 'Ordinateur complet', suite },
+        { label: 'Seulement le capot / la coque', requete: `capot ${nom}`,
+          requeteFinale: `capot ${nom}`, nom: `Capot de ${nom}`, facteur: 1,
+          reponse: 'Capot seul' },
+        { label: 'Je ne sais pas', requete: nom, nom, facteur: 1, incertain: true, suite },
+        direct,
+      ] };
+  }
+  return chaîner(construireEtapes());
+}
+window.__searcheeQuestionPhoto = questionPhoto;
+let photoAmbiguiteEnCours = null;
+function afficherQuestionPhoto(ambiguite, accumule = null) {
+  photoAmbiguiteEnCours = { ...ambiguite,
+    reponses: accumule?.reponses || [],
+    facteur: accumule?.facteur ?? 1,
+    suffixes: accumule?.suffixes || [],
+    requeteBase: accumule?.requeteBase || null,
+    nomBase: accumule?.nomBase || null };
+  photoChargement(false);
+  const vu = (ambiguite.vu || []).length && !accumule
+    ? `<p class="aide">D’après votre photo : ${esc(ambiguite.vu.join(', '))}. Nous ne vous le redemandons pas.</p>` : '';
+  const progression = ambiguite.total > 1
+    ? `<p class="aide">Question ${ambiguite.etape || 1} sur ${ambiguite.total} — « Je ne sais pas » est toujours possible, le prix s’affichera quand même.</p>` : '';
+  $('#photo-resultat-direct').innerHTML =
+    vu + progression +
+    `<div class="gros">${esc(ambiguite.question)}</div>` +
+    '<p class="aide">' + esc(ambiguite.aide || 'Votre réponse change le prix, nous préférons donc vous poser la question avant.') + '</p>' +
+    '<div class="photo-choix">' +
+    ambiguite.choix.map((c, i) =>
+      `<button type="button" data-photo-choix="${i}">${esc(c.label)}</button>`).join('') +
+    '</div>';
+  $('#photo-resultat-direct').hidden = false;
+  try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
+}
+
+function extraireNomIdentification(html) {
+  const propre = (s) => String(s || '').replace(/<[^>]+>/g, ' ')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+  const candidats = [];
+  for (const m of String(html).matchAll(/data-title="([^"]{3,90})"/g)) candidats.push(m[1]);
+  for (const m of String(html).matchAll(/"title":"([^"]{3,90})"/g)) candidats.push(m[1]);
+  const og = String(html).match(/property="og:title" content="([^"]{3,90})"/);
+  if (og) candidats.push(og[1]);
+  return candidats.map(propre).filter(Boolean);
+}
+// 2.4.1 : identification par consensus. Avant, le premier titre venu
+// gagnait (souvent générique ou un accessoire). Maintenant : nettoyage
+// (prix, sites, « acheter »…), fréquence des mots entre résultats,
+// codes modèle et marques valorisés, accessoires/génériques pénalisés.
+// Niveau de confiance honnête selon l'accord entre résultats.
+function nomDepuisTitres(titres) {
+  const generiques = /^(google|search|recherche|résultats|results|images|exact matches|visual matches|all|tous|produits|products|shopping|correspondances|visually similar|related|plus|voir|avis|reviews|accueil|menu|connexion|panier)/i;
+  const sites = /\b(amazon|ebay|leboncoin|vinted|fnac|darty|boulanger|cdiscount|rakuten|back ?market|idealo|kelkoo|wikipedia|youtube|pinterest|instagram|facebook|tiktok)\b/gi;
+  const marques = /\b(sony|microsoft|nintendo|samsung|apple|xiaomi|logitech|jbl|bose|dyson|philips|lg|hp|dell|lenovo|asus|acer|msi|canon|nikon|gopro|garmin|soundcore|anker|razer|corsair|steelseries|hyperx|sega|atari|lego|ikea|herman miller|vitra|knoll)\b/i;
+  const accessoire = /\b(coque|housse|étui|etui|chargeur|câble|cable|support|protection|verre trempé|adaptateur|remplacement|compatible avec|pour iphone|pour samsung|miniature|maquette|réplique|replique|imitation|jouet|affiche|poster|autocollant|sticker|décoration|decoration|pièce détachée|piece detachee|boîte vide|boite vide|notice seule)\b/i;
+  const nettoyer = (brut) => String(brut || '')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/\s*[-|–]\s*(google|search|recherche).*$/i, '')
+    .replace(/\b\d{1,4}([.,]\d{2})?\s*(€|eur|\$|£)\b/gi, '')
+    .replace(sites, '')
+    .replace(/\b(acheter|buy|commander|livraison gratuite|en stock|occasion|reconditionné|prix|avis|test|comparatif|meilleur prix)\b/gi, '')
+    .replace(/^(affiche|poster|miniature|maquette|réplique|replique|jouet|autocollant|sticker)\s+/i, '')
+    .replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ')
+    .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '').trim();
+  const propres = [];
+  for (const brut of titres || []) {
+    const nom = nettoyer(brut);
+    if (nom.length >= 3 && nom.length <= 80 && !generiques.test(nom)
+        && /[a-zà-ÿ]/i.test(nom)
+        && !propres.some(x => x.toLowerCase() === nom.toLowerCase()))
+      propres.push(nom);
+  }
+  if (!propres.length) return null;
+  const tokensDe = (s) => s.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  const freq = new Map();
+  for (const nom of propres)
+    for (const w of new Set(tokensDe(nom)))
+      if (w.length >= 3) freq.set(w, (freq.get(w) || 0) + 1);
+  const scorer = (nom, rang) => {
+    const tokens = [...new Set(tokensDe(nom))].filter(w => w.length >= 3);
+    let score = tokens.reduce((n, w) => n + Math.min(4, (freq.get(w) || 1) - 1) * 2, 0);
+    if (tokens.some(w => /[a-z]/.test(w) && /\d/.test(w) && w.length >= 4)) score += 5; // code modèle
+    if (tokens.some(w => /^\d{2,4}(go|gb|to|tb|pouces|cm|mm|w)$/.test(w))) score += 2; // capacité/taille
+    if (/\b(pro|max|ultra|plus|mini|se|xl|slim|digital|oled|wireless|bluetooth)\b/i.test(nom)) score += 2; // variante précise
+    if (marques.test(nom)) score += 4;
+    if (/^(produit|objet|article|appareil|accessoire|modele|model|item)\b/i.test(nom)) score -= 6;
+    if (accessoire.test(nom)) score -= 12;
+    if (nom.length > 55) score -= 3;
+    if (tokens.length <= 1) score -= 4;
+    score += Math.max(0, 6 - rang); // les premiers résultats comptent plus
+    return score;
+  };
+  const classes = propres.map((nom, i) => ({ nom, score: scorer(nom, i) }))
+    .sort((x, y) => y.score - x.score);
+  const meilleur = classes[0];
+  const tokensMeilleur = new Set(tokensDe(meilleur.nom).filter(w => w.length >= 3));
+  const accord = propres.filter(nom =>
+    tokensDe(nom).filter(w => tokensMeilleur.has(w)).length >= Math.min(2, tokensMeilleur.size)).length;
+  const marge = meilleur.score - (classes[1]?.score ?? -99);
+  const niveau = accord >= 4 && meilleur.score >= 14 && marge >= 3 ? 'sur'
+    : accord >= 2 && marge >= 1 ? 'probable' : 'hesitant';
+  const alternatives = [];
+  for (const c of classes) {
+    // Alternatives vraiment différentes : code modèle / variante, pas
+    // trois fois le même nom avec un mot en plus.
+    const cle = tokensDe(c.nom).filter(w => /\d/.test(w)
+      || /^(pro|max|ultra|plus|mini|se|xl|slim|digital|oled)$/.test(w)).join(' ')
+      || tokensDe(c.nom).slice(0, 3).join(' ');
+    if (!alternatives.some(a => tokensDe(a.nom).slice(0, 3).join(' ') === cle))
+      alternatives.push({ nom: c.nom, requete: c.nom });
+    if (alternatives.length >= 4) break;
+  }
+  return { nom: meilleur.nom, requete: meilleur.nom, niveau, alternatives,
+    avertissement: niveau === 'sur'
+      ? 'Identification nette d’après votre photo.'
+      : 'Identifié d’après votre photo. Si ce n’est pas le bon modèle, touchez une autre proposition ou écrivez son nom.' };
+}
+async function fichierEnBase64(fichier) {
+  const buf = new Uint8Array(await fichier.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+// Photo réduite avant envoi : plus rapide, identification aussi bonne.
+async function preparerPhoto(fichier, recadrerCentre = false) {
+  try {
+    if (!recadrerCentre && (!fichier || fichier.size < 900000)) return fichier;
+    const bitmap = await createImageBitmap(fichier);
+    // Recadrage central (72 %) : l'objet est presque toujours au centre,
+    // ça enlève le fond qui perturbe l'identification.
+    const sx = recadrerCentre ? bitmap.width * 0.14 : 0;
+    const sy = recadrerCentre ? bitmap.height * 0.14 : 0;
+    const sw = recadrerCentre ? bitmap.width * 0.72 : bitmap.width;
+    const sh = recadrerCentre ? bitmap.height * 0.72 : bitmap.height;
+    const echelle = Math.min(1, 1200 / Math.max(sw, sh));
+    if (!recadrerCentre && echelle >= 1 && fichier.size < 2500000) return fichier;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sw * echelle));
+    canvas.height = Math.max(1, Math.round(sh * echelle));
+    const ctx = canvas.getContext('2d');
+    try { ctx.filter = 'contrast(1.06) saturate(1.05)'; } catch {}
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.82));
+    return blob && (recadrerCentre || blob.size < fichier.size)
+      ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : fichier;
+  } catch { return fichier; }
+}
+async function titresPhoto(fichier) {
+  if (window.SearcheePhotoNative) {
+    const r = await window.SearcheePhotoNative(
+      await fichierEnBase64(fichier), fichier.type || 'image/jpeg');
+    return [...(r?.titres || []),
+      ...(r?.html ? extraireNomIdentification(r.html) : [])];
+  }
+  for (let essai = 0; essai < 2; essai++) {
+    const form = new FormData();
+    form.append('encoded_image', fichier, fichier.name || 'photo.jpg');
+    const ctrl = new AbortController();
+    const minuteur = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const rep = await fetch(`https://lens.google.com/v3/upload?stcs=${Date.now()}`,
+        { method: 'POST', body: form, signal: ctrl.signal, credentials: 'include' });
+      if (rep.status === 403 || rep.status === 429) throw new Error('bloque');
+      if (!rep.ok) throw new Error('reseau');
+      const titres = extraireNomIdentification(
+        await rep.clone().text().catch(() => ''));
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage
+          && /^https:\/\/www\.google\./.test(rep.url || '')) {
+        const r = await chrome.runtime.sendMessage(
+          { type: 'searchee-photo-resultats', url: rep.url });
+        if (r?.bloque && !titres.length) throw new Error('bloque');
+        return [...titres, ...(r?.titres || [])];
+      }
+      return titres;
+    } catch (e) {
+      if (e.message === 'bloque' || essai === 1) throw e;
+    } finally { clearTimeout(minuteur); }
+  }
+  return [];
+}
+async function identifierPhotoDirecte(fichierBrut) {
+  // 1) Photo entière. 2) Si hésitant ou rien : recadrage central,
+  // titres fusionnés, consensus recalculé. Jamais d'insistance si
+  // blocage. Aucun écran ni nom de service affiché.
+  let titres = [];
+  for (const recadrer of [false, true]) {
+    const fichier = await preparerPhoto(fichierBrut, recadrer);
+    titres = [...titres, ...(await titresPhoto(fichier))];
+    const id = nomDepuisTitres(titres);
+    if (id && id.niveau !== 'hesitant') return { ...id, titres };
+    if (recadrer && id) return { ...id, titres,
+      similaire: requeteSimilairePhoto(id.nom + ' ' + titres.join(' ')) };
+  }
+  // Modèle exact introuvable mais type d'objet lisible dans les
+  // résultats similaires : on estime d'après les objets similaires
+  // (ex. chaises en bois) au lieu de bloquer sur un formulaire.
+  const similaire = requeteSimilairePhoto(titres.join(' '));
+  if (similaire) return { nom: similaire, requete: similaire,
+    niveau: 'hesitant', alternatives: [], titres, similaire,
+    avertissement: 'Modèle exact non trouvé : estimation d’après des objets similaires.' };
+  throw new Error('rien');
+}
+window.__searcheeNomDepuisTitres = nomDepuisTitres;
+// Repli discret, DANS Searchee : pas de page externe, pas de partage,
+// pas de message technique. ItZzz écrit le nom, les prix s'affichent.
+function repliIdentificationPhoto() {
+  photoChargement(false);
+  $('#photo-message').textContent =
+    'Nous n’avons pas réussi à identifier cette photo. Écrivez le nom de l’objet, nous vous donnerons son prix neuf et ses prix selon l’état.';
+  $('#photo-nom-form').hidden = false;
+  $('#photo-nom').focus();
+}
+// 2.3.7 : un seul geste — le bouton appareil photo ouvre la prise de
+// photo, le prix s'affiche juste après, au même endroit. Pas de page
+// en plus, pas de formulaire à remplir.
+$('#btn-photo').addEventListener('click', () => {
+  const promoPhotoWeekend = (() => { try {
+    const av = JSON.parse(localStorage.getItem('searchee-promo-avantages') || '{}');
+    return av.photoWeekend && [0, 6].includes(new Date().getDay());
+  } catch { return false; } })();
+  if (window.SearcheeMoteur?.flagAdmin?.('photo') === false && !promoPhotoWeekend) {
+    afficherErreur('Recherche photo désactivée dans le panneau admin.'); return;
+  }
+  if (window.SearcheeServeur?.fonctionCoupee?.('photo')) {
+    afficherErreur('Recherche par photo momentanément indisponible, réessayez plus tard.'); return;
+  }
+  $('#input-photo').click();
+});
+$('#btn-photo-fermer').addEventListener('click', () => {
+  photoJeton++; photoChargement(false);
+  $('#panneau-photo').hidden = true;
+});
+$('#input-photo').addEventListener('change', (e) => {
+  photoFichier = e.target.files?.[0] || null;
+  const apercu = $('#apercu-photo');
+  if (photoFichier) {
+    apercu.src = URL.createObjectURL(photoFichier);
+    apercu.hidden = false;
+    $('#panneau-photo').hidden = false;
+    $('#photo-resultat-direct').hidden = true;
+    $('#photo-nom-form').hidden = true;
+    $('#photo-message').textContent = '';
+    lancerPhoto();
+  } else {
+    apercu.hidden = true;
+  }
+});
+
+function afficherPhotoResultat(nomChoisi, data, grille, prixNeuf, options = {}) {
+  const similaire = !!options.similaire;
+  // Prix neuf : réel si trouvé, sinon estimé depuis la grille
+  // occasion (ligne Neuf), jamais inventé sans base.
+  const neufGrille = grille?.grille?.find((g) => g.id === 'neuf')?.prix ?? null;
+  const prixNeufAffiche = prixNeuf ?? neufGrille;
+  const neufEstime = prixNeuf == null && neufGrille != null;
+  // Estimation pour l'exemplaire photographié, d'après les réponses
+  // adaptées à sa famille (un meuble rayé n'est pas « HS »). La
+  // grille et le prix neuf restent les prix habituels du modèle.
+  const facteur = Number(options.facteur) > 0 ? Number(options.facteur) : 1;
+  const estimationVotre = grille?.prixHabituel != null
+    ? Math.max(1, Math.round(grille.prixHabituel * facteur)) : null;
+  const reponses = (options.reponses || []).filter(Boolean);
+  photoPrixDemande = { prixNeuf: prixNeufAffiche,
+    prixHabituel: estimationVotre ?? grille?.prixHabituel ?? null, nom: nomChoisi,
+    prixBonEtat: estimationVotre
+      ?? grille?.grille?.find((g) => g.id === 'bon')?.prix ?? null };
+  const id = photoIdentification || { niveau: 'probable', alternatives: [], avertissement: '' };
+  const intro = similaire ? 'Objets similaires :'
+    : id.niveau === 'sur' ? 'On dirait :'
+    : id.niveau === 'probable' ? 'Cela ressemble à :' : 'Nous hésitons entre :';
+  const alternatives = (id.alternatives || []).filter((a) => a.requete);
+  const aDesPrix = prixNeufAffiche != null || grille?.prixHabituel != null;
+  $('#photo-resultat-direct').innerHTML =
+    `<div class="gros">${esc(intro)} ${esc(nomChoisi)}</div>` +
+    (similaire
+      ? '<p class="aide photo-similaires">Modèle exact non trouvé : voici ce que ça peut valoir d’après des objets similaires.</p>'
+      : `<p class="aide">${esc(id.avertissement || '')}</p>`) +
+    (alternatives.length > 1
+      ? '<p class="aide">Ce n’est pas le bon modèle ? Touchez la bonne proposition :</p><div class="photo-alternatives">' +
+        alternatives.map((a) =>
+          `<button type="button" data-photo-alt="${esc(a.requete)}" data-photo-nom="${esc(a.nom)}"${a.nom === nomChoisi ? ' class="actif"' : ''}>${esc(a.nom)}</button>`).join('') +
+        '</div>'
+      : '') +
+    (aDesPrix
+      ? (prixNeufAffiche != null
+          ? `<p class="prix-neuf-gros">Prix neuf${neufEstime || similaire ? ' estimé' : ''} : <span>${esc(prixFmt(prixNeufAffiche))}</span></p>`
+          : '<p class="aide">Prix neuf non trouvé pour cet objet.</p>') +
+        (estimationVotre != null && reponses.length
+          ? `<p class="prix-neuf-gros">Pour le vôtre, d’après vos réponses (${esc(reponses.join(' · ').toLowerCase())}) : <span>environ ${esc(prixFmt(estimationVotre))}</span></p>` +
+            `<p class="aide">Fourchette raisonnable : ${esc(prixFmt(Math.max(1, Math.round(estimationVotre * 0.85))))} à ${esc(prixFmt(Math.round(estimationVotre * 1.15)))}. Le prix neuf et la grille ci-dessous restent les prix habituels du modèle.</p>`
+          : '') +
+        (grille.prixHabituel != null
+          ? `<p>Prix habituel en occasion : <strong>${esc(prixFmt(grille.prixHabituel))}</strong>` +
+            (grille.mefianceSous != null
+              ? ` · <span class="mefiance">Méfiance sous ${esc(prixFmt(grille.mefianceSous))}</span>` : '') + '</p>'
+          : '') +
+        '<table class="grille-etats"><tr><th>État</th><th>Prix habituel</th></tr>' +
+        grille.grille.map((g) =>
+          `<tr><td>${esc(g.nom)}${g.source === 'estimation' || similaire ? ' (estimation)' : ''}</td><td>${esc(prixFmt(g.prix))}</td></tr>`).join('') +
+        '</table>'
+      : '<p>Pas assez d’annonces similaires pour estimer un prix. Écrivez le nom de l’objet si vous le connaissez.</p>') +
+    '<div class="photo-actions">' +
+    `<button type="button" data-photo-voir="occasion" data-photo-requete="${esc(nomChoisi)}">Voir les annonces occasion</button>` +
+    `<button type="button" data-photo-voir="neuf" data-photo-requete="${esc(nomChoisi)}">Voir en neuf</button>` +
+    `<button type="button" data-photo-liste="${esc(nomChoisi)}">Je l’ai acheté : ajouter à ma liste d’achat</button>` +
+    '</div>' +
+    '<label class="photo-prix-demande">Prix demandé par le vendeur (€, facultatif) ' +
+    '<input type="number" min="0" step="1" inputmode="decimal" data-photo-prix></label>' +
+    '<p class="aide" data-photo-verdict role="status"></p>';
+  $('#photo-resultat-direct').hidden = false;
+  try { localStorage.setItem('searchee-photo-resultat', JSON.stringify({ produit: (typeof nomChoisi !== 'undefined' ? nomChoisi : '') || '', prixNeuf: (typeof prixNeufAffiche !== 'undefined' ? prixNeufAffiche : null), le: Date.now() })); } catch {}
+}
+
+async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton, options = {}) {
+  const { grillePrix } = await import(URL_PRIX_LIB);
+  const avecDelai = (promesse, ms = 10000) => Promise.race([
+    Promise.resolve(promesse).catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), ms))]);
+  const lancer = async (q) => {
+    const [occasion, neuf] = await Promise.all([
+      avecDelai(window.SearcheeMoteur.rechercher(q, { sites: modeNeuf ? [] : sitesChoisis() })),
+      avecDelai(window.SearcheeMoteur.rechercherNeuf(q, { sites: modeNeuf ? sitesChoisis() : [] })),
+    ]);
+    return { occasion, neuf,
+      grille: grillePrix(occasion?.annonces || [], { prixHabituelRef: occasion?.prixHabituel }),
+      prixNeuf: neuf?.prixLeMoinsCher ?? null };
+  };
+  let r = await lancer(requete);
+  if (jeton !== photoJeton) return;
+  // Exact insuffisant (peu d'annonces, pas de prix) : repli objets
+  // similaires (catégorie + matière/style), estimation assumée.
+  const insuffisant = (r.grille.nbAnnonces < 3 || r.grille.prixHabituel == null)
+    && r.prixNeuf == null;
+  const sim = photoIdentification?.similaire
+    || requeteSimilairePhoto(nomChoisi + ' ' + requete)
+    || (requete.trim().split(/\s+/).length <= 2 ? requete.trim() + ' adulte' : '');
+  if (insuffisant && sim) {
+    // Repli élargi : tous les sites, requête générique (ex. VTT).
+    const r2 = await (async () => {
+      const [occasion, neuf] = await Promise.all([
+        avecDelai(window.SearcheeMoteur.rechercher(sim, {})),
+        avecDelai(window.SearcheeMoteur.rechercherNeuf(sim, {}))]);
+      return { occasion, neuf,
+        grille: grillePrix(occasion?.annonces || [], { prixHabituelRef: occasion?.prixHabituel }),
+        prixNeuf: neuf?.prixLeMoinsCher ?? null };
+    })();
+    if (jeton !== photoJeton) return;
+    if (r2.grille.prixHabituel != null || r2.prixNeuf != null) {
+      afficherPhotoResultat(sim, r2.occasion || r2.neuf, r2.grille, r2.prixNeuf,
+        { similaire: true, facteur: options.facteur, reponses: options.reponses });
+      return;
+    }
+  }
+  afficherPhotoResultat(nomChoisi, r.occasion || r.neuf, r.grille, r.prixNeuf,
+    { similaire: !!photoIdentification?.similaire
+        && photoIdentification.similaire.toLowerCase() === requete.toLowerCase(),
+      facteur: options.facteur, reponses: options.reponses });
+}
+
+$('#photo-resultat-direct').addEventListener('click', async (e) => {
+  const choixBtn = e.target.closest('[data-photo-choix]');
+  if (choixBtn && photoAmbiguiteEnCours) {
+    const enCours = photoAmbiguiteEnCours;
+    const choix = enCours.choix[Number(choixBtn.dataset.photoChoix)];
+    if (!choix) return;
+    // Accumulation des réponses d'étape en étape : facteur d'état,
+    // précisions de recherche (lot, taille, stockage…), libellés.
+    const accumule = {
+      reponses: choix.direct || choix.incertain ? enCours.reponses
+        : [...enCours.reponses, choix.reponse || choix.label],
+      facteur: (enCours.facteur ?? 1) * (Number(choix.facteur) > 0 ? Number(choix.facteur) : 1),
+      suffixes: choix.suffixe ? [...enCours.suffixes, choix.suffixe] : enCours.suffixes,
+      requeteBase: choix.requeteFinale || enCours.requeteBase,
+      nomBase: choix.requeteFinale ? choix.nom : enCours.nomBase,
+    };
+    if (choix.suite && !choix.direct) {
+      afficherQuestionPhoto(choix.suite, accumule);
+      return;
+    }
+    photoAmbiguiteEnCours = null;
+    const nomBase = accumule.nomBase || choix.nom;
+    const requete = accumule.requeteBase
+      || (accumule.suffixes.length
+        ? `${photoIdentification?.nom || nomBase} ${accumule.suffixes.join(' ')}`
+        : choix.requete);
+    const nomAffiche = accumule.suffixes.length && !accumule.requeteBase
+      ? `${photoIdentification?.nom || nomBase} ${accumule.suffixes.join(' ')}`
+      : nomBase;
+    if (photoIdentification) photoIdentification = { ...photoIdentification,
+      nom: nomAffiche, requete,
+      avertissement: choix.direct
+        ? 'Prix direct, sans précision supplémentaire.'
+        : accumule.reponses.length
+          ? 'Estimation d’après vos réponses : ' + accumule.reponses.join(' · ').toLowerCase() + '.'
+          : 'Estimation sans précision d’état : la grille ci-dessous donne les prix selon l’état.' };
+    const jeton = photoDebut();
+    try {
+      await chercherDepuisPhoto(requete, nomAffiche, jeton,
+        { facteur: accumule.facteur, reponses: accumule.reponses });
+    }
+    catch { if (jeton === photoJeton) $('#photo-message').textContent = 'La recherche des prix n’a pas répondu, réessayez dans un instant.'; }
+    finally { photoFin(jeton); }
+    return;
+  }
+  const voir = e.target.closest('[data-photo-voir]');
+  if (voir) {
+    const veutNeuf = voir.dataset.photoVoir === 'neuf';
+    if (veutNeuf !== modeNeuf) document.querySelector('#btn-mode-neuf')?.click();
+    $('#q').value = voir.dataset.photoRequete;
+    $('#panneau-photo').hidden = true;
+    $('#form-recherche').requestSubmit();
+    return;
+  }
+  const listeBtn = e.target.closest('[data-photo-liste]');
+  if (listeBtn) {
+    const nom = listeBtn.dataset.photoListe;
+    const saisi = Number(document.querySelector('[data-photo-prix]')?.value);
+    const prix = saisi > 0 ? saisi
+      : (photoPrixDemande?.prixBonEtat ?? photoPrixDemande?.prixHabituel ?? 0);
+    // Même liste partout : celle affichée (budget) + celle transférée
+    // par la clé Plus. Avant, le bouton écrivait dans une autre liste
+    // que celle visible : l'objet n'apparaissait jamais.
+    const objets = lire('searchee-vide-grenier', []);
+    objets.push({ nom, prix });
+    ecrire('searchee-vide-grenier', objets.slice(-100));
+    const liste = lire('searchee-liste-achat', []);
+    liste.push({ nom, prix, date: new Date().toISOString() });
+    ecrire('searchee-liste-achat', liste.slice(-100));
+    window.dispatchEvent(new CustomEvent('searchee-liste-achat-maj'));
+    const details = $('#photo-liste-achat');
+    if (details) { details.open = true; details.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    listeBtn.textContent = 'Ajouté à votre liste d’achat ✓';
+    listeBtn.disabled = true;
+    return;
+  }
+  const btn = e.target.closest('[data-photo-alt]');
+  if (!btn) return;
+  btn.disabled = true;
+  const jeton = photoDebut();
+  try {
+    await chercherDepuisPhoto(btn.dataset.photoAlt, btn.dataset.photoNom, jeton);
+  } catch {
+    if (jeton === photoJeton)
+      $('#photo-message').textContent = 'La recherche des prix n’a pas répondu, réessayez dans un instant.';
+  } finally {
+    photoFin(jeton); btn.disabled = false;
+  }
+});
+
+$('#photo-resultat-direct').addEventListener('input', (e) => {
+  if (!e.target.matches('[data-photo-prix]')) return;
+  const prix = Number(e.target.value);
+  const verdict = document.querySelector('[data-photo-verdict]');
+  if (!verdict || !prix || !photoPrixDemande) { if (verdict) verdict.textContent = ''; return; }
+  const ref = photoPrixDemande.prixHabituel ?? photoPrixDemande.prixNeuf;
+  if (!ref) { verdict.textContent = 'Pas de prix de référence pour juger.'; return; }
+  const ecart = Math.round((prix / ref - 1) * 100);
+  verdict.textContent = ecart <= -20 ? `Bonne affaire : ${-ecart} % sous le prix habituel.`
+    : ecart <= 10 ? 'Prix dans la norme pour cet objet.'
+    : `Cher : ${ecart} % au-dessus du prix habituel, négociez.`;
+});
+async function lancerPhoto() {
+  if (!photoFichier) return;
+  const jeton = photoDebut();
+  try {
+    photoIdentification = await identifierPhotoDirecte(photoFichier);
+    if (jeton !== photoJeton) return;
+    const ambiguite = questionPhoto(photoIdentification);
+    if (ambiguite) { afficherQuestionPhoto(ambiguite); return; }
+    await chercherDepuisPhoto(photoIdentification.requete, photoIdentification.nom, jeton);
+  } catch {
+    if (jeton === photoJeton) repliIdentificationPhoto();
+  } finally {
+    photoFin(jeton);
+  }
+}
+$('#photo-nom-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nom = $('#photo-nom').value.trim();
+  if (!nom) return;
+  photoIdentification = { nom, requete: nom, niveau: 'probable', alternatives: [],
+    avertissement: 'Prix d’après le nom que vous avez écrit.' };
+  // Même intelligence que pour une photo identifiée : questions
+  // adaptées à l'objet écrit (meuble, vêtement, électronique…).
+  const question = questionPhoto(photoIdentification);
+  if (question) { $('#photo-nom-form').hidden = true; afficherQuestionPhoto(question); return; }
+  const jeton = photoDebut();
+  try { await chercherDepuisPhoto(nom, nom, jeton); }
+  catch { if (jeton === photoJeton) $('#photo-message').textContent = 'La recherche des prix n’a pas répondu, réessayez dans un instant.'; }
+  finally { photoFin(jeton); }
+});
+compteurs();
+// Lien direct possible : /?q=PS5 lance la recherche tout de suite.
+const qUrl = new URLSearchParams(location.search).get('q');
+if (qUrl) { $('#q').value = qUrl; $('#form-recherche').requestSubmit(); }
+
+/* ---------- 1.8.0 : Recherche poussée + Signaler un problème ---------- */
+$('#btn-recherche-poussee')?.addEventListener('click', async () => {
+  if (!dernier) return;
+  if (window.SearcheeServeur?.fonctionCoupee?.('recherche-poussee')) return;
+  recherchePoussee = recherchePoussee === false ? true : false;
+  dernier = await chercher(dernier.recherche, sitesChoisis(), true);
+  afficherResultats();
+});
+// 4.0.0 panneau admin : modifier le classement auto-corrige tout de
+// suite les résultats affichés, localement, sans relancer la recherche.
+window.SearcheeDevClassement = {
+  annonces: () => toutesAnnoncesAffichees(),
+  recherche: () => dernier?.recherche || '',
+  reclasser: () => {
+    if (!dernier) return { deplacees: 0, total: 0, details: [] };
+    const avant = new Map();
+    for (const a of dernier.annonces || []) avant.set(a.url, 'principal');
+    for (const c of dernier.categories || [])
+      for (const a of c.annonces || []) avant.set(a.url, c.id);
+    const toutes = [...new Map([...(dernier.annonces || []),
+      ...(dernier.categories || []).flatMap((c) => c.annonces || []),
+      ...(dernier.autresModeles || [])].filter((a) => a?.url)
+      .map((a) => [a.url, a])).values()];
+    const M = window.SearcheeMoteur;
+    const tri = M.trierEnCategories(toutes, dernier.recherche,
+      M.analyserRequete(dernier.recherche), modeNeuf ? 'neuf' : 'occasion');
+    const parPrix = (l) => l.sort((x, y) =>
+      (x.prixTotal ?? x.prix ?? 1e9) - (y.prixTotal ?? y.prix ?? 1e9));
+    dernier.annonces = parPrix(tri.principal);
+    dernier.categories = tri.categories;
+    dernier.autresModeles = tri.autresModeles;
+    dernier.groupes = tri.groupes;
+    dernier.nbAnnonces = dernier.annonces.length;
+    const urlsPrincipal = new Set(dernier.annonces.map((a) => a.url));
+    if (Array.isArray(dernier.selection))
+      dernier.selection = dernier.selection.filter((a) => urlsPrincipal.has(a.url));
+    const details = [];
+    const apres = new Map();
+    for (const a of dernier.annonces) apres.set(a.url, 'principal');
+    for (const c of dernier.categories)
+      for (const a of c.annonces) apres.set(a.url, c.id);
+    for (const a of toutes) {
+      const de = avant.get(a.url), vers = apres.get(a.url) || 'exclu';
+      if (de && de !== vers) details.push(`${a.titre} : ${de} → ${vers}`);
+    }
+    afficherResultats();
+    return { deplacees: details.length, total: toutes.length, details };
+  },
+};
+function toutesAnnoncesAffichees() {
+  if (!dernier) return [];
+  // 4.8.0 : garder le volet d'origine, indispensable pour apprendre
+  // « bon produit rangé en accessoires » au lieu de deviner.
+  return [...(dernier.annonces || []).map(a => ({ ...a, _categorieAvant: 'principal' })),
+    ...(dernier.categories || []).flatMap((c) =>
+      (c.annonces || []).map(a => ({ ...a, _categorieAvant: c.id }))),
+    ...(dernier.pepites || []).map(a => ({ ...a, _categorieAvant: 'pepites' }))];
+}
+function ouvrirSignaler() {
+  const panneau = $('#panneau-signaler'); if (!panneau) return;
+  const sel = $('#signaler-resultat');
+  const liste = toutesAnnoncesAffichees();
+  sel.innerHTML = '<option value="">— Choisissez le résultat incorrect —</option>' +
+    liste.map((a, i) => `<option value="${i}">${esc(a.plateforme)} · ${esc(prixFmt(a.prix))} · ${esc(a.titre.slice(0, 80))}</option>`).join('');
+  $('#signaler-message').textContent = liste.length ? '' : 'Faites d’abord une recherche, puis signalez le résultat incorrect.';
+  panneau.hidden = false;
+  panneau.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('#btn-signaler')?.addEventListener('click', ouvrirSignaler);
+$('#btn-signaler-fermer')?.addEventListener('click', () => { $('#panneau-signaler').hidden = true; });
+$('#panneau-signaler')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const liste = toutesAnnoncesAffichees();
+  const a = liste[Number($('#signaler-resultat').value)];
+  const type = $('#signaler-type').value;
+  const texte = $('#signaler-texte').value.trim();
+  if (!a && !texte) { $('#signaler-message').textContent = 'Choisissez un résultat ou décrivez le problème.'; return; }
+  const recherche = dernier?.recherche || '';
+  const categorieAvant = a?._categorieAvant || a?.categorie || '';
+  const titreNorm = (a?.titre || '').toLowerCase();
+  // Destination déduite du contexte, pas toujours « voisins » :
+  // un vrai écran rangé en accessoires doit revenir au principal.
+  let categorieCible = 'voisins';
+  if (type === 'hs') categorieCible = 'hs';
+  else if (type === 'bon-produit-mauvais-volet'
+      || (categorieAvant && categorieAvant !== 'principal'
+        && /(ecran|monitor|moniteur|display|pantalla|schermo|g-master|odyssey|predator)/.test(titreNorm)))
+    categorieCible = 'principal';
+  else if (type === 'accessoire' && categorieAvant === 'principal')
+    categorieCible = /(batterie|bateria|dalle|piece)/.test(titreNorm) ? 'accessoires' : 'accessoires';
+  else if (type === 'autre-modele') categorieCible = 'voisins';
+  const qTokens = recherche.toLowerCase().split(/[^a-z0-9à-ÿ]+/);
+  const mots = (a?.titre || texte).toLowerCase().split(/[^a-z0-9à-ÿ]+/)
+    .filter((w) => w.length >= 5 && !qTokens.includes(w));
+  const regle = { q: recherche, recherche, url: a?.url || '',
+    titre: a?.titre || '', plateforme: a?.plateforme || '',
+    motCle: mots[0] || '', motifs: mots.slice(0, 3),
+    categorieAvant, categorieCible, type, texte,
+    exceptions: categorieCible === 'principal'
+      ? ['support', 'pied', 'alimentation', 'dalle de remplacement', 'pour pieces', 'hs'] : [],
+    confiance: 0.9, date: new Date().toISOString() };
+  $('#signaler-message').textContent = 'Analyse en cours…';
+  try {
+    const M = window.SearcheeMoteur;
+    if (M && a) regle.categorieAuto = M.categoriser({ ...a }, recherche,
+      M.analyserRequete(recherche), 'occasion');
+    if (M?.rechercheWebIA && (a?.titre || texte)) {
+      const web = await M.rechercheWebIA((a?.titre || texte).slice(0, 120)).catch(() => null);
+      const resultats = web?.resultats || web?.sources || [];
+      regle.preuvesWeb = (Array.isArray(resultats) ? resultats : [])
+        .slice(0, 5).map((r) => r.titre || r.title || r.url || '').filter(Boolean);
+    }
+  } catch { /* correction locale quand même */ }
+  const regles = lire('searchee-corrections', []);
+  regles.push(regle); ecrire('searchee-corrections', regles.slice(-200));
+  // Serveur : analyse en arrière-plan + connaissance partagée.
+  // Réponse attendue brièvement pour dire honnêtement si la règle
+  // est déjà active pour tout le monde ou en modération.
+  let retourServeur = null;
+  try {
+    retourServeur = await Promise.race([
+      window.SearcheeServeur?.signalerApprentissage?.(regle),
+      new Promise((r) => setTimeout(() => r(null), 3500))]);
+  } catch {}
+  // Correction immédiate à l'écran : déplacer, pas seulement effacer.
+  if (dernier && a) {
+    dernier.annonces = (dernier.annonces || []).filter((x) => x.url !== a.url);
+    for (const c of dernier.categories || []) c.annonces = c.annonces.filter((x) => x.url !== a.url);
+    dernier.pepites = (dernier.pepites || []).filter((x) => x.url !== a.url);
+    const propre = { ...a }; delete propre._categorieAvant;
+    propre.categorie = categorieCible;
+    if (categorieCible === 'principal') {
+      dernier.annonces.push(propre);
+      dernier.annonces.sort((x, y) => (x.prix ?? 1e9) - (y.prix ?? 1e9));
+    } else if (categorieCible !== 'voisins' && categorieCible !== 'exclu') {
+      let cat = (dernier.categories || []).find(c => c.id === categorieCible);
+      if (!cat) { cat = { id: categorieCible, label: categorieCible, annonces: [] };
+        dernier.categories = [...(dernier.categories || []), cat]; }
+      cat.annonces.push(propre); cat.nb = cat.annonces.length;
+    }
+    dernier.nbAnnonces = dernier.annonces.length;
+    afficherResultats();
+  }
+  $('#signaler-message').textContent = retourServeur?.appris?.active
+    ? 'Corrigé ici, et appris par le serveur : cette erreur ne se répétera pas pour les autres.'
+    : retourServeur?.appris
+      ? 'Corrigé ici. Le serveur a analysé le cas ; la règle partagée attend confirmation ou modération.'
+      : 'Corrigé sur cet appareil. Avec le serveur actif, Searchee apprendra aussi pour tout le monde.';
+});
+$('#btn-signaler-export')?.addEventListener('click', async () => {
+  const regles = lire('searchee-corrections', []);
+  const rapport = 'Searchee — problèmes signalés\n' + regles.map((r) =>
+    `- [${r.date}] recherche « ${r.q} » · ${r.type} · ${r.plateforme} · ${r.titre} · ${r.url}${r.texte ? ' · ' + r.texte : ''}`).join('\n');
+  try { await navigator.clipboard.writeText(rapport);
+    $('#signaler-message').textContent = 'Rapport copié : vous pouvez le coller où vous le souhaitez.';
+  } catch { $('#signaler-texte').value = rapport; }
+});
+
+/* 2.3.5 photo : identification locale intégrée, automatique dès la
+   photo choisie, dans Searchee. Aucun bouton séparé, aucune marque
+   tierce affichée, aucune photo envoyée dehors par Searchee. Si
+   l'identification hésite, les propositions s'affichent dans le flux
+   et ItZzz peut écrire le nom lui-même. */
+/* 2.1.0 web/PWA : un navigateur ne peut pas lire les pages d'autres sites
+   en arrière-plan comme l'extension (CORS). Quand un site essentiel est
+   bloqué en lecture directe, on propose d'ouvrir sa recherche dans un
+   onglet, état clair, aucun contournement. */
+function liensWebBloques(data) {
+  if (!window.__SEARCHEE_WEB__ || !data?.sites) return '';
+  const urls = {
+    Leboncoin: q => 'https://www.leboncoin.fr/recherche?text=' + encodeURIComponent(q),
+    Vinted: q => 'https://www.vinted.fr/catalog?search_text=' + encodeURIComponent(q),
+    eBay: q => 'https://www.ebay.fr/sch/i.html?_nkw=' + encodeURIComponent(q),
+    Amazon: q => 'https://www.amazon.fr/s?k=' + encodeURIComponent(q),
+    Fnac: q => 'https://www.fnac.com/SearchResult/ResultList.aspx?SCat=0&Search=' + encodeURIComponent(q),
+    Darty: q => 'https://www.darty.com/nav/recherche?text=' + encodeURIComponent(q),
+  };
+  const bloques = data.sites.filter(s => urls[s.site]
+    && ['bloque','erreur','lent','pas_encore'].includes(s.statut));
+  if (!bloques.length) return '';
+  return '<p class="aide">En version web, certains sites refusent la lecture directe. Ouvrez leur recherche ici :</p><div class="web-bloques">'
+    + bloques.map(s => `<a target="_blank" rel="noopener" href="${urls[s.site](data.recherche || '')}">Voir sur ${esc(s.site)} ↗</a>`).join('') + '</div>';
+}
+
+/* Liste d'achat : budget réglé ici ou dans les Paramètres, pas dans la Configuration. */
+(function videGrenier() {
+  const liste = document.querySelector('#vide-grenier-liste');
+  if (!liste) return;
+  const lireListe = () => { try {
+    return JSON.parse(localStorage.getItem('searchee-vide-grenier') || '[]');
+  } catch { return []; } };
+  const champBudget = document.querySelector('#vide-grenier-budget');
+  if (champBudget) {
+    champBudget.value = window.SearcheeI18n?.reglages().budget || '';
+    champBudget.addEventListener('change', () => {
+      const r = window.SearcheeI18n?.reglages();
+      if (r && window.SearcheeI18n?.ecrireReglages) {
+        r.budget = champBudget.value; window.SearcheeI18n.ecrireReglages(r);
+      }
+      rendre();
+    });
+  }
+  function rendre() {
+    const objets = lireListe();
+    const budget = Number(window.SearcheeI18n?.reglages().budget) || null;
+    const total = objets.reduce((n, o) => n + (Number(o.prix) || 0), 0);
+    document.querySelector('#vide-grenier-etat').textContent = objets.length
+      ? `Total repéré : ${prixFmt(total)}`
+        + (budget ? (total <= budget
+          ? ` · il vous reste ${prixFmt(budget - total)} sur votre budget`
+          : ` · ${prixFmt(total - budget)} au-dessus de votre budget`) : '')
+      : 'Notez les objets repérés et leur prix, nous suivons votre budget.';
+    liste.innerHTML = objets.map((o, i) =>
+      `<p class="vide-grenier-ligne"><span>${esc(o.nom)}</span>`
+      + `<strong>${esc(prixFmt(o.prix))}</strong>`
+      + `<button type="button" data-vg-retirer="${i}" aria-label="Retirer ${esc(o.nom)}">✕</button></p>`).join('');
+  }
+  document.querySelector('#vide-grenier-form')
+    ?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const nom = document.querySelector('#vide-grenier-nom').value.trim();
+      const prix = Number(document.querySelector('#vide-grenier-prix').value);
+      if (!nom || !(prix >= 0)) return;
+      const objets = lireListe();
+      objets.push({ nom, prix });
+      try { localStorage.setItem('searchee-vide-grenier', JSON.stringify(objets));
+        localStorage.setItem('searchee-liste-achat', JSON.stringify(objets)); } catch {}
+      e.target.reset(); rendre();
+      window.dispatchEvent(new CustomEvent('searchee-liste-achat-maj'));
+    });
+  liste.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vg-retirer]');
+    if (!btn) return;
+    const objets = lireListe();
+    objets.splice(Number(btn.dataset.vgRetirer), 1);
+    try { localStorage.setItem('searchee-vide-grenier', JSON.stringify(objets));
+      localStorage.setItem('searchee-liste-achat', JSON.stringify(objets)); } catch {}
+    rendre();
+    window.dispatchEvent(new CustomEvent('searchee-liste-achat-maj'));
+  });
+  window.addEventListener('searchee-liste-achat-maj', rendre);
+  rendre();
+})();
+
+
+/* 4.2.5 : liste d'achat en cours sur l'accueil (badge rouge),
+   rajout des oublis, « Terminer les achats » -> historique
+   Menu -> Mes achats. */
+function terminerAchatsSession(objets, historique, date = new Date()) {
+  const items = (objets || []).filter((o) => o && o.nom)
+    .map((o) => ({ nom: String(o.nom), prix: Number(o.prix) || 0 }));
+  if (!items.length) return { historique: historique || [], total: 0, session: null };
+  const total = items.reduce((n, o) => n + o.prix, 0);
+  const session = { date: date.toISOString(), total, items };
+  return { historique: [session, ...(historique || [])].slice(0, 100), total, session };
+}
+window.__searcheeTerminerAchats = terminerAchatsSession;
+(function achatsAccueil() {
+  const btn = document.querySelector('#btn-liste-achat-accueil');
+  const panneau = document.querySelector('#panneau-achats');
+  const contenu = document.querySelector('#achats-contenu');
+  if (!btn || !panneau || !contenu) return;
+  const lireObjets = () => lire('searchee-vide-grenier', []);
+  const lireHisto = () => lire('searchee-mes-achats', []);
+  const sauverObjets = (objets) => {
+    ecrire('searchee-vide-grenier', objets.slice(-100));
+    ecrire('searchee-liste-achat', objets.slice(-100));
+    window.dispatchEvent(new CustomEvent('searchee-liste-achat-maj'));
+  };
+  function majBouton() {
+    const objets = lireObjets();
+    btn.hidden = !objets.length;
+    const badge = btn.querySelector('[data-liste-achat-badge]');
+    if (badge) badge.textContent = String(objets.length);
+    const dernier = btn.querySelector('[data-liste-achat-dernier]');
+    if (dernier) dernier.textContent = objets.length
+      ? '· ' + objets[objets.length - 1].nom : '';
+  }
+  function ouvrirListe() {
+    const objets = lireObjets();
+    const budget = Number(window.SearcheeI18n?.reglages().budget) || null;
+    const total = objets.reduce((n, o) => n + (Number(o.prix) || 0), 0);
+    contenu.innerHTML = '<p class="photo-titre">Ma liste d’achat</p>'
+      + (objets.length ? objets.map((o, i) =>
+          `<p class="vide-grenier-ligne"><span>${esc(o.nom)}</span><strong>${esc(prixFmt(o.prix))}</strong>`
+          + `<button type="button" data-achat-retirer="${i}" aria-label="Retirer ${esc(o.nom)}">✕</button></p>`).join('')
+        : '<p class="aide">Rien pour le moment. Ajoutez un objet ci-dessous, ou depuis une photo.</p>')
+      + `<p class="achats-total">Total : <strong>${esc(prixFmt(total))}</strong>`
+      + (budget ? (total <= budget ? ` · il vous reste ${esc(prixFmt(budget - total))}`
+          : ` · ${esc(prixFmt(total - budget))} au-dessus du budget`) : '') + '</p>'
+      + '<form id="achats-ajout-form" class="photo-nom-ligne">'
+      + '<input id="achats-ajout-nom" type="text" maxlength="80" placeholder="Objet oublié…" aria-label="Objet oublié">'
+      + '<input id="achats-ajout-prix" type="number" min="0" inputmode="numeric" placeholder="Prix €" aria-label="Prix en euros">'
+      + '<button type="submit" class="bouton-filtre">Ajouter</button></form>'
+      + (objets.length
+          ? '<button type="button" id="btn-terminer-achats" class="bouton-rechercher btn-terminer-achats">Terminer les achats</button>' : '')
+      + '<p class="aide" id="achats-message" role="status"></p>';
+    panneau.hidden = false;
+    contenu.querySelector('#achats-ajout-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const nom = contenu.querySelector('#achats-ajout-nom').value.trim();
+      const prix = Number(contenu.querySelector('#achats-ajout-prix').value);
+      if (!nom || !(prix >= 0)) return;
+      sauverObjets([...lireObjets(), { nom, prix }]); ouvrirListe();
+    });
+    contenu.querySelector('#btn-terminer-achats')?.addEventListener('click', () => {
+      const r = terminerAchatsSession(lireObjets(), lireHisto());
+      if (!r.session) return;
+      ecrire('searchee-mes-achats', r.historique);
+      sauverObjets([]);
+      ouvrirHistorique('Achats terminés et rangés dans Mes achats ✓');
+    });
+  }
+  function ouvrirHistorique(message = '') {
+    const histo = lireHisto();
+    contenu.innerHTML = '<p class="photo-titre">Mes achats</p>'
+      + (message ? `<p class="aide">${esc(message)}</p>` : '')
+      + (histo.length ? histo.map((s, i) =>
+          '<div class="achats-session"><p class="achats-session-tete"><strong>'
+          + esc(new Date(s.date).toLocaleDateString('fr-FR',
+              { day: 'numeric', month: 'long', year: 'numeric' }))
+          + `</strong> · ${esc(prixFmt(s.total))}`
+          + `<button type="button" data-achat-session-suppr="${i}" aria-label="Supprimer cette session">✕</button></p>`
+          + (s.items || []).map((o) =>
+              `<p class="vide-grenier-ligne"><span>${esc(o.nom)}</span><strong>${esc(prixFmt(o.prix))}</strong></p>`).join('')
+          + '</div>').join('')
+        : '<p class="aide">Aucun achat terminé pour le moment. Lorsque vous terminez une liste d’achat, elle apparaît ici.</p>');
+    panneau.hidden = false;
+  }
+  contenu.addEventListener('click', (e) => {
+    const retirer = e.target.closest('[data-achat-retirer]');
+    if (retirer) {
+      const objets = lireObjets();
+      objets.splice(Number(retirer.dataset.achatRetirer), 1);
+      sauverObjets(objets); ouvrirListe(); return;
+    }
+    const suppr = e.target.closest('[data-achat-session-suppr]');
+    if (suppr) {
+      const histo = lireHisto();
+      histo.splice(Number(suppr.dataset.achatSessionSuppr), 1);
+      ecrire('searchee-mes-achats', histo); ouvrirHistorique();
+    }
+  });
+  btn.addEventListener('click', ouvrirListe);
+  document.querySelector('#btn-achats-fermer')
+    ?.addEventListener('click', () => { panneau.hidden = true; });
+  window.addEventListener('searchee-liste-achat-maj', majBouton);
+  window.SearcheeAchats = { ouvrirListe, ouvrirHistorique, majBouton };
+  majBouton();
+  if (location.hash === '#mes-achats') ouvrirHistorique();
+  if (location.hash === '#liste-achat') ouvrirListe();
+})();
+
+/* 3.0.0 : vocal, code-barres, lien, carte, hors-ligne.
+   Réel quand l'appareil le permet, repli honnête sinon. */
+(function modesRecherche() {
+  const panneau = document.querySelector('#panneau-modes');
+  const contenu = document.querySelector('#modes-contenu');
+  if (!panneau || !contenu) return;
+  let fluxCamera = null;
+  const fermer = () => {
+    panneau.hidden = true; panneau.classList.remove('panneau-carte-plein');
+    fluxCamera?.getTracks().forEach((p) => p.stop());
+    fluxCamera = null;
+  };
+  document.querySelector('#btn-modes-fermer')
+    ?.addEventListener('click', fermer);
+  const ouvrir = (html) => { contenu.innerHTML = html; panneau.hidden = false;
+    panneau.classList.toggle('panneau-carte-plein', html.includes('carte-vue')); };
+  /* 4.9.5 : Carte ouvrable directement depuis le menu latéral,
+     sans dépendre du clic simulé sur le bouton de l'accueil
+     (qui ne répondait pas depuis le menu sur le téléphone). */
+  const ouvrirCarte = () => {
+    let expliquee = false;
+    try { expliquee = localStorage.getItem('searchee-carte-expliquee') === '1'; } catch {}
+    if (!expliquee) { explicationCarte(false); return; }
+    rendreCarte(); chargerCarte();
+  };
+  window.SearcheeOuvrirCarte = ouvrirCarte;
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img?.dataset?.tuileSecours) { img.src = img.dataset.tuileSecours; delete img.dataset.tuileSecours; }
+    else if (img?.dataset?.imgOptionnelle) img.remove();
+  }, true);
+  document.querySelector('#btn-carte')?.addEventListener('click', ouvrirCarte);
+  const lancer = (q) => {
+    fermer();
+    document.querySelector('#q').value = q;
+    document.querySelector('#form-recherche').requestSubmit();
+  };
+
+  /* 4.1.5 vocal : micro dans la barre de recherche. Sur Android,
+     reconnaissance native du téléphone (SpeechRecognition n'existe pas
+     en WebView) ; sur Chrome, reconnaissance du navigateur. */
+  document.querySelector('#btn-vocal')?.addEventListener('click', async (e) => {
+    const bouton = e.currentTarget;
+    bouton.classList.add('ecoute');
+    const fini = () => bouton.classList.remove('ecoute');
+    if (window.SearcheeVocalNative) {
+      ouvrir('<p class="aide" role="status">Je vous écoute… dites ce que vous cherchez.</p>');
+      try {
+        const r = await window.SearcheeVocalNative(
+          window.SearcheeI18n?.langue() || 'fr');
+        fini();
+        if (r?.texte) { lancer(r.texte); return; }
+        ouvrir('<p class="aide">' + esc(r?.message
+          || 'Je n’ai pas entendu. Réessayez, ou écrivez votre recherche.') + '</p>');
+      } catch { fini(); ouvrir('<p class="aide">Micro indisponible. Écrivez votre recherche.</p>'); }
+      return;
+    }
+    const Reconnaissance = window.SpeechRecognition
+      || window.webkitSpeechRecognition;
+    if (!Reconnaissance) {
+      fini();
+      ouvrir('<p class="aide">La recherche vocale n’est pas disponible '
+        + 'sur cet appareil ou ce navigateur. Écrivez votre recherche, '
+        + 'ou utilisez la photo.</p>');
+      return;
+    }
+    ouvrir('<p class="aide" role="status">Je vous écoute… dites ce que vous cherchez.</p>');
+    const reco = new Reconnaissance();
+    const langues = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES', de: 'de-DE',
+      it: 'it-IT', pt: 'pt-PT', nl: 'nl-NL', pl: 'pl-PL' };
+    reco.lang = langues[window.SearcheeI18n?.langue()] || 'fr-FR';
+    reco.interimResults = false;
+    reco.onresult = (ev) => {
+      fini();
+      const texte = ev.results?.[0]?.[0]?.transcript?.trim();
+      if (texte) lancer(texte);
+    };
+    reco.onerror = () => { fini(); ouvrir('<p class="aide">Je n’ai pas entendu. '
+      + 'Réessayez, ou écrivez votre recherche.</p>'); };
+    reco.onend = fini;
+    try { reco.start(); } catch { fini(); }
+  });
+
+  /* 4.1.5 code-barres : caméra réelle + décodeur intégré EAN-13 /
+     UPC-A / EAN-8 (BarcodeDetector absent en WebView Android), saisie
+     manuelle et photo en secours. Le code trouvé lance la recherche. */
+  const MOTIFS_CB = {
+    L: ['0001101','0011001','0010011','0111101','0100011','0110001',
+        '0101111','0111011','0110111','0001011'],
+    G: ['0100111','0110011','0011011','0100001','0011101','0111001',
+        '0000101','0010001','0001001','0010111'],
+    R: ['1110010','1100110','1101100','1000010','1011100','1001110',
+        '1010000','1000100','1001000','1110100'],
+  };
+  const PARITE_EAN13 = ['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG',
+    'LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+  function decoderModules(bits) {
+    // bits : chaîne 0/1, 1 = barre noire. EAN-13 (95), UPC-A (95), EAN-8 (67)
+    const chiffre = (motif, types) => {
+      for (const ty of types) {
+        const i = MOTIFS_CB[ty].indexOf(motif);
+        if (i >= 0) return { d: String(i), ty };
+      }
+      return null;
+    };
+    const controle = (code) => {
+      let somme = 0;
+      for (let i = 0; i < code.length - 1; i++)
+        somme += Number(code[i]) * ((code.length - i) % 2 === 0 ? 3 : 1);
+      return (10 - (somme % 10)) % 10 === Number(code[code.length - 1]);
+    };
+    if (bits.length === 95 && bits.startsWith('101')
+        && bits.slice(45, 50) === '01010' && bits.endsWith('101')) {
+      let gauche = '', parites = '';
+      for (let i = 0; i < 6; i++) {
+        const c = chiffre(bits.slice(3 + i * 7, 10 + i * 7), ['L', 'G']);
+        if (!c) return null;
+        gauche += c.d; parites += c.ty;
+      }
+      let droite = '';
+      for (let i = 0; i < 6; i++) {
+        const c = chiffre(bits.slice(50 + i * 7, 57 + i * 7), ['R']);
+        if (!c) return null;
+        droite += c.d;
+      }
+      const premier = PARITE_EAN13.indexOf(parites);
+      if (premier < 0) return null;
+      const code = String(premier) + gauche + droite;
+      return controle(code) ? code : null;
+    }
+    if (bits.length === 67 && bits.startsWith('101')
+        && bits.slice(31, 36) === '01010' && bits.endsWith('101')) {
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        const c = chiffre(bits.slice(3 + i * 7, 10 + i * 7), ['L']);
+        if (!c) return null;
+        code += c.d;
+      }
+      for (let i = 0; i < 4; i++) {
+        const c = chiffre(bits.slice(36 + i * 7, 43 + i * 7), ['R']);
+        if (!c) return null;
+        code += c.d;
+      }
+      return controle(code) ? code : null;
+    }
+    return null;
+  }
+  function decoderLigne(grise) {
+    // Une ligne d'image en niveaux de gris -> code ou null.
+    const n = grise.length;
+    if (n < 80) return null;
+    let min = 255, max = 0;
+    for (const v of grise) { if (v < min) min = v; if (v > max) max = v; }
+    if (max - min < 40) return null;
+    const seuil = (min + max) / 2;
+    const runs = [];
+    let noir = grise[0] < seuil, debut = 0;
+    for (let i = 1; i <= n; i++) {
+      const b = i < n && grise[i] < seuil;
+      if (i === n || b !== noir) {
+        runs.push({ noir, debut, fin: i, long: i - debut });
+        noir = b; debut = i;
+      }
+    }
+    for (let s = 0; s < runs.length; s++) {
+      if (!runs[s].noir) continue;
+      for (const total of [95, 67]) {
+        // Nombre de runs attendu : garde 3 + chiffres*4 + centre 5 + garde 3
+        const nbRuns = total === 95 ? 59 : 43;
+        if (s + nbRuns > runs.length) continue;
+        const segment = runs.slice(s, s + nbRuns);
+        const largeur = segment[nbRuns - 1].fin - segment[0].debut;
+        const module = largeur / total;
+        if (module < 1.2) continue;
+        // Échantillonner le centre de chaque module
+        let bits = '';
+        for (let m = 0; m < total; m++) {
+          const x = Math.min(n - 1,
+            Math.floor(segment[0].debut + (m + 0.5) * module));
+          bits += grise[x] < seuil ? '1' : '0';
+        }
+        const code = decoderModules(bits)
+          || decoderModules([...bits].reverse().join(''));
+        if (code) return code;
+      }
+    }
+    return null;
+  }
+  function decoderImageCodeBarres(source, largeur, hauteur) {
+    const canvas = document.createElement('canvas');
+    const W = Math.min(960, largeur), H = Math.max(1,
+      Math.round(hauteur * W / largeur));
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, W, H);
+    let data;
+    try { data = ctx.getImageData(0, 0, W, H).data; } catch { return null; }
+    for (const frac of [0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72, 0.2, 0.8]) {
+      const y = Math.min(H - 1, Math.floor(H * frac));
+      const grise = new Uint8Array(W);
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        grise[x] = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000;
+      }
+      const code = decoderLigne(grise);
+      if (code) return code;
+    }
+    return null;
+  }
+  window.SearcheeCodeBarres = { decoderModules, decoderLigne };
+
+  document.querySelector('#btn-codebarres')?.addEventListener('click', async () => {
+    ouvrir('<h3>Scanner un code-barres</h3>'
+      + '<div class="scan-cadre"><video id="video-codebarres" autoplay '
+      + 'playsinline muted></video><div class="scan-viseur"></div></div>'
+      + '<p class="aide" role="status" data-scan-etat>Ouverture de la caméra… '
+      + 'visez le code-barres du produit.</p>'
+      + '<form id="form-codebarres" class="photo-nom-ligne">'
+      + '<input id="champ-codebarres" type="text" inputmode="numeric" '
+      + 'placeholder="Ou écrivez le code (chiffres sous les barres)" '
+      + 'aria-label="Code-barres en chiffres">'
+      + '<button type="submit" class="bouton-rechercher">Chercher</button></form>'
+      + '<div class="scan-actions"><label class="bouton-filtre">'
+      + 'Photo du code-barres<input type="file" accept="image/*" '
+      + 'capture="environment" data-scan-photo hidden></label></div>');
+    const etat = contenu.querySelector('[data-scan-etat]');
+    contenu.querySelector('#form-codebarres').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = contenu.querySelector('#champ-codebarres').value
+        .replace(/[^0-9]/g, '');
+      if (code.length >= 8) lancer(code);
+      else etat.textContent = 'Écrivez au moins les 8 chiffres du code.';
+    });
+    contenu.querySelector('[data-scan-photo]').addEventListener('change', (e) => {
+      const fichier = e.target.files?.[0];
+      if (!fichier) return;
+      const img = new Image();
+      img.onload = () => {
+        const code = decoderImageCodeBarres(img, img.naturalWidth,
+          img.naturalHeight);
+        URL.revokeObjectURL(img.src);
+        if (code) lancer(code);
+        else etat.textContent = 'Code illisible sur cette photo : '
+          + 'reprenez-la de plus près, bien droite, ou écrivez les chiffres.';
+      };
+      img.src = URL.createObjectURL(fichier);
+    });
+    if (!navigator.mediaDevices?.getUserMedia) {
+      etat.textContent = 'Caméra indisponible ici : prenez le code en '
+        + 'photo ci-dessous, ou écrivez ses chiffres.';
+      return;
+    }
+    try {
+      fluxCamera = await navigator.mediaDevices.getUserMedia(
+        { video: { facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false });
+      const video = contenu.querySelector('#video-codebarres');
+      if (!video) { fluxCamera.getTracks().forEach((p) => p.stop()); return; }
+      video.srcObject = fluxCamera;
+      await video.play().catch(() => {});
+      etat.textContent = 'Visez le code-barres, bien droit, à 10-20 cm…';
+      let detecteur = null;
+      if ('BarcodeDetector' in window) {
+        try { detecteur = new BarcodeDetector({ formats: ['ean_13',
+          'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] }); }
+        catch { try { detecteur = new BarcodeDetector(); } catch {} }
+      }
+      let dernierEssai = 0;
+      const boucle = async () => {
+        if (panneau.hidden || !fluxCamera) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          let code = null;
+          if (detecteur) {
+            try {
+              const codes = await detecteur.detect(video);
+              code = codes?.[0]?.rawValue || null;
+            } catch { /* repli décodeur intégré */ }
+          }
+          if (!code) code = decoderImageCodeBarres(video,
+            video.videoWidth, video.videoHeight);
+          if (code) {
+            etat.textContent = 'Code trouvé : ' + code;
+            lancer(String(code));
+            return;
+          }
+        }
+        dernierEssai = Date.now();
+        setTimeout(boucle, 280);
+      };
+      boucle();
+    } catch {
+      etat.textContent = 'Caméra refusée ou indisponible : autorisez la '
+        + 'caméra pour Searchee, ou prenez le code en photo ci-dessous, '
+        + 'ou écrivez ses chiffres.';
+    }
+  });
+
+  document.querySelector('#btn-lien')?.addEventListener('click', () => {
+    ouvrir('<form id="form-lien" class="photo-nom-ligne">'
+      + '<input id="champ-lien" type="url" inputmode="url" '
+      + 'placeholder="Collez le lien d’une annonce…" aria-label="Lien d’une annonce">'
+      + '<button type="submit" class="bouton-rechercher">Analyser</button></form>'
+      + '<p class="aide">Nous lisons l’annonce et nous vous indiquons si c’est une bonne affaire.</p>');
+    document.querySelector('#form-lien').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const url = document.querySelector('#champ-lien').value.trim();
+      if (!/^https?:\/\//.test(url)) return;
+      fermer();
+      if (window.SearcheeAndroid && /analyser\.html/.test('analyser.html')) {
+        location.href = 'analyser.html?partage=' + encodeURIComponent(url);
+        return;
+      }
+      window.SearcheeMessage?.analyserAnnonceUI(
+        { url, titre: url, prix: null, plateforme: 'Lien collé' },
+        { recherche: '' });
+    });
+  });
+
+  /* 4.1.7 : Carte refaite. Première ouverture : explication du
+     principe avec logos/icônes. Ensuite vraie carte Maps (lien Maps
+     accepté), filtres annonces / favoris / enregistrés / panier /
+     vide-greniers, vide-greniers des agendas autour de la ville,
+     itinéraire par élément. Aucune coordonnée inventée : les lieux
+     sont des textes, Maps les place. */
+  /* CARTE-PARSER-DEBUT */
+  const slugVilleCarte = (ville) => String(ville || '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/\b\d{5}\b/g, ' ').replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const MOIS_CARTE = { janvier: 0, fevrier: 1, mars: 2, avril: 3, mai: 4,
+    juin: 5, juillet: 6, aout: 7, septembre: 8, octobre: 9,
+    novembre: 10, decembre: 11 };
+  const sansAccentsCarte = (s) => String(s || '').normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').toLowerCase();
+  function dateCarte(texte) {
+    const t = sansAccentsCarte(texte);
+    let m = t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = t.match(/\b(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})\b/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    m = t.match(/\b(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+(\d{4})\b/);
+    if (m) return `${m[3]}-${String(MOIS_CARTE[m[2]] + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+  }
+  function texteHtmlCarte(html) {
+    return String(html || '')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+      .replace(/&#39;|&apos;/gi, '’').replace(/&quot;/gi, '"')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function horairesDepuisTexte(texte) {
+    const t = String(texte || '');
+    let m = t.match(/\b(\d{1,2})h(\d{2})?\s*(?:à|a|-|–|—)\s*(\d{1,2})h(\d{2})?\b/i);
+    if (m) return `${Number(m[1])}h${m[2] || ''} – ${Number(m[3])}h${m[4] || ''}`;
+    m = t.match(/\b(?:dès|a partir de|à partir de)\s*(\d{1,2})h(\d{2})?\b/i);
+    if (m) return `dès ${Number(m[1])}h${m[2] || ''}`;
+    m = t.match(/\b(\d{1,2}):(\d{2})\s*(?:-|–|à)\s*(\d{1,2}):(\d{2})\b/);
+    if (m) return `${Number(m[1])}h${m[2]} – ${Number(m[3])}h${m[4]}`;
+    return '';
+  }
+  function imageDepuisHtml(html, base) {
+    const brut = String(html || '');
+    const og = brut.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+      || brut.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']/i);
+    const img = og || brut.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i);
+    if (!img) return '';
+    try {
+      const u = new URL(img[1].replace(/&amp;/g, '&'), base || 'https://vide-greniers.org/');
+      return /^https?:$/.test(u.protocol) && !/logo|icon|sprite|blank|pixel/i.test(u.pathname)
+        ? u.href : '';
+    } catch { return ''; }
+  }
+  function parseDetailVideGrenier(html, base) {
+    const texte = texteHtmlCarte(html);
+    const sortie = { image: imageDepuisHtml(html, base),
+      horaires: horairesDepuisTexte(texte), adresse: '', description: '',
+      entree: /entrée gratuite|entree gratuite/i.test(texte) ? 'Entrée gratuite' : '',
+      exposants: (texte.match(/(\d{1,4})\s*exposants/i) || [])[0] || '' };
+    const scripts = String(html || '').match(
+      /<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi) || [];
+    for (const bloc of scripts) {
+      try {
+        const data = JSON.parse(bloc.replace(/<[^>]+>/g, '').trim());
+        const liste = Array.isArray(data) ? data : (data['@graph'] || [data]);
+        for (const ev of liste) {
+          if (!ev || !/event/i.test(String(ev['@type'] || ''))) continue;
+          const loc = Array.isArray(ev.location) ? ev.location[0] : ev.location;
+          const adresse = typeof loc?.address === 'string' ? loc.address
+            : [loc?.address?.streetAddress, loc?.address?.postalCode,
+               loc?.address?.addressLocality].filter(Boolean).join(' ');
+          sortie.adresse = [loc?.name, adresse].filter(Boolean).join(' — ') || sortie.adresse;
+          sortie.description = texteHtmlCarte(ev.description || '').slice(0, 500)
+            || sortie.description;
+          const img = Array.isArray(ev.image) ? ev.image[0] : ev.image;
+          if (img) sortie.image = typeof img === 'string' ? img : (img.url || sortie.image);
+          const debut = String(ev.startDate || '').match(/T(\d{2}):(\d{2})/);
+          const fin = String(ev.endDate || '').match(/T(\d{2}):(\d{2})/);
+          if (debut) sortie.horaires = `${Number(debut[1])}h${debut[2]}`
+            + (fin ? ` – ${Number(fin[1])}h${fin[2]}` : '');
+        }
+      } catch { /* détail lu en texte ci-dessous */ }
+    }
+    if (!sortie.description) {
+      const m = texte.match(/Informations générales\s+(.{20,420}?)(?:Contact|Publié le|Dates de l)/i);
+      if (m) sortie.description = m[1].trim().slice(0, 500);
+    }
+    return sortie;
+  }
+  /* Horaires OpenStreetMap (Mo-Sa 09:00-18:00; Su off…) : ouvert /
+     fermé seulement quand c'est lisible, sinon on le dit. */
+  function etatOuverture(horaires, maintenant = new Date()) {
+    const brut = String(horaires || '').trim();
+    if (!brut) return { ouvert: null, libelle: 'Horaires non précisés' };
+    if (/^24\/7$/.test(brut)) return { ouvert: true, libelle: 'Ouvert 24 h/24' };
+    const jours = { Mo: 1, Tu: 2, We: 3, Th: 4, Fr: 5, Sa: 6, Su: 0 };
+    const noms = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    const jour = maintenant.getDay();
+    const minutes = maintenant.getHours() * 60 + maintenant.getMinutes();
+    let regleJour = '';
+    for (const regle of brut.split(';').map((s) => s.trim()).filter(Boolean)) {
+      const m = regle.match(/^((?:Mo|Tu|We|Th|Fr|Sa|Su)(?:\s*[-,]\s*(?:Mo|Tu|We|Th|Fr|Sa|Su))*)\s+(.+)$/);
+      const plages = m ? m[1].split(',').map((s) => s.trim()) : [null];
+      const concerne = plages.some((p) => {
+        if (!p) return true;
+        const [a, b] = p.split('-').map((s) => jours[s.trim()]);
+        if (b == null) return a === jour;
+        const suite = [];
+        for (let d = a; ; d = (d + 1) % 7) { suite.push(d); if (d === b) break; }
+        return suite.includes(jour);
+      });
+      if (!concerne) continue;
+      const reste = m ? m[2] : regle;
+      if (/^(off|closed)$/i.test(reste)) regleJour = 'Fermé le ' + noms[jour];
+      else {
+        const heures = [...reste.matchAll(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/g)];
+        for (const h of heures) {
+          const debut = Number(h[1]) * 60 + Number(h[2]);
+          const fin = Number(h[3]) * 60 + Number(h[4]);
+          const fmt = (x) => `${Math.floor(x / 60)}h${String(x % 60).padStart(2, '0')}`;
+          if (minutes >= debut && minutes < fin)
+            return { ouvert: true, libelle: `Ouvert · ferme à ${fmt(fin)}` };
+          if (minutes < debut)
+            return { ouvert: false, libelle: `Fermé · ouvre à ${fmt(debut)}` };
+        }
+        if (heures.length) regleJour = 'Fermé pour aujourd’hui';
+      }
+    }
+    return regleJour ? { ouvert: false, libelle: regleJour }
+      : { ouvert: null, libelle: 'Horaires : ' + brut.slice(0, 80) };
+  }
+  function distanceEntreKm(a, b) {
+    if (!a || !b || a.latitude == null || b.latitude == null) return null;
+    const rad = (d) => d * Math.PI / 180;
+    const dLat = rad(b.latitude - a.latitude);
+    const dLon = rad(b.longitude - a.longitude);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude))
+      * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+    return Math.round(6371 * 2 * Math.asin(Math.sqrt(h)) * 10) / 10;
+  }
+  const CATEGORIES_MAGASINS = { second_hand: 'Seconde main', charity: 'Magasin solidaire',
+    antiques: 'Antiquaire / brocante', pawnbroker: 'Dépôt-vente',
+    clothes: 'Friperie', books: 'Livres d’occasion' };
+  function parseMagasinsOSM(elements, centre) {
+    const vus = new Set(); const sortie = [];
+    for (const el of elements || []) {
+      const t = el.tags || {};
+      const nom = String(t.name || t.brand || t.operator || '').trim();
+      if (!nom) continue;
+      const lat = el.lat ?? el.center?.lat; const lon = el.lon ?? el.center?.lon;
+      if (lat == null || lon == null) continue;
+      const cle = sansAccentsCarte(nom) + '|' + lat.toFixed(4) + '|' + lon.toFixed(4);
+      if (vus.has(cle)) continue; vus.add(cle);
+      const adresse = [[t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '),
+        [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      const image = /^https?:\/\//.test(t.image || '') ? t.image : '';
+      sortie.push({ type: 'magasin', id: 'osm:' + el.type + '/' + el.id,
+        badge: /emmaüs|emmaus/i.test(nom) ? 'Emmaüs'
+          : (CATEGORIES_MAGASINS[t.shop] || 'Seconde main'),
+        source: 'OpenStreetMap', titre: nom, lieu: adresse || t['addr:city'] || '',
+        adresse, date: '', horaires: t.opening_hours || '',
+        telephone: t.phone || t['contact:phone'] || '', image,
+        latitude: lat, longitude: lon,
+        distanceKm: distanceEntreKm(centre, { latitude: lat, longitude: lon }),
+        description: [t.description, t['opening_hours'] ? 'Horaires : ' + t.opening_hours : '']
+          .filter(Boolean).join(' · ') });
+    }
+    return sortie.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
+  }
+  const cleLieuCarte = (it) => it.id || sansAccentsCarte(
+    `${it.type}|${it.titre}|${it.lieu}|${it.date || ''}`).replace(/[^a-z0-9|]+/g, ' ').trim();
+  function parseVideGreniers(html, source, base) {
+    const items = [];
+    const pousser = (it) => {
+      if (!it || !(it.titre || it.lieu)) return;
+      items.push({ type: 'vide-grenier', source, badge: 'Vide-grenier',
+        titre: String(it.titre || 'Vide-grenier').slice(0, 140),
+        lieu: String(it.lieu || '').slice(0, 160),
+        adresse: String(it.adresse || it.lieu || '').slice(0, 200),
+        date: it.date || '', horaires: it.horaires || '',
+        image: it.image || '', description: String(it.description || '').slice(0, 500),
+        entree: it.entree || '', exposants: it.exposants || '',
+        distanceKm: it.distanceKm ?? null, url: it.url || '' });
+    };
+    // 1) Données structurées Event (quand l'agenda les publie).
+    const scripts = String(html || '').match(
+      /<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi) || [];
+    for (const bloc of scripts) {
+      try {
+        const brut = bloc.replace(/<[^>]+>/g, '').trim();
+        const data = JSON.parse(brut);
+        const liste = Array.isArray(data) ? data
+          : (data['@graph'] || [data]);
+        for (const ev of liste) {
+          if (!ev || !/event/i.test(String(ev['@type'] || ''))) continue;
+          const loc = Array.isArray(ev.location) ? ev.location[0] : ev.location;
+          const adresse = typeof loc?.address === 'string' ? loc.address
+            : [loc?.address?.streetAddress, loc?.address?.postalCode,
+               loc?.address?.addressLocality].filter(Boolean).join(' ');
+          const debut = String(ev.startDate || '').match(/T(\d{2}):(\d{2})/);
+          const fin = String(ev.endDate || '').match(/T(\d{2}):(\d{2})/);
+          const imgEv = Array.isArray(ev.image) ? ev.image[0] : ev.image;
+          pousser({ titre: ev.name, date: dateCarte(ev.startDate || ''),
+            lieu: [loc?.name, adresse].filter(Boolean).join(' — '),
+            adresse: [loc?.name, adresse].filter(Boolean).join(' — '),
+            horaires: debut ? `${Number(debut[1])}h${debut[2]}` + (fin ? ` – ${Number(fin[1])}h${fin[2]}` : '') : '',
+            image: typeof imgEv === 'string' ? imgEv : (imgEv?.url || ''),
+            description: texteHtmlCarte(ev.description || ''),
+            url: ev.url || '' });
+        }
+      } catch { /* bloc illisible : on continue avec le texte */ }
+    }
+    if (items.length) return items;
+    // 2) Lignes d'agenda : blocs li/article/div, sinon lignes de texte.
+    const chunks = String(html || '')
+      .split(/<\/(?:li|article|tr)>/i)
+      .filter((c) => /vide[- ]grenier|brocante|marché aux puces|marche aux puces|braderie|vide[- ]maison|foire à tout|bourse aux (jouets|vêtements|livres)/i
+        .test(texteHtmlCarte(c)));
+    const lignes = chunks.length ? chunks
+      : texteHtmlCarte(html).split(/(?=\b\d{1,2}[\/.]\d{1,2}[\/.]\d{4}\b)/);
+    for (const chunk of lignes.slice(0, 120)) {
+      const texte = texteHtmlCarte(chunk);
+      if (!/vide[- ]grenier|brocante|marché aux puces|marche aux puces|braderie|vide[- ]maison|foire à tout|bourse aux (jouets|vêtements|livres)/i.test(texte)) continue;
+      const href = (String(chunk).match(/href=["']([^"']+)["']/i) || [])[1] || '';
+      let url = '';
+      try { url = href ? new URL(href, base).href : ''; } catch {}
+      const dist = texte.match(/\b(\d{1,3}(?:[.,]\d)?)\s*km\b/i);
+      const lieuM = texte.match(/([A-ZÀ-Þ][\wÀ-ÿ'’-]*(?:[ -][A-ZÀ-Þ][\wÀ-ÿ'’-]*)*)\s*\((\d{2,5})\)/);
+      const date = dateCarte(texte);
+      let titre = texte
+        .replace(/\b\d{1,2}[\/.]\d{1,2}[\/.]\d{4}\b/g, ' ')
+        .replace(/\b\d{1,3}(?:[.,]\d)?\s*km\b/gi, ' ')
+        .replace(/\s+/g, ' ').trim();
+      if (titre.length > 110) titre = titre.slice(0, 110).trim() + '…';
+      pousser({ titre: titre || 'Vide-grenier',
+        lieu: lieuM ? `${lieuM[1]} (${lieuM[2]})` : '',
+        date, horaires: horairesDepuisTexte(texte),
+        image: imageDepuisHtml(chunk, base),
+        entree: /entrée gratuite|entree gratuite/i.test(texte) ? 'Entrée gratuite' : '',
+        exposants: (texte.match(/(\d{1,4})\s*exposants/i) || [])[0] || '',
+        distanceKm: dist ? Number(dist[1].replace(',', '.')) : null,
+        url });
+    }
+    return items;
+  }
+  function fusionnerVideGreniers(listes) {
+    const vues = new Map();
+    for (const it of listes.flat()) {
+      if (!it) continue;
+      const cle = sansAccentsCarte(
+        `${it.date}|${it.lieu}|${String(it.titre).slice(0, 60)}`)
+        .replace(/[^a-z0-9|]+/g, ' ').trim();
+      if (!vues.has(cle)) vues.set(cle, it);
+    }
+    return [...vues.values()].sort((a, b) =>
+      String(a.date || '9999').localeCompare(String(b.date || '9999'))
+      || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
+  }
+  /* 4.5.2 : brocantes et vide-greniers référencés sur les sites
+     agendas spécialisés, centrés sur la ville quand le site le
+     permet. Lecture automatique tentée en parallèle ; si un site
+     la refuse, son agenda reste ouvert en un touche ci-dessous.
+     Aucun événement inventé : seuls ceux lus sur les sites (ou
+     notés par l'utilisateur) s'affichent dans la liste. */
+  function sourcesBrocantes(ville) {
+    const slug = slugVilleCarte(ville);
+    const dept = (String(ville || '').match(/\b(\d{2})\d{3}\b/) || [])[1] || '';
+    return [
+      { nom: 'Vide-greniers.org', base: 'https://vide-greniers.org/',
+        url: slug ? `https://vide-greniers.org/evenements/${slug}` : 'https://vide-greniers.org/',
+        desc: 'Agenda national, autour de votre ville', lecture: true },
+      { nom: 'Vide-greniers.com', base: 'https://www.vide-greniers.com/',
+        url: 'https://www.vide-greniers.com/', lecture: true },
+      { nom: 'Brocabrac', base: 'https://brocabrac.fr/',
+        url: (slug && dept) ? `https://brocabrac.fr/${dept}/${slug}/vide-grenier/`
+          : dept ? `https://brocabrac.fr/${dept}/` : 'https://brocabrac.fr/',
+        desc: 'Brocantes, vide-greniers et marchés aux puces par département',
+        lecture: true },
+      ...(dept ? [{ nom: 'Brocabrac ce week-end', base: 'https://brocabrac.fr/',
+        url: `https://brocabrac.fr/${dept}/week-end/`,
+        desc: 'Uniquement samedi et dimanche dans votre département', lecture: false }] : []),
+      { nom: 'Sabradou', base: 'https://sabradou.com/',
+        url: 'https://sabradou.com/',
+        desc: 'Agenda gratuit, très complet dans les Hauts-de-France et en Belgique',
+        lecture: true },
+      { nom: 'Mon Comptoir', base: 'https://www.mon-comptoir.com/',
+        url: 'https://www.mon-comptoir.com/agenda/brocantes',
+        desc: 'Prochains brocantes et vide-greniers par région', lecture: true },
+      { nom: 'Alentoor', base: 'https://www.alentoor.fr/',
+        url: slug ? `https://www.alentoor.fr/${slug}/agenda/brocante-vide-grenier`
+          : 'https://www.alentoor.fr/',
+        desc: 'Agenda local des brocantes autour de votre ville', lecture: true },
+      { nom: 'vide.maison', base: 'https://vide.maison/',
+        url: 'https://vide.maison/',
+        desc: 'Vide-maisons, vide-greniers et brocantes entre particuliers',
+        lecture: true },
+    ];
+  }
+  function estWeekEndCarte(dateIso, maintenant = new Date()) {
+    if (!dateIso) return false;
+    const d = new Date(dateIso + 'T12:00:00');
+    if (isNaN(d)) return false;
+    const jour = maintenant.getDay(); // 0 dimanche … 6 samedi
+    const samedi = new Date(maintenant); samedi.setHours(0, 0, 0, 0);
+    samedi.setDate(samedi.getDate() + (jour === 0 ? -1 : 6 - jour));
+    const dimanche = new Date(samedi); dimanche.setDate(dimanche.getDate() + 1);
+    dimanche.setHours(23, 59, 59, 999);
+    return d >= samedi && d <= dimanche;
+  }
+  /* CARTE-PARSER-FIN */
+  window.SearcheeCarte = { parseVideGreniers, parseDetailVideGrenier,
+    parseMagasinsOSM, etatOuverture, horairesDepuisTexte, cleLieuCarte,
+    fusionnerVideGreniers, estWeekEndCarte, slugVilleCarte, sourcesBrocantes };
+
+  const ICONES_CARTE = {
+    annonce: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 11 3H4v7l9.6 10.4a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z"/><circle cx="8" cy="7" r="1.4"/></svg>',
+    favori: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7Z"/></svg>',
+    videGrenier: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    filtre: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8Z"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  };
+  /* 4.8.7 Carte refaite : deux catégories seulement — Magasins
+     fixes (seconde main, dépôt-vente, Emmaüs…) et Vide-greniers du
+     week-end — plus les Favoris. Tout s'affiche dans Searchee :
+     aucun lien vers les sites agendas. */
+  let filtreCarte = 'magasins';
+  let weekEndCarte = true;
+  let ficheCarte = null;
+  let vueCarte = null; // {lat, lon, zoom, cle} centre/zoom de la carte à points
+  let etatVgCarte = { items: [], message: '', chargement: false };
+  let etatMagasinsCarte = { items: [], message: '', chargement: false };
+  const favorisLieuxCarte = () => lire('searchee-carte-favoris', []) || [];
+  const estFavoriLieu = (it) =>
+    favorisLieuxCarte().some((f) => cleLieuCarte(f) === cleLieuCarte(it));
+  const basculerFavoriLieu = (it) => {
+    const liste = favorisLieuxCarte();
+    const cle = cleLieuCarte(it);
+    const reste = liste.filter((f) => cleLieuCarte(f) !== cle);
+    const nouveau = reste.length === liste.length
+      ? [{ ...it, url: '' }, ...reste].slice(0, 100) : reste;
+    try { localStorage.setItem('searchee-carte-favoris', JSON.stringify(nouveau)); } catch {}
+    return nouveau.length > reste.length;
+  };
+
+  const reglagesCarte = () => {
+    try { return window.SearcheeI18n?.reglages() || lire('searchee-reglages', {}); }
+    catch { return lire('searchee-reglages', {}); }
+  };
+  const sauverReglagesCarte = (patch) => {
+    const r = { ...lire('searchee-reglages', {}), ...patch };
+    try { localStorage.setItem('searchee-reglages', JSON.stringify(r)); } catch {}
+    return r;
+  };
+  const lienItineraire = (destination) =>
+    'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination);
+
+  function itemsCarte() {
+    const profil = lire('searchee-extras', {}).profil || 'principal';
+    const cleVg = profil === 'principal' ? 'searchee-vide-greniers'
+      : 'searchee-vide-greniers-' + profil;
+    const manuels = (lire(cleVg, []) || []).map((v) => ({
+      type: 'vide-grenier', badge: 'Noté par vous', source: 'Noté par vous',
+      titre: v.titre || 'Vide-grenier', lieu: v.lieu || '', adresse: v.lieu || '',
+      date: v.date || '', horaires: v.horaires || '', image: '', description: '',
+      prix: null, url: '', distanceKm: null }));
+    return {
+      magasins: etatMagasinsCarte.items,
+      videGreniers: fusionnerVideGreniers([manuels, etatVgCarte.items]),
+      favoris: favorisLieuxCarte(),
+    };
+  }
+
+  function explicationCarte(retour) {
+    ouvrir(`<div class="carte-vue"><section class="carte-explication">
+      <div class="carte-logo-s" aria-hidden="true">S</div>
+      <h3>La Carte Searchee</h3>
+      <p><strong>Deux catégories simples : les magasins et les vide-greniers.</strong>
+      Tout s’affiche ici, dans Searchee : vous n’êtes jamais redirigé vers
+      un site agenda. Elle prend les couleurs de votre thème (bouton
+      « Thème » en bas à droite de la carte).</p>
+      <div class="carte-atouts">
+        <div class="carte-atout"><span class="carte-icone">${ICONES_CARTE.pin}</span>
+          <span><strong>Magasins fixes autour de vous</strong>
+          <span>Seconde main, dépôt-vente, Emmaüs, ressourceries, friperies
+          et brocantes, avec adresse, distance et ouvert ou fermé quand
+          les horaires sont connus.</span></span></div>
+        <div class="carte-atout"><span class="carte-icone">${ICONES_CARTE.videGrenier}</span>
+          <span><strong>Vide-greniers du week-end</strong>
+          <span>Ceux organisés samedi et dimanche autour de votre ville,
+          lus sur les agendas spécialisés et affichés ici : date,
+          horaires, lieu. Vérifiez toujours avant de partir : un
+          organisateur peut annuler.</span></span></div>
+        <div class="carte-atout"><span class="carte-icone">${ICONES_CARTE.favori}</span>
+          <span><strong>Vos favoris</strong>
+          <span>Le cœur sur un magasin ou un vide-grenier le conserve dans
+          l’onglet Favoris, pour le retrouver sans rechercher.</span></span></div>
+      </div>
+      <button type="button" class="bouton-rechercher" data-carte-voir>
+        ${retour ? 'Retour à la carte' : 'Voir la carte'}</button>
+      </section></div>`);
+    contenu.querySelector('[data-carte-voir]').addEventListener('click', () => {
+      try { localStorage.setItem('searchee-carte-expliquee', '1'); } catch {}
+      rendreCarte();
+      chargerCarte();
+    });
+  }
+
+  /* 4.2.2 : carte aux couleurs du thème, activée par défaut.
+     L'iframe Maps est cross-origin : on ne peut pas repeindre ses
+     tuiles une à une, on applique un filtre calculé depuis
+     l'accent et le fond du thème actif (teinte + clair/sombre).
+     Désactivable en bas à droite pour la vue normale. */
+  const carteThemeActive = () => {
+    try { return localStorage.getItem('searchee-carte-theme') !== '0'; }
+    catch { return true; }
+  };
+  function filtreCarteTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    const lireVar = (nom, defaut) => {
+      const v = (cs.getPropertyValue(nom) || '').trim();
+      if (!v) return defaut;
+      const m = v.match(/^#([0-9a-f]{6})$/i) || v.match(/^#([0-9a-f]{3})$/i);
+      if (m) { const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+        return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); }
+      const rgb = v.match(/\d+(?:\.\d+)?/g);
+      return rgb && rgb.length >= 3 ? rgb.slice(0, 3).map(Number) : defaut;
+    };
+    const accent = lireVar('--accent', [232, 93, 42]);
+    const fond = lireVar('--bg', [13, 11, 9]);
+    const [r, g, b] = accent.map((x) => x / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    let teinte = 0;
+    if (d) {
+      if (max === r) teinte = 60 * (((g - b) / d) % 6);
+      else if (max === g) teinte = 60 * ((b - r) / d + 2);
+      else teinte = 60 * ((r - g) / d + 4);
+    }
+    teinte = (teinte + 360) % 360;
+    const lumFond = (0.2126 * fond[0] + 0.7152 * fond[1] + 0.0722

@@ -1,4 +1,4 @@
-qTete !== teteMot
+eMot
       && /^(plateau|pieds|pied)\b[^,]{0,40}\b(seule?|seuls|uniquement)\b/.test(tete))
     return 'pieces';
   // 4.5.3 : type de vélo opposé ≠ produit (« vélo de route » ≠ VTT).
@@ -551,6 +551,22 @@ function analyserVariantes(q) {
       { label: 'iPhone', requete: 'iPhone' },
       { label: 'Samsung Galaxy', requete: 'Samsung Galaxy' },
       { label: 'Google Pixel', requete: 'Google Pixel' },
+    ]};
+  // 4.9.25 : « casque Sony » / « casque Bose » sans modèle = question
+  // du modèle, comme le reste de la tech à variantes.
+  if (/casque sony/.test(qSans) && !/(wh|wf|xm\d|ch\d|coque|etui|coussinets)/.test(qSans))
+    return { question: 'Quel casque Sony ?', options: [
+      tout('Tous les casques Sony', ['Sony WH-1000XM5', 'Sony WH-1000XM4', 'Sony WH-CH720N']),
+      { label: 'WH-1000XM5', requete: 'Sony WH-1000XM5' },
+      { label: 'WH-1000XM4', requete: 'Sony WH-1000XM4' },
+      { label: 'WH-CH720N', requete: 'Sony WH-CH720N' },
+    ]};
+  if (/casque bose/.test(qSans) && !/(quietcomfort|qc|ultra|coque|etui|coussinets)/.test(qSans))
+    return { question: 'Quel casque Bose ?', options: [
+      tout('Tous les casques Bose', ['Bose QuietComfort Ultra', 'Bose QuietComfort 45', 'Bose QuietComfort']),
+      { label: 'QuietComfort Ultra', requete: 'Bose QuietComfort Ultra' },
+      { label: 'QuietComfort 45', requete: 'Bose QuietComfort 45' },
+      { label: 'QuietComfort', requete: 'Bose QuietComfort' },
     ]};
   if (/^casque\b/.test(qSans.trim()) && !/(moto|velo|ski|gaming|bluetooth|sans fil|filaire|sony|bose|apple|airpods)/.test(qSans))
     return { question: 'Quel casque ?', options: [
@@ -1290,22 +1306,4 @@ function parseElectroDepot(text) {
     const apres = text.slice(m.index, m.index + 2500);
     const nom = (apres.match(/"name":"([^"]+)"/) || [])[1];
     const avant = text.slice(Math.max(0, m.index - 40000), m.index);
-    const prixM = [...avant.matchAll(/"standardPrice":\{"attributeName":"standardPrice"[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop()
-      || [...avant.matchAll(/"price":\{"attributeName":"Prix"[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop();
-    const split = apres.match(/"splitPrice":\{"unit":"(\d+)","decimal":"(\d{2})"\}/);
-    const prix = split ? parseFloat(split[1] + '.' + split[2])
-      : (prixM ? parseFloat(prixM[1]) : null);
-    const url = m[1].replace(/\\\//g, '/');
-    if (!nom || !prix || vus.has(url)) continue;
-    const stockM = [...avant.matchAll(/"stock":\{"attributeName":"Stock[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop();
-    vus.add(url);
-    out.push(offreNeuve({ titre: nom, prix, plateforme: 'Electro Dépôt', url,
-      photo: m[2].replace(/\\\//g, '/') || null,
-      stock: stockM ? (parseFloat(stockM[1]) > 0 ? 'En stock' : 'Rupture de stock') : null,
-      livraison: true, livraisonTexte: 'Livraison / retrait magasin' }));
-    if (out.length >= 30) break;
-  }
-  return out;
-}
-function parseAuchan(text) {
-  c
+    const pri

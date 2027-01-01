@@ -1,0 +1,1496 @@
+'use strict';
+/* Searchee — moteur complet de la maquette, porté dans le navigateur de
+   ItZzz : mêmes 29 plateformes de la maquette, 1 requête légère par site, aucun
+   contournement agressif, blocage signalé sans insister. */
+// Searchee — moteur de recherche autonome.
+// Pensé pour les extension Chrome, dans le navigateur de ItZzz : une requête
+// par site et par recherche, tous les sites en parallèle, cache 15 minutes.
+// Aucun contournement agressif : pas de captcha contourné, pas de retry en
+// boucle, on s'arrête dès qu'un site répond 403/429 et on le signale.
+// Vitesse (28/12/2026) : on n'attend plus le site le plus lent. Délai court
+// par site, réponse dès qu'on a assez d'annonces (≥ 2,2 s, ≥ 120 annonces,
+// ≥ 8 sites OK) et plafond dur à 3,4 s quoi qu'il arrive.
+
+const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+// Les sources ajoutées le 28/12/2026 (2e vague) sont lues avec un
+// User-Agent honnête qui dit qui on est : elles répondent proprement ainsi,
+// aucun déguisement nécessaire. 1 requête par site et par recherche.
+const UA_HONNETE = 'Searchee/0.1 (comparateur occasion en developpement; lecture legere, cache 15 min)';
+const TIMEOUT_MS = 3200;          // délai par site (avant : 8000, on attendait le plus lent)
+const DELAI_MAX_MS = 3400;        // plafond dur de la réponse, tous sites confondus
+const DELAI_MIN_MS = 2200;        // avant ça, on laisse leur chance aux sites normaux
+const ASSEZ_ANNONCES = 120;       // au-delà, attendre un site lent n'apporte presque rien
+const ASSEZ_SITES_OK = 8;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const CACHE_PARTIEL_MS = 3 * 60 * 1000; // réponse sans les sites lents : on réessaiera plus tôt
+const cache = new Map(); // best-effort : vit le temps de l'instance serverless
+
+async function getText(url, headers = {}, ua = UA, delai = TIMEOUT_MS) {
+  const r = await fetch(url, {
+    headers: { 'accept-language': 'fr-FR,fr;q=0.9', 'user-agent': ua, ...headers },
+    credentials: 'include',
+    signal: AbortSignal.timeout(delai),
+    redirect: 'follow',
+  });
+  const text = await r.text();
+  return { status: r.status, text };
+}
+
+const _cacheSansAccents = new Map();
+const sansAccents = (s = '') => {
+  const cle = String(s);
+  let v = _cacheSansAccents.get(cle);
+  if (v === undefined) {
+    v = cle.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ø/g, 'o')
+      .replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ß/g, 'ss');
+    if (_cacheSansAccents.size > 4000) _cacheSansAccents.clear();
+    _cacheSansAccents.set(cle, v);
+  }
+  return v;
+};
+const slug = (q) => sansAccents(q).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// Prix toutes locales : « 1 595 € », « 567,98 € », « 1.299,00 € » (DE),
+// « £1,299.00 » (UK/US), « 2 037,20 kr » (SE), « kr2,03720 » (Amazon :
+// symbole avant, milliers à la virgule, centimes en exposant collés).
+// Le 2e argument est un indice de devise quand le symbole est ambigu.
+function prixFr(s, deviseIndice) {
+  if (s == null || s === '') return null;
+  if (typeof s === 'number') return Number.isFinite(s) && s > 0 ? s : null;
+  const brut = String(s).replace(/[\u202f\u00a0]/g, ' ');
+  const devise = deviseIndice || (/£|\bGBP\b/.test(brut) ? 'GBP'
+    : /\$|\bUSD\b/.test(brut) ? 'USD'
+    : /zł|\bPLN\b/.test(brut) ? 'PLN'
+    : /\bCHF\b/.test(brut) ? 'CHF'
+    : /\bSEK\b/.test(brut) ? 'SEK'
+    : /\bDKK\b/.test(brut) ? 'DKK'
+    : /\bNOK\b/.test(brut) ? 'NOK' : null);
+  const m = brut.match(/\d[\d\s.,'’]*\d|\d/);
+  if (!m) return null;
+  let t = m[0].trim();
+  // Exposant collé après un groupe de milliers séparé par un espace :
+  // « 2 03720 » = 2 037,20 (et pas 203720).
+  const colleEspace = t.match(/^(\d{1,3})\s(\d{3})(\d{2})$/);
+  if (colleEspace) t = colleEspace[1] + colleEspace[2] + '.' + colleEspace[3];
+  else {
+    t = t.replace(/[\s'’]/g, '');
+    const virgules = (t.match(/,/g) || []).length;
+    const points = (t.match(/\./g) || []).length;
+    if (virgules && points) {
+      // Le dernier séparateur suivi de 1-2 chiffres est le décimal,
+      // l'autre est le séparateur de milliers (1,299.00 / 1.299,00).
+      const dec = t.lastIndexOf(',') > t.lastIndexOf('.') ? ',' : '.';
+      const mil = dec === ',' ? '.' : ',';
+      t = t.split(mil).join('').replace(dec, '.');
+    } else if (virgules > 1) {
+      const groupes = t.split(',');
+      // 1,299,000 = milliers ; 1,299,00 = décimal final.
+      t = groupes[groupes.length - 1].length === 2
+        ? groupes.slice(0, -1).join('') + '.' + groupes[groupes.length - 1]
+        : groupes.join('');
+    } else if (points > 1) {
+      const groupes = t.split('.');
+      t = groupes[groupes.length - 1].length === 2
+        ? groupes.slice(0, -1).join('') + '.' + groupes[groupes.length - 1]
+        : groupes.join('');
+    } else if (virgules === 1) {
+      const [ent, frac] = t.split(',');
+      if (frac.length === 5 && ent.length <= 3 && /^\d{3}\d{2}$/.test(frac))
+        t = ent + frac.slice(0, 3) + '.' + frac.slice(3); // kr2,03720
+      else if (frac.length === 3 && ent.length <= 3
+          && ['GBP', 'USD', 'SEK', 'DKK', 'NOK', 'PLN'].includes(devise))
+        t = ent + frac; // £1,299 / kr2,037 = milliers, pas 1,299
+      else t = ent + '.' + frac;
+    } else if (points === 1) {
+      const [ent, frac] = t.split('.');
+      // 1.299 (DE/PL milliers) ; un prix ne s'écrit pas avec 3 décimales.
+      if (frac.length === 3 && ent.length <= 3) t = ent + frac;
+    }
+  }
+  const n = parseFloat(t);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function nextData(text) {
+  const m = text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
+}
+function blocsJsonLd(text) {
+  const out = [];
+  for (const m of text.matchAll(/application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+    try { out.push(JSON.parse(m[1])); } catch { /* bloc illisible : on passe */ }
+  }
+  return out;
+}
+// Pour les boutiques reconditionnées : le titre doit contenir le produit et
+// le numéro de modèle cherché (iPhone 13 ≠ iPhone 16 suggéré à côté).
+function correspondModele(titre, q) {
+  const t = sansAccents(titre), mots = sansAccents(q).split(/[^a-z0-9]+/).filter(Boolean);
+  const chiffres = mots.filter(w => /\d/.test(w));
+  return (!mots[0] || t.includes(mots[0])) && chiffres.every(c => t.includes(c));
+}
+
+const decode = (s = '') => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"')
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&nbsp;/g, ' ').trim();
+
+
+// --- Statut d'achat : « un achat est en cours sur cet article » (Leboncoin),
+// réservé (Vinted…), vendu. Détecté seulement quand la source le donne
+// (champ statut, badge, disponibilité), jamais deviné depuis le titre.
+const LIBELLES_STATUT_ACHAT = {
+  achat_en_cours: 'Achat en cours', reserve: 'Réservé', vendu: 'Vendu',
+};
+function statutDepuisTexte(texte, badgeSeulement = false) {
+  if (!texte) return null;
+  let morceaux = [String(texte)];
+  if (/<[a-z][^>]*>/i.test(morceaux[0])) {
+    // HTML : on ne regarde que les petits textes visibles (badges),
+    // pas les descriptions qui racontent « vendu pour pièces » etc.
+    morceaux = [...morceaux[0].matchAll(/>([^<]{2,80})</g)].map(m => m[1]);
+    badgeSeulement = true;
+  }
+  for (const brut of morceaux) {
+    const t = sansAccents(decode(brut)).replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    if (/(achat|transaction|paiement|commande) (est )?en cours|purchase in progress|sale pending|pending sale|verkauf lauft|acquisto in corso/.test(t))
+      return 'achat_en_cours';
+    const reserve = /^(article |item )?(reserve|reserved|reserviert|riservato|gereserveerd|varattu|reservado)\b/;
+    const vendu = /^(article |item )?(vendu|sold|verkauft|venduto|verkocht|myyty|vendido)\b|^(vente|enchere) terminee\b|^(sold out|out of stock|currently unavailable|rupture de stock|indisponible|epuise|ausverkauft|nicht verfugbar|agotado|esaurito|uitverkocht|loppuunmyyty)\b|email me when it'?s back in stock|notify me when (it'?s )?back|prevenez[- ]moi (quand|des)|me prevenir (quand|des le retour)/;
+    if (badgeSeulement) {
+      if (reserve.test(t)) return 'reserve';
+      if (vendu.test(t)) return 'vendu';
+    } else {
+      if (/\b(reserve|reserved|reserviert|riservato|gereserveerd|varattu|reservado)\b/.test(t)) return 'reserve';
+      if (/\b(vendu|sold|verkauft|venduto|verkocht|myyty|vendido|soldout|outofstock)\b/.test(t)
+          || /(vente|enchere) terminee/.test(t)) return 'vendu';
+    }
+  }
+  return null;
+}
+function statutDepuisObjet(obj, profondeur = 0) {
+  if (!obj || typeof obj !== 'object' || profondeur > 2) return null;
+  for (const [cle, valeur] of Object.entries(obj)) {
+    const k = sansAccents(cle).replace(/[^a-z]/g, '');
+    if (valeur === true) {
+      if (/^(reserved|isreserved|reservation)$/.test(k)) return 'reserve';
+      if (/^(sold|issold|vendu)$/.test(k)) return 'vendu';
+      if (/^(pending|purchaseinprogress|transactioninprogress|saleinprogress)$/.test(k))
+        return 'achat_en_cours';
+    }
+    if (typeof valeur === 'string'
+        && /(status|state|availability|transaction|payment|reserved|sold|pending|purchase|etatvente)/.test(k)) {
+      const st = statutDepuisTexte(valeur.replace(/[_-]+/g, ' '));
+      if (st) return st;
+      const v = sansAccents(valeur);
+      if (/inprogress|pending/.test(v.replace(/[^a-z]/g, ''))) return 'achat_en_cours';
+    }
+    if (valeur && typeof valeur === 'object'
+        && /(status|state|transaction|payment|availability|offer)/.test(k)) {
+      const st = statutDepuisObjet(valeur, profondeur + 1);
+      if (st) return st;
+    }
+  }
+  // Attributs façon Leboncoin : [{key, value, value_label}]
+  if (Array.isArray(obj.attributes)) {
+    for (const at of obj.attributes) {
+      const st = statutDepuisTexte(at?.value_label || at?.value || '');
+      if (st && /(statut|status|etat|vente|transaction)/.test(sansAccents(at?.key || ''))) return st;
+    }
+  }
+  return null;
+}
+function statutAchatDe(o) {
+  if (LIBELLES_STATUT_ACHAT[o.statutAchat]) return o.statutAchat;
+  return statutDepuisTexte(o.statutTexte)
+    || statutDepuisTexte(o.statutHtml)
+    || statutDepuisObjet(o.statutBrut);
+}
+
+/* Photos partout (2.3.5) : une annonce garde TOUTES ses photos
+   récupérables, nettoyées. La première s'affiche ; si elle casse au
+   chargement, l'interface essaie les suivantes avant le repli propre.
+   Jamais de placeholder/logo du site source pris pour une photo. */
+function nettoyerPhoto(u) {
+  if (!u || typeof u !== 'string') return null;
+  let x = decode(u).trim().replace(/&amp;/g, '&').replace(/\\\//g, '/');
+  if (x.startsWith('//')) x = 'https:' + x;
+  if (!/^https?:\/\//i.test(x)) return null;
+  if (/(placeholder|no[-_ ]?image|no[-_ ]?photo|sprite|logo|icon|favicon|blank|pixel|tracking|avatar|default[-_ ]?(image|photo))/i.test(x)) return null;
+  return x;
+}
+function normaliserPhotos(a) {
+  const brutes = [a.photo, ...(Array.isArray(a.photos) ? a.photos : []),
+    a.image, ...(Array.isArray(a.images) ? a.images : [])]
+    .map(x => nettoyerPhoto(typeof x === 'string' ? x
+      : (x?.url || x?.src || x?.href || x?.cdnBaseUrl || x?._links?.thumbnail?.href || null)))
+    .filter(Boolean);
+  a.photos = [...new Set(brutes)].slice(0, 6);
+  a.photo = a.photos[0] || null;
+  return a;
+}
+/* Pastilles d'état (2.3.5) : seulement si le titre, la description ou
+   l'état le disent CLAIREMENT. Rien d'inventé depuis la photo : un
+   écran cassé ne se devine pas, il doit être écrit. Négations
+   respectées (« pas de rayure » ne donne pas « Rayures »). */
+function pastillesEtat(a) {
+  const t = ' ' + sansAccents([a.titre, a.description, a.etat].filter(Boolean).join(' '))
+    .replace(/['’]/g, ' ') + ' ';
+  const trouve = (re) => { const m = t.match(re); if (!m) return false;
+    const avant = t.slice(Math.max(0, m.index - 32), m.index);
+    return !/(pas de|pas d|aucun|aucune|sans|non|jamais|ni)\s+(\w+\s+){0,2}$/.test(avant); };
+  const regles = [
+    ['Écran cassé', 'defaut', /(ecran|vitre|dalle)[^.]{0,24}(casse|fissure|brise|eclate)|(casse|fissure)[^.]{0,16}(ecran|vitre)|display ?(bruch|kaputt|defekt|gerissen|gesprungen|schaden)|bildschirm[^.]{0,20}(kaputt|gerissen|defekt|bruch)|glasbruch|frontglas (kaputt|gerissen)|cracked (screen|display|glass)|screen (crack|damage|broken)|broken (screen|display)|pantalla (rota|danada|quebrada)|cristal roto|schermo (rotto|danneggiato)|vetro rotto|scherm (kapot|gebroken|beschadigd)|gebroken scherm|zbity (ekran|wyswietlacz)|pekniety ekran|sprucken skarm|trasig skarm|naarmu (rikki|haljennut)|ecra (partido|rachado|quebrado)|tela (quebrada|rachada)/],
+    ['Coque arrière cassée', 'defaut', /(coque arriere|dos|arriere)[^.]{0,24}(casse|fissure|brise)|ruckseite (kaputt|gerissen|gebrochen)|back ?(glass|cover)[^.]{0,16}(cracked|broken)|tapa trasera rota|retro (rotto|danneggiato)|achterkant (kapot|gebroken)/],
+    ['Batterie à changer', 'defaut', /batterie[^.]{0,24}(a changer|hs|gonflee|morte|faible|ne tient plus)|akku (kaputt|defekt|schwach|muss getauscht)|battery (dead|faulty|needs replacing|swollen)|bateria (hinchada|defectuosa)|batteria (gonfia|da sostituire)/],
+    ['Ne charge plus', 'defaut', /ne charge (plus|pas)|ladt nicht|does ?n.t charge|no carga|non carica|laadt niet/],
+    ['Rayures visibles', 'defaut', /rayures? (visibles?|profondes?|sur l ecran|importantes?)|ecran raye|tres raye|starke kratzer|kratzer (auf|im) display|deep scratches|scratches on (the )?screen|rayones|graffi (evidenti|profondi)|krassen op|glebokie rysy/],
+    ['Impacts / enfoncements', 'defaut', /\b(bosses?|coups? sur|enfonce|pocs?)\b/],
+    ['Sans boîte', 'defaut', /sans (la )?boite|boite (perdue|absente|non fournie)|ohne (ovp|originalverpackung|verpackung)|no (original )?box|sin caja|senza scatola|zonder doos|bez pudelka/],
+    ['Sans chargeur', 'defaut', /sans chargeur|chargeur (absent|non fourni|manquant)/],
+    ['Manette manquante', 'defaut', /sans manette|manette (absente|non fournie|manquante)/],
+    ['Taches', 'defaut', /\btaches?\b[^.]{0,20}(visible|sur|importante)/],
+    ['Boîte d’origine', 'plus', /boite d origine|avec (la |sa )?boite|boite (incluse|fournie|d origine incluse)|\bovp\b|originalverpackung|original box|con caja|con scatola|met doos/],
+    ['Facture fournie', 'plus', /facture (d achat |fournie|incluse|disponible|a l appui)|rechnung (vorhanden|dabei|inklusive)|invoice (included|available)|con factura|con fattura/],
+    ['Garantie en cours', 'plus', /garantie (encore|constructeur|jusqu|en cours|valable)|garantie (bis|noch|vorhanden)|restgarantie|warranty (until|remaining)|con garantia|con garanzia/],
+    ['Batterie neuve', 'plus', /batterie (neuve|remplacee|changee)/],
+    ['Chargeur inclus', 'plus', /chargeur (inclus|fourni|d origine inclus)/],
+    ['Comme neuf', 'plus', /comme neuf|etat neuf|jamais (utilise|servi)|neuf sous blister|sous blister|scelle|wie neu|neuwertig|like new|como nuevo|come nuovo|als nieuw/],
+    ['Sans rayure', 'plus', /sans rayure|aucune rayure|pas de rayure|keine kratzer|ohne kratzer|no scratches|sin rayones|senza graffi|geen krassen/],
+    ['Première main', 'plus', /premiere main|1ere main/],
+    ['Pneus neufs', 'plus', /pneus neufs/],
+    ['Révisé / entretenu', 'plus', /revision (faite|recente)|entretenu chez|carnet d entretien/],
+  ];
+  const out = [];
+  for (const [label, type, re] of regles) {
+    if (out.length >= 4) break;
+    if (label === 'Sans boîte' && out.some(x => x.label === 'Boîte d’origine')) continue;
+    if (label === 'Boîte d’origine' && /sans (la )?boite/.test(t)) continue;
+    if (trouve(re)) out.push({ label, type });
+  }
+  return out;
+}
+/* Sélection : trois annonces différentes, et la Meilleure affaire /
+   le Choix sûr ont une photo dès qu'une annonce sérieuse en a une
+   (carte Meilleure affaire sans photo = bug ItZzz). Le petit prix
+   reste le vrai moins cher sérieux, photo ou non. */
+const DEFAUTS_GRAVES = ['Écran cassé', 'Coque arrière cassée', 'Batterie à changer', 'Ne charge plus'];
+function defautGrave(a) {
+  return (a.pastilles || pastillesEtat(a)).some(p => DEFAUTS_GRAVES.includes(p.label));
+}
+/* 4.8.0 intelligence des prix : le marché décide, pas une annonce
+   isolée. Médiane + quartiles robustes ; un prix très au-dessus du
+   marché (ex. 700 € quand tout est à 50 €) ne peut jamais devenir
+   « meilleure affaire », « choix sûr » ni entrer dans le top 3
+   rapport qualité-prix, même avec photo, bel état ou livraison.
+   Les annonces au même prix sont des candidates différentes : avant,
+   « reste = prix strictement supérieur au petit prix » écartait tous
+   les 50 € et couronnait le 700 €. */
+function statistiquesPrix(annonces) {
+  const prix = (annonces || []).map(a => (typeof a === 'number' ? a : a?.prix))
+    .filter(p => typeof p === 'number' && p > 0).sort((x, y) => x - y);
+  if (!prix.length) return null;
+  const quantile = (f) => {
+    if (prix.length === 1) return prix[0];
+    const pos = f * (prix.length - 1), bas = Math.floor(pos);
+    return prix[bas] + (prix[Math.min(bas + 1, prix.length - 1)] - prix[bas]) * (pos - bas);
+  };
+  const med = quantile(0.5), q1 = quantile(0.25), q3 = quantile(0.75);
+  const iqr = Math.max(0, q3 - q1);
+  const ecarts = prix.map(p => Math.abs(p - med)).sort((x, y) => x - y);
+  const mad = ecarts.length % 2 ? ecarts[(ecarts.length - 1) / 2]
+    : (ecarts[ecarts.length / 2 - 1] + ecarts[ecarts.length / 2]) / 2;
+  // Plafond sain : jamais sous 1,6x la médiane (marchés dispersés),
+  // jamais au-delà de Q3 + 1,5 IQR quand le marché est resserré.
+  // Marché à 50 EUR : plafond 80 EUR, un 700 EUR est aberrant, point.
+  const plafond = Math.max(med * 1.6, Math.min(med * 3, q3 + 1.5 * iqr || med * 1.6));
+  const plancher = iqr > 0
+    ? Math.max(med * 0.15, Math.min(med * 0.6, q1 - 1.5 * iqr)) : med * 0.25;
+  const sains = prix.filter(p => p >= plancher && p <= plafond);
+  const medTronquee = sains.length ? sains[Math.floor(sains.length / 2)] : med;
+  return { n: prix.length, min: prix[0], max: prix[prix.length - 1],
+    mediane: med, medianeTronquee: medTronquee, q1, q3, iqr, mad, plafond, plancher,
+    nbAberrants: prix.length - sains.length,
+    fiable: prix.length >= 4 && (iqr / Math.max(1, med)) < 1.2,
+    dispersion: med ? Math.round((iqr / med) * 100) / 100 : null };
+}
+function prixAberrantHaut(a, stats) {
+  return !!(stats && stats.n >= 3 && a?.prix > stats.plafond
+    && a.prix > stats.mediane * 1.6);
+}
+function scoreValeur(a, stats) {
+  if (!a || !(a.prix > 0) || !stats) return -Infinity;
+  if (a.vetoSanite?.recommandation) return -Infinity;
+  if (prixAberrantHaut(a, stats)) return -Infinity;
+  const refBrute = a.prixHabituel ?? a.prixReference;
+  // Une référence individuelle gonflée ne bat jamais le marché :
+  // elle est plafonnée à 1,25× la médiane observée.
+  const ref = refBrute > 0 ? Math.min(refBrute, stats.mediane * 1.25)
+    : stats.mediane;
+  let score = (ref - a.prix) / Math.max(1, ref) * 100;
+  score -= Math.max(0, (a.prix / stats.mediane - 1)) * 35;
+  if (a.photo) score += 3; else score -= 25;
+  if (estEtrangere(a)) score -= 20;
+  if (a.livraison) score += 2;
+  if (/tres bon|comme neuf|excellent/i.test(a.etat || '')) score += 4;
+  else if (/bon etat/i.test(a.etat || '')) score += 2;
+  if (defautGrave(a)) score -= 40;
+  return score;
+}
+function topRapportQualitePrix(annonces, limite = 3) {
+  const stats = statistiquesPrix(annonces);
+  if (!stats) return [];
+  const vus = new Set(), vendeursVus = new Set();
+  return [...(annonces || [])]
+    .filter(a => a && a.prix > 0 && !a.statutAchat && !a.hs && !a.tropCher
+      && !a.prixSuspectVerifie && !a.vetoSanite?.recommandation
+      && !(a.douteux && (a.confianceClassement ?? 1) < 0.5)
+      && a.stock !== 'Rupture de stock' && !prixAberrantHaut(a, stats)
+      && (stats.n < 4 || a.prix >= stats.plancher))
+    .sort((x, y) => scoreValeur(y, stats) - scoreValeur(x, stats)
+      || x.prix - y.prix)
+    .filter(a => { const cle = a.url || (a.titre + '|' + a.prix);
+      if (vus.has(cle)) return false; vus.add(cle);
+      // Un même vendeur ne remplit pas le top 3 avec la même annonce.
+      const vend = cleVendeur(a);
+      if (vend) { const kv = vend + '|' + sansAccents(a.titre || '').slice(0, 40);
+        if (vendeursVus.has(kv)) return false; vendeursVus.add(kv); }
+      return true; })
+    .slice(0, limite)
+    .map(a => ({ annonce: a, score: Math.round(scoreValeur(a, stats)),
+      ecartMedianePct: Math.round((1 - a.prix / stats.mediane) * 100),
+      mediane: stats.mediane, plafond: Math.round(stats.plafond) }));
+}
+/* 4.8.0 moteur de raisonnement partagé par TOUS les outils
+   (Analyser, Comparer, Demander, Photo, Remplir, Annonces du jour) :
+   une référence n'est utilisée que si elle est cohérente avec le
+   marché observé ; sinon elle est écartée et dite non fiable, au
+   lieu d'afficher « neuf 4 €, +3550 % ». Les preuves web sont
+   synthétisées (consensus / contradictions), jamais déversées. */
+function nettoyerNomVendeur(nom) {
+  let s = String(nom || '').replace(/\s+/g, ' ').trim()
+    .replace(/\b(vendeur|seller|boutique|shop)\s*:\s*/gi, '');
+  // « Jean Dupont Jean Dupont », « Jean Jean », lignes répétées.
+  const moitie = Math.floor(s.length / 2);
+  if (s.length % 2 === 0 && s.slice(0, moitie) === s.slice(moitie)) s = s.slice(0, moitie).trim();
+  const mots = s.split(' '), dedup = [];
+  for (const m of mots) if (dedup[dedup.length - 1]?.toLowerCase() !== m.toLowerCase()) dedup.push(m);
+  s = dedup.join(' ');
+  const pair = s.match(/^(.{3,40}?)\s+\1$/i);
+  if (pair) s = pair[1];
+  return s.slice(0, 60);
+}
+function referencePrixFiable(reference, prixAnnonce, annonces = []) {
+  const ref = Number(reference);
+  if (!(ref > 0)) return { fiable: false, valeur: null, raison: 'référence absente' };
+  const stats = statistiquesPrix(annonces);
+  const med = stats?.mediane || null;
+  // Garde absolue : un produit complet à 80 EUR et plus n'a pas de
+  // référence neuve à 4-20 EUR (accessoire, mensualité, lecture fausse).
+  if (prixAnnonce >= 80 && ref < 20)
+    return { fiable: false, valeur: null,
+      raison: `référence écartée : ${Math.round(ref)} € est incohérent, ce ne peut pas être le prix neuf complet d’un produit vendu ${Math.round(prixAnnonce)} € en occasion` };
+  if (stats?.n >= 4 && (ref < stats.q1 * 0.35 || ref > Math.max(stats.q3 * 3, stats.mediane * 6)))
+    return { fiable: false, valeur: null,
+      raison: `référence écartée : ${Math.round(ref)} € est hors de la fourchette du marché observé (${Math.round(stats.q1)}-${Math.round(stats.q3)} €)` };
+  const base = med || prixAnnonce || null;
+  if (base && ref < base * 0.3)
+    return { fiable: false, valeur: null,
+      raison: `référence écartée : ${Math.round(ref)} € est incohérent avec le marché observé (${Math.round(base)} €), probable accessoire, mensualité ou erreur de lecture` };
+  if (base && ref > base * 6)
+    return { fiable: false, valeur: null,
+      raison: `référence écartée : ${Math.round(ref)} € est très au-dessus du marché observé (${Math.round(base)} €)` };
+  if (prixAnnonce && ref < prixAnnonce * 0.2)
+    return { fiable: false, valeur: null,
+      raison: 'référence écartée : elle vaut moins du cinquième du prix de l’annonce, ce n’est pas le même produit complet' };
+  return { fiable: true, valeur: ref, raison: 'cohérente avec le marché observé' };
+}
+function raisonnerPrix(prix, reference, annonces = []) {
+  const controle = referencePrixFiable(reference, prix, annonces);
+  if (!controle.fiable) return { ...controle, ecartPct: null,
+    texte: controle.raison + '. Aucun pourcentage n’est donc calculé sur cette base.' };
+  const ecartPct = Math.round((prix / controle.valeur - 1) * 100);
+  if (Math.abs(ecartPct) > 300)
+    return { fiable: false, valeur: null, ecartPct: null,
+      raison: 'référence écartée : écart supérieur à 300 %, ce n’est pas le même produit complet',
+      texte: 'Référence écartée : écart supérieur à 300 %, aucun pourcentage affiché.' };
+  return { ...controle, ecartPct,
+    texte: ecartPct <= 0 ? `${-ecartPct} % sous la référence fiable`
+      : `${ecartPct} % au-dessus de la référence fiable` };
+}
+function prixReferenceMarche(annonces, mode = 'occasion') {
+  const stats = statistiquesPrix(annonces);
+  if (!stats) return { moinsCher: null, mediane: null, stats: null };
+  const sains = (annonces || []).filter(a => a?.prix > 0
+    && !prixAberrantHaut(a, stats)
+    && (stats.n < 4 || a.prix >= stats.plancher));
+  const pool = sains.length ? sains : (annonces || []).filter(a => a?.prix > 0);
+  return { moinsCher: pool.length ? Math.min(...pool.map(a => a.prix)) : null,
+    mediane: stats.mediane, stats, ecartes: (annonces || []).length - pool.length };
+}
+function synthesePreuves(resultats, sujet = '') {
+  const propres = [], vus = new Set();
+  for (const r of resultats || []) {
+    const titre = String(r.titre || '').replace(/\s+/g, ' ').trim();
+    const extrait = String(r.extrait || '').replace(/https?:\/\/\S+/g, '')
+      .replace(/\s+/g, ' ').trim().slice(0, 300);
+    const cle = sansAccents(titre + '|' + extrait.slice(0, 80));
+    if (!titre || vus.has(cle)) continue;
+    vus.add(cle); propres.push({ ...r, titre, extrait });
+  }
+  const prixLus = propres.flatMap(r =>
+    [...(r.titre + ' ' + r.extrait).matchAll(/(\d{2,5}(?:[.,]\d{2})?)\s*€/g)]
+      .map(m => parseFloat(m[1].replace(',', '.')))).filter(p => p > 0);
+  const stats = prixLus.length >= 3
+    ? statistiquesPrix(prixLus.map(prix => ({ prix }))) : null;
+  const notes = propres.map(r => r.note).filter(Boolean);
+  return { sources: propres.slice(0, 3), nbSources: propres.length,
+    consensusPrix: stats ? Math.round(stats.mediane) : null,
+    prixEcartes: stats ? prixLus.filter(p => p > stats.plafond || p < stats.plancher).length : 0,
+    notes,
+    texte: propres.length
+      ? `Raisonnement sur ${propres.length} source(s) pertinente(s)${sujet ? ' pour ' + sujet : ''} : `
+        + (stats ? `les prix cités convergent autour de ${Math.round(stats.mediane)} € (médiane, extrêmes écartés). ` : '')
+        + (notes.length ? `Notes lues : ${[...new Set(notes)].join(', ')}. ` : '')
+        + 'Le consensus est retenu, les contradictions sont signalées, et les résultats bruts ne sont pas recopiés.'
+      : 'Aucune preuve web pertinente : l’analyse repose uniquement sur les annonces affichées, sans extrapolation.' };
+}
+/* 4.9.24 : annonces étrangères (titres/langues/sites hors France)
+   déclassées : jamais en sélection ni en tête quand une annonce
+   française avec photo existe. Capture du 2027-01-01 : PS5
+   Digital, Subito Italie sans photo en « moins cher », 2dehands/
+   Marktplaats à 600-650 € avec badge « bonne affaire ». */
+const PLATEFORMES_ETRANGERES = new Set(['Marktplaats','Kleinanzeigen','Subito','OLX Portugal','CustoJusto','willhaben','Tori','DoneDeal','2dehands','2ememain']);
+function estEtrangere(a) {
+  if (!a) return false;
+  if (PLATEFORMES_ETRANGERES.has(a.plateforme)) return true;
+  if (a.paysCode && a.paysCode !== 'FR') return true;
+  return /\((Italie|Belgique|Pays-Bas|Allemagne|Portugal|Autriche|Finlande|Irlande|Espagne)\)/.test(a.lieu || '');
+}
+function rangAffichage(a) { // 0 = FR+photo … 3 = étrangère sans photo
+  return (estEtrangere(a) ? 2 : 0) + (a.photo ? 0 : 1);
+}
+function choisirSelection(parPrix, criteresChoixSur = []) {
+  const disponibles = parPrix.filter(a => !a.statutAchat
+    && a.stock !== 'Rupture de stock' && !a.hs && !a.prixSuspectVerifie
+    && !a.vetoSanite?.recommandation
+    && !(a.douteux && (a.confianceClassement ?? 1) < 0.5));
+  if (disponibles.length) parPrix = disponibles;
+  const abordables = parPrix.filter(a => !a.tropCher);
+  if (abordables.length) parPrix = abordables;
+  const saines = parPrix.filter(a => !defautGrave(a));
+  if (saines.length) parPrix = saines;
+  parPrix = [...parPrix].sort((x, y) => (x.prix ?? 1e9) - (y.prix ?? 1e9));
+  const stats = statistiquesPrix(parPrix);
+  const sains = parPrix.filter(a => !prixAberrantHaut(a, stats));
+  const pool = sains.length ? sains : parPrix;
+  const poolTrie = [...pool].sort((x,y)=>rangAffichage(x)-rangAffichage(y)||(x.prix??1e9)-(y.prix??1e9));
+  const petit = poolTrie[0] || null;
+  // Meilleure affaire = meilleur rapport qualité-prix du top 3,
+  // hors petit prix, même prix accepté (autre annonce à 50 €).
+  const top3 = topRapportQualitePrix(pool, 3);
+  const meilleure = top3.map(x => x.annonce).find(a => a !== petit && a.photo)
+    || poolTrie.find(a => a !== petit && a.photo)
+    || top3.map(x => x.annonce).find(a => a !== petit && a.photo)
+    || poolTrie.find(a => a !== petit) || null;
+  let choix = null;
+  for (const crit of criteresChoixSur) {
+    choix = poolTrie.find(a => a !== petit && a !== meilleure && crit(a) && a.photo)
+      || poolTrie.find(a => a !== petit && a !== meilleure && crit(a)) || null;
+    if (choix) break;
+  }
+  if (!choix) choix = top3.map(x => x.annonce)
+      .find(a => a !== petit && a !== meilleure && a.photo)
+    || poolTrie.find(a => a !== petit && a !== meilleure && a.photo)
+    || poolTrie.find(a => a !== petit && a !== meilleure) || null;
+  return { bonPlanPetitPrix: petit, meilleureAffaire: meilleure,
+    choixSur: choix, topRapportQualitePrix: top3,
+    statistiquesPrix: stats };
+}
+
+// 3.2.0 : titres nettoyés partout (eBay collait « La page s'ouvre dans
+// une nouvelle fenêtre ou un nouvel onglet » au titre, sans espace).
+function nettoyerTitreAnnonce(titre) {
+  return String(titre || '')
+    .replace(/\s*La page s['’]ouvre dans une nouvelle fenêtre ou un nouvel onglet\.?/gi, '')
+    .replace(/\s*Opens in a new window or tab\.?/gi, '')
+    .replace(/\s*Öffnet in einem neuen Fenster oder Tab\.?/gi, '')
+    .replace(/\s*Se abre en una ventana o pestaña nueva\.?/gi, '')
+    .replace(/\s*Si apre in una nuova finestra o scheda\.?/gi, '')
+    .replace(/\s*Opent in een nieuw venster of tabblad\.?/gi, '')
+    .replace(/\s*Otwiera się w nowym oknie lub karcie\.?/gi, '')
+    .replace(/^Nouvelle annonce\s*/i, '')
+    .replace(/\s+/g, ' ').trim();
+}
+// 3.2.0 : détail annonce par annonce — boîtier/étui seul, écouteur seul,
+// pièce détachée = Pièces ; complet affirmé = normal. On lit titre ET
+// description, pas seulement le titre (exemple Soundcore P41i).
+function pieceSeule(a) {
+  const t = sansAccents([a.titre, a.description].filter(Boolean).join(' '))
+    .replace(/['’]/g, ' ');
+  const complet = /(complet|complete|avec (les |des |2 |deux )?ecouteurs|ecouteurs (inclus|fournis)|les deux ecouteurs|paire complete|ensemble complet|set complet|komplett|full set|complete set)/.test(t)
+    && !/(sans ecouteurs|ecouteurs absents|sans les ecouteurs|no earbuds|ohne kopfhorer|boitier seul|etui seul)/.test(t);
+  if (complet) return false;
+  return /(boitier seul|etui seul|boitier de charge seul|etui de charge seul|charging case only|case only|nur ladecase|ladehulle allein|alleen oplaadcase|ecouteur (droit|gauche) (seul|unique)|oreillette (droite|gauche) (seule|unique)|single (right|left) earbud|right earbud only|left earbud only|piece detachee|pieces detachees|spare part|replacement part|ersatzteil|vendu sans (les )?ecouteurs|sans les ecouteurs|ecouteurs absents|no earbuds|ohne kopfhorer|boitier vide|etui vide|empty case)/.test(t);
+}
+function annonce(o) {
+  return {
+    titre: nettoyerTitreAnnonce(decode(String(o.titre || '').replace(/\\u([0-9a-f]{4})/gi, (_,h)=>String.fromCharCode(parseInt(h,16))))).slice(0, 160),
+    prix: (typeof o.prix === 'number' && o.prix > 1) ? Math.round(o.prix * 100) / 100 : null,
+    prixTotal: (typeof o.prixTotal === 'number' && o.prixTotal > 1) ? Math.round(o.prixTotal * 100) / 100 : null,
+    plateforme: o.plateforme,
+    type: o.type, // particuliers | reconditionne | specialise
+    url: o.url,
+    ...(() => { const tmp = normaliserPhotos({ photo: o.photo, photos: o.photos, image: o.image, images: o.images }); return { photo: tmp.photo, photos: tmp.photos }; })(),
+    lieu: o.lieu || null,
+    etat: o.etat || null,
+    publieLe: o.publieLe || null,
+    livraison: o.livraison ?? null,
+    nouveau: !!o.nouveau,
+    statutAchat: statutAchatDe(o), // achat_en_cours | reserve | vendu | null
+    libelleStatut: LIBELLES_STATUT_ACHAT[statutAchatDe(o)] || null,
+    description: o.description ? decode(o.description).slice(0, 220) : null,
+    stock: o.stock || null,          // mode neuf, seulement si la source le dit
+    fraisLivraison: (typeof o.fraisLivraison === 'number' && o.fraisLivraison >= 0)
+      ? Math.round(o.fraisLivraison * 100) / 100 : null,
+    neuf: !!o.neuf,
+    pays: o.pays || null, paysCode: o.paysCode || null,
+    devise: o.devise || null, deviseDetectee: o.deviseDetectee || null, deviseSymbole: o.deviseSymbole || null, vendeur: o.vendeur || null,
+    prixOriginal: o.prixOriginal ?? null,
+    tauxConversion: o.tauxConversion ?? null,
+    livraisonFrance: o.livraisonFrance ?? null,
+    avertissementPays: o.avertissementPays || null,
+    segment: o.segment ? String(o.segment).slice(0, 600) : null,
+    pastilles: pastillesEtat(o),
+  };
+}
+
+// --- Vinted : lecture légère de la page catalogue publique (1 requête) ---
+async function vinted(q, delai = TIMEOUT_MS) {
+  // Page catalogue très lourde : on lit en flux et on s'arrête dès qu'on a
+  // assez d'annonces (plus léger pour Vinted, plus rapide pour nous).
+  const r = await fetch(
+    `https://www.vinted.fr/catalog?search_text=${encodeURIComponent(q)}`,
+    { headers: { 'user-agent': UA, 'accept-language': 'fr-FR,fr;q=0.9' },
+      signal: AbortSignal.timeout(delai) });
+  if (r.status !== 200) { await r.body?.cancel().catch(() => {});
+    return { statut: 'bloque', code: r.status, annonces: [] }; }
+  let text = '';
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  while (text.length < 2_500_000) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += dec.decode(value, { stream: true });
+    if ((text.match(/product-item-id-\d+--image--img/g) || []).length >= 30) break;
+  }
+  await reader.cancel().catch(() => {});
+  const out = [], seen = new Set();
+  const re = /<img src="([^"]+)" alt="([^"]+)"[^>]*data-testid="product-item-id-(\d+)--image--img"/g;
+  let m;
+  while ((m = re.exec(text)) && out.length < 30) {
+    const [, photo, altRaw, id] = m;
+    if (seen.has(id)) continue; seen.add(id);
+    const alt = decode(altRaw);
+    // alt = "Titre, marque: X, état: Y, 50.00 €, 53.20 €" (prix, prix avec protection)
+    const prix = [...alt.matchAll(/([\d\s]+[.,]\d{2})\s*€/g)]
+      .map(x => parseFloat(x[1].replace(/\s/g, '').replace(',', '.')));
+    const titre = alt.split(', marque:')[0].split(/, état:/)[0];
+    const etat = (alt.match(/état:\s*([^,]+)/) || [])[1] || null;
+    // Badge « Réservé » / « Vendu » dans le reste de cette carte seulement
+    // (on coupe au début de la carte suivante pour ne pas contaminer).
+    const apres = text.slice(m.index, m.index + 3500);
+    const autreCarte = [...apres.matchAll(/product-item-id-(\d+)/g)]
+      .find((x) => x[1] !== id && x.index > 0);
+    const segment = autreCarte ? apres.slice(0, autreCarte.index) : apres;
+    const statutAlt = alt.split(',').map((part) => statutDepuisTexte(part, true)).find(Boolean);
+    out.push(annonce({
+      titre, prix: prix[0] ?? null, prixTotal: prix[1] ?? prix[0] ?? null,
+      plateforme: 'Vinted', type: 'particuliers', etat, photo,
+      statutAchat: statutAlt || null, statutHtml: segment,
+      url: `https://www.vinted.fr/items/${id}`, livraison: true,
+    }));
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- 2ememain : page de recherche publique, données __NEXT_DATA__ ---
+async function deuxiememain(q, delai = TIMEOUT_MS) {
+  const slug = encodeURIComponent(q.toLowerCase().replace(/\s+/g, '-'));
+  const { status, text } = await getText(`https://www.2ememain.be/q/${slug}/`);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const m = text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return { statut: 'vide', annonces: [] };
+  const listings = JSON.parse(m[1])?.props?.pageProps
+    ?.searchRequestAndResponse?.listings || [];
+  const out = listings.slice(0, 30).map(l => annonce({
+    titre: l.title,
+    prix: l.priceInfo?.priceCents ? l.priceInfo.priceCents / 100 : null,
+    plateforme: '2ememain', type: 'particuliers', statutBrut: l,
+    url: l.vipUrl ? `https://www.2ememain.be${l.vipUrl}` : `https://www.2ememain.be/q/${slug}/`,
+    photos: l.imageUrls || [],
+    lieu: l.location?.cityName || null,
+    publieLe: l.date || null,
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Reverb : API publique (spécialisé musique) ---
+async function reverb(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://reverb.com/api/listings?query=${encodeURIComponent(q)}&per_page=20`,
+    { accept: 'application/json', 'x-accept-version': '3.0' }, UA, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const d = JSON.parse(text);
+  const mots = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  const out = (d.listings || [])
+    .filter(l => !mots.length || mots.some(w => (l.title || '').toLowerCase().includes(w)))
+    .slice(0, 20).map(l => annonce({
+      titre: l.title,
+      prix: l.price?.amount ? parseFloat(l.price.amount) : null,
+      plateforme: 'Reverb', type: 'specialise', statutBrut: l, statutTexte: l.state?.slug || l.state?.display_name || null,
+      url: l._links?.web?.href || `https://reverb.com/item/${l.id}`,
+      photos: (l.photos || []).map(ph => ph?._links?.thumbnail?.href || ph?._links?.large?.href),
+      lieu: l.shop_location || null, etat: l.condition?.display_name || null,
+      publieLe: l.created_at || null, livraison: true,
+    }));
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- eBay : page publique, lue depuis le navigateur de ItZzz ---
+async function ebayPage(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(`https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(q)}&_sop=10&LH_PrefLoc=1`, {}, UA, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  const out = [];
+  for (const li of doc.querySelectorAll('li.s-item, li.s-card')) {
+    const lien = li.querySelector('a.s-item__link, a.s-card__link, a[href*="/itm/"]');
+    const titreEl = li.querySelector('.s-item__title, .s-card__title');
+    if (!lien || !titreEl) continue;
+    const titre = titreEl.textContent.replace(/^Nouvelle annonce/i, '').trim();
+    if (!titre || /shop on ebay/i.test(titre)) continue;
+    const prix = prixFr(li.querySelector('.s-item__price, .s-card__price')?.textContent);
+    const port = prixFr(li.querySelector('.s-item__shipping, .s-item__logisticsCost')?.textContent);
+    const img = li.querySelector('img');
+    const badge = li.querySelector('[class*="sold" i], .s-item__title--tagblock, .s-card__caption')?.textContent || '';
+    out.push(annonce({
+      titre, prix, prixTotal: prix != null ? prix + (port || 0) : null,
+      statutTexte: badge, statutHtml: li.innerHTML,
+      plateforme: 'eBay', type: 'particuliers', url: lien.href.split('?')[0],
+      photo: img?.getAttribute('src') || img?.getAttribute('data-src') || null,
+      lieu: li.querySelector('.s-item__location')?.textContent.replace(/^De\s+/i, '').trim() || null,
+      etat: li.querySelector('.SECONDARY_INFO, .s-item__subtitle')?.textContent.trim() || null,
+      livraison: port != null ? true : null,
+    }));
+    if (out.length >= 40) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+async function ebay(q, delai = TIMEOUT_MS) { return ebayPage(q, delai); }
+
+// --- Leboncoin : visite réelle dans un onglet Chrome en arrière-plan ---
+// 1.0.0 (28/12/2026) : le fetch depuis l'extension est bloqué par
+// DataDome même dans le navigateur de ItZzz. Le service worker
+// (background.js) ouvre la page de recherche publique dans un onglet
+// inactif, lit __NEXT_DATA__ / les cartes du DOM, puis ferme l'onglet.
+// Un seul onglet à la fois (file d'attente), aucun captcha résolu, aucun
+// contournement agressif : si Leboncoin demande une vérification, état
+// « bloque » honnête. Réutilisé par la recherche, les annonces du jour
+// et « Analyser la page » (tous passent par rechercher()).
+async function leboncoin(q, delai = 8000) {
+  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage)
+    return { statut: 'erreur', code: null, annonces: [],
+      note: 'Leboncoin se lit dans un onglet Chrome : extension requise.' };
+  let r;
+  try {
+    r = await Promise.race([
+      chrome.runtime.sendMessage({ type: 'searchee-leboncoin', q, delaiMs: delai }),
+      // File d'attente + visite : marge au-delà du délai de la visite.
+      new Promise((_, rej) => setTimeout(
+        () => rej(new Error('Leboncoin répond trop lentement pour le moment.')), delai + 4000)),
+    ]);
+  } catch (e) {
+    return { statut: 'lent', code: null, annonces: [],
+      note: String(e?.message || e).slice(0, 120) };
+  }
+  if (!r || typeof r !== 'object')
+    return { statut: 'erreur', code: null, annonces: [],
+      note: 'Pas de réponse du service worker Searchee.' };
+  const annonces = (r.annonces || []).map(a => annonce({
+    titre: a.titre, prix: a.prix, plateforme: 'Leboncoin',
+    type: 'particuliers', url: a.url, photo: a.photo || null,
+    lieu: a.lieu || null, publieLe: a.publieLe || null,
+    livraison: a.livraison ?? null, statutAchat: a.statutAchat || null,
+  })).filter(a => a.titre && a.url);
+  return { statut: annonces.length ? 'ok' : (r.statut || 'vide'),
+    code: r.code ?? null, note: r.note || null, annonces: annonces.slice(0, 40) };
+}
+
+// --- TopAnnonces (groupe ParuVendu) : recherche publique ?q=, cartes HTML ---
+async function topannonces(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.topannonces.fr/?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const m of text.matchAll(/<a class="ta-carte" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const [, href, corps] = m;
+    const titre = (corps.match(/ta-carte-titre">([^<]+)</) || [])[1];
+    if (!titre) continue;
+    out.push(annonce({
+      titre, prix: prixFr((corps.match(/ta-carte-prix">([^<]+)</) || [])[1]),
+      plateforme: 'TopAnnonces', type: 'particuliers', statutHtml: corps,
+      url: `https://www.topannonces.fr${href}`,
+      photo: decode((corps.match(/ta-carte-image[\s\S]*?<img src="([^"]+)"/) || [])[1] || '') || null,
+      lieu: (corps.match(/ta-carte-commune">([^<]+)</) || [])[1] || null,
+    }));
+    if (out.length >= 30) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Marktplaats (Pays-Bas, même famille que 2ememain) : __NEXT_DATA__ ---
+async function marktplaats(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.marktplaats.nl/q/${encodeURIComponent(slug(q))}/`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const listings = nextData(text)?.props?.pageProps
+    ?.searchRequestAndResponse?.listings || [];
+  const out = listings.slice(0, 30).map(l => annonce({
+    titre: l.title,
+    prix: l.priceInfo?.priceCents ? l.priceInfo.priceCents / 100 : null,
+    plateforme: 'Marktplaats', type: 'particuliers', statutBrut: l,
+    url: l.vipUrl ? `https://www.marktplaats.nl${l.vipUrl}` : 'https://www.marktplaats.nl',
+    photos: l.imageUrls || [],
+    lieu: l.location?.cityName ? `${l.location.cityName} (Pays-Bas)` : 'Pays-Bas',
+    publieLe: l.date || null,
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Kleinanzeigen (Allemagne) : cartes HTML publiques ---
+async function kleinanzeigen(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.kleinanzeigen.de/s-${encodeURIComponent(slug(q))}/k0`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const m of text.matchAll(/<article[^>]*data-href="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)) {
+    const [, href, corps] = m;
+    const titre = (corps.match(/"title":"([^"]+)"/) || [])[1];
+    if (!titre) continue;
+    const texte = corps.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+    if (/\bGesuch\b/.test(texte)) continue; // « je cherche », pas une vente
+    out.push(annonce({
+      titre, prix: prixFr((texte.match(/([\d.]+)\s*€/) || [])[1]),
+      plateforme: 'Kleinanzeigen', type: 'particuliers', statutHtml: corps,
+      url: `https://www.kleinanzeigen.de${href}`,
+      photo: (corps.match(/<img[^>]+src="([^"]+)"/) || [])[1] || null,
+      lieu: (() => { const v = ((texte.match(/\b\d{5}\s+([A-ZÄÖÜ][\wäöüß -]{1,40})/) || [])[1] || '')
+        .replace(/\s+(Heute|Gestern).*$/, '').trim();
+        return v ? `${v} (Allemagne)` : 'Allemagne'; })(),
+      livraison: texte.includes('Versand möglich'),
+    }));
+    if (out.length >= 30) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Subito (Italie) : __NEXT_DATA__ initialState.items ---
+async function subito(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.subito.it/annunci-italia/vendita/usato/?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const ads = nextData(text)?.props?.pageProps?.initialState?.items?.originalList || [];
+  const out = ads.slice(0, 30).map(ad => annonce({
+    titre: ad.subject,
+    prix: parseFloat(ad.features?.['/price']?.values?.[0]?.key) || null,
+    plateforme: 'Subito', type: 'particuliers', statutBrut: ad,
+    url: ad.urls?.default || 'https://www.subito.it',
+    photos: (ad.images || []).map(im => im?.cdnBaseUrl || im?.url || im?.uri || im?.path || (typeof im === 'string' ? im : null)),
+    lieu: ad.geo?.town?.value ? `${ad.geo.town.value} (Italie)` : 'Italie',
+    etat: ad.features?.['/item_condition']?.values?.[0]?.value || null,
+    publieLe: ad.date || null,
+    livraison: !!ad.features?.['/item_shipping_type'],
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Selency (mobilier / design vintage) : cartes HTML /s/<recherche> ---
+async function selency(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.selency.fr/s/${encodeURIComponent(slug(q))}`, {}, UA_HONNETE, delai);
+  if (status === 404) return { statut: 'vide', annonces: [] };
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const morceau of text.split('data-testid="card-product"').slice(1, 31)) {
+    const titre = (morceau.match(/card-product-title">([^<]+)</) || [])[1];
+    const href = (morceau.match(/href="(\/p\/[^"#]+)/) || [])[1];
+    if (!titre || !href) continue;
+    // Mobilier/design : si le titre ne parle pas de la recherche, ce n'est
+    // pas un résultat (ex. « PS5 » ne doit pas remonter des canapés).
+    if (!sansAccents(q).split(/[^a-z0-9]+/).filter(w => w.length >= 3)
+      .some(w => sansAccents(titre).includes(w))) continue;
+    out.push(annonce({
+      titre, prix: prixFr((morceau.match(/product-price-value">([^<]+)</) || [])[1]),
+      plateforme: 'Selency', type: 'specialise', statutHtml: morceau,
+      url: `https://www.selency.fr${href}`,
+      photo: decode((morceau.match(/https:\/\/images\.selency\.com\/[^" ]+/) || [])[0] || '') || null,
+      livraison: true,
+    }));
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Pamono (design / vintage) : recherche publique, cartes HTML ---
+async function pamono(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.pamono.fr/catalogsearch/result/?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const morceau of text.split('class="product-card"').slice(1, 31)) {
+    const lien = morceau.match(/class="link-wrapper" href="([^"]+)" title="([^"]+)"/);
+    if (!lien) continue;
+    if (!sansAccents(q).split(/[^a-z0-9]+/).filter(w => w.length >= 3)
+      .some(w => sansAccents(lien[2]).includes(w))) continue;
+    out.push(annonce({
+      titre: lien[2],
+      prix: prixFr((morceau.match(/itemprop="price" content="([\d.]+)"/) || [])[1]),
+      plateforme: 'Pamono', type: 'specialise', statutHtml: morceau, url: lien[1],
+      photo: (morceau.match(/data-lazy="([^"]+)"/) || [])[1] || null,
+      livraison: true,
+    }));
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Audiofanzine (instruments) : petites annonces publiques ---
+async function audiofanzine(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://fr.audiofanzine.com/petites-annonces/?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const liens = [...text.matchAll(/href="(\/[^"]*petites-annonces\/i\.\d+\.html)"/g)];
+  let out = liens.slice(0, 40).map((m, i) => {
+    const corps = text.slice(m.index, liens[i + 1]?.index ?? m.index + 6000);
+    return annonce({
+      titre: (corps.match(/playlist-row-title">([^<]+)</) || [])[1] || '',
+      prix: prixFr((corps.match(/main-price">([^<]+)</) || [])[1]),
+      prixTotal: prixFr((corps.match(/looper-amount">([^<]+)</) || [])[1]),
+      plateforme: 'Audiofanzine', type: 'specialise', statutHtml: corps,
+      url: `https://fr.audiofanzine.com${m[1]}`,
+      photo: decode((corps.match(/<img src="(https:\/\/img\.audiofanzine\.com[^"]+)"/) || [])[1] || '') || null,
+      lieu: (corps.match(/classified-place[^>]*>([^<]+)</) || [])[1]?.trim() || null,
+      etat: (corps.match(/playlist-row-state-label">([^<]+)</) || [])[1] || null,
+      publieLe: (corps.match(/time-posted">\s*·\s*([^<]+)</) || [])[1]?.trim() || null,
+      livraison: corps.includes('Livraison possible'),
+    });
+  }).filter(a => a.titre);
+  // Leur recherche est très large : si des titres correspondent vraiment,
+  // on ne garde que ceux-là ; sinon (ex. « guitare ») on garde la liste du site.
+  const mots = sansAccents(q).split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+  const pertinents = out.filter(a => mots.some(w => sansAccents(a.titre).includes(w)));
+  if (pertinents.length >= 3) out = pertinents;
+  return { statut: out.length ? 'ok' : 'vide', annonces: out.slice(0, 30) };
+}
+
+// --- refurbed (reconditionné) : recherche publique, cartes HTML ---
+async function refurbed(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.refurbed.fr/search/?query=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const morceau of text.split('data-test="product-tile"').slice(1, 41)) {
+    const titre = (morceau.match(/href="\/p\/[^"]+"[^>]*>[\s\S]*?<h3[^>]*>\s*([^<]+?)\s*<\/h3>/) || [])[1]
+      || (morceau.match(/alt="([^"]+)"/) || [])[1];
+    const href = (morceau.match(/href="(\/p\/[^"]+)"/) || [])[1];
+    if (!titre || !href || !correspondModele(titre, q)) continue;
+    out.push(annonce({
+      titre, prix: prixFr((morceau.match(/data-test="product-price">\s*([^<]+)</) || [])[1]),
+      plateforme: 'refurbed', type: 'reconditionne', statutHtml: morceau,
+      url: `https://www.refurbed.fr${href}`,
+      photo: decode((morceau.match(/data-original="([^"]+)"/) || [])[1] || '') || null,
+      etat: 'Reconditionné', livraison: true,
+    }));
+    if (out.length >= 20) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- EasyCash (occasion pro, testé/garanti) : recherche publique ---
+async function easycash(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://bons-plans.easycash.fr/catalog/search?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [], seen = new Set();
+  for (const m of text.matchAll(/data-href="(https:\/\/bons-plans\.easycash\.fr\/[^"]+)"\s+data-layer-click="([^"]+)"/g)) {
+    if (seen.has(m[1])) continue; seen.add(m[1]);
+    let item = null;
+    try { item = JSON.parse(decode(m[2]))?.ecommerce?.items?.[0]; } catch { /* on passe */ }
+    if (!item?.item_name) continue;
+    const apres = text.slice(m.index, m.index + 4000);
+    out.push(annonce({
+      titre: item.item_name, prix: parseFloat(item.price) || null,
+      plateforme: 'EasyCash', type: 'reconditionne', url: m[1], statutHtml: apres,
+      photo: decode((apres.match(/<img[^>]+src="([^"]+)"/) || [])[1] || '') || null,
+      etat: 'Occasion testée', livraison: true,
+    }));
+    if (out.length >= 20) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Apple Refurbished : page publique par famille, JSON-LD Product ---
+// Interrogé seulement si la recherche parle d'un produit Apple.
+async function appleRefurb(q, delai = TIMEOUT_MS) {
+  const qBas = sansAccents(q);
+  const famille = [['iphone', 'iphone'], ['ipad', 'ipad'], ['macbook', 'mac'],
+    ['imac', 'mac'], ['mac', 'mac'], ['apple watch', 'watch'], ['airpods', 'airpods']]
+    .find(([mot]) => qBas.includes(mot))?.[1];
+  if (!famille) return { statut: 'vide', annonces: [],
+    note: 'Apple reconditionné interrogé seulement pour un produit Apple.' };
+  const { status, text } = await getText(
+    `https://www.apple.com/fr/shop/refurbished/${famille}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = blocsJsonLd(text)
+    .filter(d => d?.['@type'] === 'Product' && correspondModele(d.name || '', q))
+    .slice(0, 20).map(d => annonce({
+      titre: d.name, prix: d.offers?.[0]?.price ?? null,
+      plateforme: 'Apple reconditionné', type: 'reconditionne', url: d.url, statutTexte: d.offers?.[0]?.availability || null,
+      photo: d.image || null, etat: 'Reconditionné Apple', livraison: true,
+    }));
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- AutoScout24 (auto) : page publique marque/modèle, __NEXT_DATA__ ---
+// Interrogé seulement si la recherche commence par une marque auto connue.
+const MARQUES_AUTO = { peugeot: 'peugeot', renault: 'renault', citroen: 'citroen',
+  volkswagen: 'volkswagen', vw: 'volkswagen', audi: 'audi', bmw: 'bmw',
+  mercedes: 'mercedes-benz', toyota: 'toyota', dacia: 'dacia', fiat: 'fiat',
+  ford: 'ford', opel: 'opel', nissan: 'nissan', hyundai: 'hyundai', kia: 'kia',
+  tesla: 'tesla', mini: 'mini', jeep: 'jeep', seat: 'seat', skoda: 'skoda',
+  volvo: 'volvo', mazda: 'mazda', honda: 'honda', suzuki: 'suzuki',
+  porsche: 'porsche', alfa: 'alfa-romeo', ds: 'ds', cupra: 'cupra' };
+async function autoscout24(q, delai = TIMEOUT_MS) {
+  const mots = slug(q).split('-').filter(Boolean);
+  const marque = MARQUES_AUTO[mots[0]];
+  if (!marque) return { statut: 'vide', annonces: [],
+    note: 'AutoScout24 interrogé seulement pour une marque de voiture (ex. Peugeot 208).' };
+  const modele = mots.slice(1).join('-');
+  const { status, text } = await getText(
+    `https://www.autoscout24.fr/lst/${marque}${modele ? '/' + modele : ''}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const listings = nextData(text)?.props?.pageProps?.listings || [];
+  const out = listings.slice(0, 20).map(l => annonce({
+    titre: [l.title, l.vehicle?.modelVersionInput].filter(Boolean).join(' '),
+    prix: l.price?.priceRaw ?? null,
+    plateforme: 'AutoScout24', type: 'specialise', statutBrut: l,
+    url: l.url ? `https://www.autoscout24.fr${l.url}` : 'https://www.autoscout24.fr',
+    photos: l.images || [],
+    lieu: l.location?.city || null,
+    etat: [l.tracking?.firstRegistration, l.tracking?.mileage
+      ? `${l.tracking.mileage} km` : null].filter(Boolean).join(' · ') || null,
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// --- Etsy : pas encore lisible proprement depuis le navigateur ---
+async function etsy() {
+  return { statut: 'pas_encore', annonces: [],
+    note: 'Etsy n’est pas encore lisible de façon fiable.' };
+}
+
+// --- 3e vague (28/12/2026) : sources publiques euro testées une à une ---
+// 1 requête légère, User-Agent honnête, aucun login, aucun contournement.
+// Écartées après test : Vestiaire/Wallapop (coquille vide), Depop/Gens de
+// Confiance/GameCash/Quoka (403), ParuVendu/Geev/Troc/CertiDeal (pas de
+// recherche texte lisible), Fnac/Darty (neuf, pas occasion), Ammareal/
+// Vivastreet/Shpock (recherche ignorée), Delcampe (prix convertis $US).
+
+// 2dehands (Belgique néerlandophone, même famille que 2ememain)
+async function deuxdehands(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.2dehands.be/q/${encodeURIComponent(slug(q))}/`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const listings = nextData(text)?.props?.pageProps
+    ?.searchRequestAndResponse?.listings || [];
+  const out = listings.slice(0, 30).map(l => annonce({
+    titre: l.title,
+    prix: l.priceInfo?.priceCents ? l.priceInfo.priceCents / 100 : null,
+    plateforme: '2dehands', type: 'particuliers', statutBrut: l,
+    url: l.vipUrl ? `https://www.2dehands.be${l.vipUrl}` : 'https://www.2dehands.be',
+    photos: l.imageUrls || [],
+    lieu: l.location?.cityName ? `${l.location.cityName} (Belgique)` : 'Belgique',
+    publieLe: l.date || null,
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// OLX Portugal : cartes HTML publiques (data-testid)
+async function olxPortugal(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.olx.pt/ads/q-${encodeURIComponent(slug(q))}/`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const m of text.matchAll(/aria-label="([^"]+)"[^>]*data-testid="card-title-link" href="([^"]+)"/g)) {
+    const apres = text.slice(m.index, m.index + 6000);
+    const prix = prixFr((apres.match(/data-testid="ad-price"[^>]*>([^<]+)</) || [])[1]);
+    const avant = text.slice(Math.max(0, m.index - 4000), m.index);
+    const photo = [...avant.matchAll(/<img[^>]+src="(https:[^"]+)"/g)].pop()?.[1] || null;
+    out.push(annonce({
+      titre: m[1], prix, plateforme: 'OLX Portugal', type: 'particuliers', statutHtml: apres,
+      url: `https://www.olx.pt${decode(m[2]).split('?')[0]}`, photo,
+      lieu: 'Portugal',
+    }));
+    if (out.length >= 30) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// CustoJusto (Portugal) : __NEXT_DATA__ listItems
+async function custojusto(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.custojusto.pt/portugal?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const items = nextData(text)?.props?.pageProps?.listItems || [];
+  const out = items.slice(0, 30).map(l => annonce({
+    titre: l.title, prix: typeof l.price === 'number' ? l.price : null,
+    plateforme: 'CustoJusto', type: 'particuliers', statutBrut: l,
+    url: l.url ? `https://www.custojusto.pt${l.url}` : 'https://www.custojusto.pt',
+    photo: l.imageFullURL || null,
+    lieu: l.locationNames?.district ? `${l.locationNames.district} (Portugal)` : 'Portugal',
+    publieLe: l.listTime || null,
+  })).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// willhaben (Autriche) : __NEXT_DATA__ searchResult
+async function willhaben(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword=${encodeURIComponent(q)}`,
+    {}, UA_HONNETE);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const ads = nextData(text)?.props?.pageProps?.searchResult
+    ?.advertSummaryList?.advertSummary || [];
+  const out = ads.slice(0, 30).map(ad => {
+    const attr = {};
+    for (const x of ad.attributes?.attribute || []) attr[x.name] = x.values?.[0];
+    return annonce({
+      titre: attr.HEADING || ad.description,
+      prix: parseFloat(attr['PRICE/AMOUNT']) || null,
+      plateforme: 'willhaben', type: 'particuliers', statutTexte: attr.AD_STATUS || attr.STATUS || null,
+      url: attr.SEO_URL ? `https://www.willhaben.at/iad/${attr.SEO_URL}` : 'https://www.willhaben.at',
+      photos: (ad.advertImageList?.advertImage || []).map(im => im?.mainImageUrl || im?.thumbnailImageUrl || im?.referenceImageUrl),
+      photo: attr.IMAGE_URL || attr.image_url || ad.advertImageList?.advertImage?.[0]?.mainImageUrl || null,
+      description: attr.HEADING && ad.description !== attr.HEADING ? ad.description : null,
+      lieu: attr.LOCATION ? `${attr.LOCATION} (Autriche)` : 'Autriche',
+      publieLe: attr.PUBLISHED_String || null,
+      livraison: attr.p2penabled === 'true',
+    });
+  }).filter(a => a.titre);
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// Tori (Finlande) : JSON-LD ItemList de Product occasion
+async function tori(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.tori.fi/recommerce/forsale/search?q=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const bloc of blocsJsonLd(text)) {
+    for (const el of bloc?.mainEntity?.itemListElement || []) {
+      const p = el.item || el;
+      if (!p?.name || !p?.url) continue;
+      out.push(annonce({
+        titre: p.name, prix: parseFloat(p.offers?.price) || null,
+        plateforme: 'Tori', type: 'particuliers', url: p.url, statutTexte: p.offers?.availability || null,
+        photo: p.image || null, lieu: 'Finlande', etat: 'Occasion',
+      }));
+      if (out.length >= 30) break;
+    }
+    if (out.length >= 30) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// DoneDeal (Irlande) : cartes HTML publiques
+async function donedeal(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://www.donedeal.ie/all?words=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const m of text.matchAll(/SearchCard-styled__Title[^>]*><a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)) {
+    const apres = text.slice(m.index, m.index + 4000);
+    const prix = prixFr((apres.match(/aria-label="Current price €([\d,]+)"/) || [])[1]?.replace(/,/g, ''));
+    const metas = [...apres.matchAll(/MetaInfoItem[^>]*>([^<]+)</g)].map(x => x[1]);
+    out.push(annonce({
+      titre: m[2], prix, plateforme: 'DoneDeal', type: 'particuliers', statutHtml: apres,
+      url: `https://www.donedeal.ie${decode(m[1]).split('?')[0]}`,
+      lieu: metas[1] ? `${metas[1]} (Irlande)` : 'Irlande',
+    }));
+    if (out.length >= 30) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// Smaaart (reconditionné FR) : cartes PrestaShop publiques
+async function smaaart(q, delai = TIMEOUT_MS) {
+  const { status, text } = await getText(
+    `https://smaaart.fr/recherche?controller=search&s=${encodeURIComponent(q)}`, {}, UA_HONNETE, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [] };
+  const out = [];
+  for (const morceau of text.split('product-miniature js-product-miniature').slice(1, 41)) {
+    const titre = (morceau.match(/data-title="([^"]+)"/) || [])[1];
+    const href = (morceau.match(/href="(https:\/\/smaaart\.fr\/[^"]+\.html)"/) || [])[1];
+    if (!titre || !href || !correspondModele(titre, q)) continue;
+    out.push(annonce({
+      titre, prix: prixFr((morceau.match(/class="price"[^>]*>\s*([^<]+)</) || [])[1]),
+      plateforme: 'Smaaart', type: 'reconditionne', statutHtml: morceau, url: href,
+      photo: (morceau.match(/<img src="([^"]+)"/) || [])[1] || null,
+      etat: 'Reconditionné', livraison: true,
+    }));
+    if (out.length >= 20) break;
+  }
+  return { statut: out.length ? 'ok' : 'vide', annonces: out };
+}
+
+// timeoutMs : délai propre au site. Court pour ceux qui bloquent souvent
+// (inutile d'attendre) et les spécialisés souvent vides ; normal sinon.
+// --- Sources de la maquette présentes mais pas encore lisibles proprement ---
+// 1 requête légère vers la page publique de recherche, lecture JSON-LD
+// générique si elle existe. Si le site bloque, demande un compte ou ne
+// montre rien de lisible : état honnête, aucun contournement, pas de retry.
+function annoncesJsonLdGeneriques(text, plateforme, type, base) {
+  const out = [];
+  const visiter = (n) => {
+    if (!n || typeof n !== 'object' || out.length >= 30) return;
+    if (Array.isArray(n)) { n.forEach(visiter); return; }
+    if (n['@type'] === 'Product' && n.name && (n.url || n.offers)) {
+      const offre = Array.isArray(n.offers) ? n.offers[0] : n.offers;
+      const url = n.url ? (String(n.url).startsWith('http') ? n.url : base + n.url) : base;
+      if (!out.some(a => a.url === url)) out.push(annonce({
+        titre: n.name, prix: parseFloat(offre?.price) || null,
+        plateforme, type, url, statutTexte: offre?.availability || null,
+        photo: Array.isArray(n.image) ? n.image[0] : (n.image || null),
+        etat: 'Occasion', livraison: true,
+      }));
+    }
+    Object.values(n).forEach(visiter);
+  };
+  blocsJsonLd(text).forEach(visiter);
+  return out;
+}
+async function sourcePasEncore(q, delai, { url, plateforme, type, base, note }) {
+  const { status, text } = await getText(url, {}, UA, delai);
+  if (status !== 200) return { statut: 'bloque', code: status, annonces: [], note };
+  if (/login|connexion requise|connectez-vous|sign in/i.test(text.slice(0, 4000))
+      && !text.includes('application/ld+json'))
+    return { statut: 'bloque', code: status, annonces: [], note };
+  const out = annoncesJsonLdGeneriques(text, plateforme, type, base);
+  return out.length ? { statut: 'ok', annonces: out }
+    : { statut: 'pas_encore', annonces: [], note };
+}
+async function facebookMarketplace(q, delai = TIMEOUT_MS) {
+  return sourcePasEncore(q, delai, {
+    url: `https://www.facebook.com/marketplace/search/?query=${encodeURIComponent(q)}`,
+    plateforme: 'Facebook Marketplace', type: 'particuliers',
+    base: 'https://www.facebook.com',
+    note: 'Facebook Marketplace requiert un compte : lecture non disponible pour le moment.' });
+}
+async function vestiaire(q, delai = TIMEOUT_MS) {
+  return sourcePasEncore(q, delai, {
+    url: `https://fr.vestiairecollective.com/search/?q=${encodeURIComponent(q)}`,
+    plateforme: 'Vestiaire Collective', type: 'particuliers',
+    base: 'https://fr.vestiairecollective.com',
+    note: 'Vestiaire Collective n’affiche pas ses annonces sur la page publique : lecture non disponible pour le moment.' });
+}
+async function paruvendu(q, delai = TIMEOUT_MS) {
+  return sourcePasEncore(q, delai, {
+    url: `https://www.paruvendu.fr/annonces/?q=${encodeURIComponent(q)}`,
+    plateforme: 'ParuVendu', type: 'particuliers',
+    base: 'https://www.paruvendu.fr',
+    note: 'ParuVendu n’a pas de recherche texte lisible (TopAnnonces, même groupe, répond).' });
+}
+async function backmarket(q, delai = TIMEOUT_MS) {
+  return sourcePasEncore(q, delai, {
+    url: `https://www.backmarket.fr/fr-fr/search?q=${encodeURIComponent(q)}`,
+    plateforme: 'Back Market', type: 'reconditionne',
+    base: 'https://www.backmarket.fr',
+    note: 'Back Market bloque temporairement la lecture automatique.' });
+}
+async function lacentrale(q, delai = TIMEOUT_MS) {
+  return sourcePasEncore(q, delai, {
+    url: `https://www.lacentrale.fr/recherche?query=${encodeURIComponent(q)}`,
+    plateforme: 'La Centrale', type: 'specialise',
+    base: 'https://www.lacentrale.fr',
+    note: 'La Centrale bloque temporairement la lecture automatique (AutoScout24 couvre l’automobile).' });
+}
+
+const SOURCES = {
+  leboncoin: { nom: 'Leboncoin', type: 'particuliers', fn: leboncoin, timeoutMs: 8000 },
+  vinted: { nom: 'Vinted', type: 'particuliers', fn: vinted, timeoutMs: 2800 },
+  ebay: { nom: 'eBay', type: 'particuliers', fn: ebay },
+  '2ememain': { nom: '2ememain', type: 'particuliers', fn: deuxiememain },
+  topannonces: { nom: 'TopAnnonces', type: 'particuliers', fn: topannonces },
+  marktplaats: { nom: 'Marktplaats', type: 'particuliers', fn: marktplaats },
+  kleinanzeigen: { nom: 'Kleinanzeigen', type: 'particuliers', fn: kleinanzeigen, timeoutMs: 1800 },
+  subito: { nom: 'Subito', type: 'particuliers', fn: subito, timeoutMs: 1800 },
+  selency: { nom: 'Selency', type: 'specialise', fn: selency, timeoutMs: 2200 },
+  pamono: { nom: 'Pamono', type: 'specialise', fn: pamono, timeoutMs: 2200 },
+  audiofanzine: { nom: 'Audiofanzine', type: 'specialise', fn: audiofanzine, timeoutMs: 2600 },
+  reverb: { nom: 'Reverb', type: 'specialise', fn: reverb, timeoutMs: 2600 },
+  autoscout24: { nom: 'AutoScout24', type: 'specialise', fn: autoscout24 },
+  refurbed: { nom: 'refurbed', type: 'reconditionne', fn: refurbed },
+  easycash: { nom: 'EasyCash', type: 'reconditionne', fn: easycash },
+  apple: { nom: 'Apple reconditionné', type: 'reconditionne', fn: appleRefurb },
+  etsy: { nom: 'Etsy', type: 'particuliers', fn: etsy },
+  '2dehands': { nom: '2dehands', type: 'particuliers', fn: deuxdehands },
+  olx: { nom: 'OLX Portugal', type: 'particuliers', fn: olxPortugal, timeoutMs: 3200 },
+  custojusto: { nom: 'CustoJusto', type: 'particuliers', fn: custojusto, timeoutMs: 3200 },
+  willhaben: { nom: 'willhaben', type: 'particuliers', fn: willhaben, timeoutMs: 3200 },
+  tori: { nom: 'Tori', type: 'particuliers', fn: tori },
+  donedeal: { nom: 'DoneDeal', type: 'particuliers', fn: donedeal },
+  smaaart: { nom: 'Smaaart', type: 'reconditionne', fn: smaaart },
+  facebook: { nom: 'Facebook Marketplace', type: 'particuliers', fn: facebookMarketplace, timeoutMs: 2000 },
+  vestiaire: { nom: 'Vestiaire Collective', type: 'particuliers', fn: vestiaire, timeoutMs: 2000 },
+  paruvendu: { nom: 'ParuVendu', type: 'particuliers', fn: paruvendu, timeoutMs: 2000 },
+  backmarket: { nom: 'Back Market', type: 'reconditionne', fn: backmarket, timeoutMs: 2000 },
+  lacentrale: { nom: 'La Centrale', type: 'specialise', fn: lacentrale, timeoutMs: 2000 },
+};
+
+function mediane(nums) {
+  if (!nums.length) return null;
+  const s = [...nums].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+
+// --- 1.2.0 : compréhension de la recherche ---
+// Tech de marque = produit exact d'abord, jamais de copies ni de voisins
+// dans les résultats principaux (ils vont en « Inclure aussi », optionnel).
+// Art / meuble / design / vintage = pépites cachées : on cherche aussi les
+// annonces non étiquetées qui pourraient correspondre (ex. Charles Dudouyt).
+const MARQUES_TECH = ['xbox','playstation','ps5','ps4','ps3','nintendo','switch','iphone','ipad','macbook','imac','airpods','samsung','galaxy','pixel','logitech','steelseries','razer','corsair','hyperx','dyson','thermomix','nespresso','sony','bose','jbl','marshall','canon','nikon','fujifilm','gopro','steam deck','oculus','meta quest','apple watch','garmin','fitbit','lenovo','asus','msi','hp','dell','acer','huawei','xiaomi','oneplus','nothing','kindle','soundcore','anker','ps vita','game boy','gameboy'];
+const DESIGNERS_PEPITES = [
+  { cles: ['charles dudouyt','dudouyt','dudouit'], nom: 'Charles Dudouyt',
+    requetes: ['meuble années 30 chêne massif','meuble années 40 chêne massif','buffet ancien chêne massif sculpté','chaise ancienne chêne massif pieds tournés','meuble art déco chêne massif','buffet chêne massif cercles concentriques','commode chêne massif sculptée années 40','fauteuil chêne massif paille tourné','tabouret chêne massif pieds tournés chapelet','table chêne massif pieds tournés ancienne','meuble chêne massif marqueterie géométrique','armoire chêne massif art déco sculptée','console chêne massif années 30','meuble rustique moderniste chêne massif'] },
+  { cles: ['jean prouve','prouve','prouvé'], nom: 'Jean Prouvé',
+    requetes: ['meuble industriel métal années 50','chaise métal bois années 50','bureau industriel ancien métal'] },
+  { cles: ['charlotte perriand','perriand'], nom: 'Charlotte Perriand',
+    requetes: ['meuble bois années 50 design','chaise bois paille années 50','tabouret bois design vintage'] },
+  { cles: ['le corbusier','jeanneret'], nom: 'Le Corbusier / Jeanneret',
+    requetes: ['fauteuil cuir tube chromé années 30','chaise bois cannage années 50','meuble moderniste années 30'] },
+  { cles: ['jean royere','royere','royère'], nom: 'Jean Royère',
+    requetes: ['fauteuil années 50 design français','meuble design français années 50','canapé vintage années 50'] },
+  { cles: ['alvar aalto','aalto'], nom: 'Alvar Aalto',
+    requetes: ['chaise bois courbé scandinave vintage','tabouret bois scandinave années 50','meuble scandinave vintage bois'] },
+  { cles: ['charles eames','eames'], nom: 'Charles Eames',
+    requetes: ['fauteuil lounge cuir vintage','chaise coque fibre vintage','meuble mid century vintage'] },
+  { cles: ['pierre guariche','guariche'], nom: 'Pierre Guariche',
+    requetes: ['chaise design français années 50','fauteuil années 50 design','meuble français années 50'] },
+  { cles: ['mathieu mategot','matégot','mategot'], nom: 'Mathieu Matégot',
+    requetes: ['meuble métal perforé vintage','table métal design années 50','chaise métal vintage design'] },
+];
+const MOTS_VINTAGE = ['meuble ancien','meubles anciens','art deco','art déco','vintage','brocante','antiquite','antiquité','designer','ebeniste','ébéniste','annees 30','années 30','annees 40','années 40'];
+function inclureAussiPour(qSans) {
+  const regles = [
+    [/xbox series s/, ['Xbox Series X','Xbox One S','Xbox One X']],
+    [/xbox series x/, ['Xbox Series S','Xbox One X','Xbox One S']],
+    [/xbox one s/, ['Xbox One X','Xbox Series S','Xbox One']],
+    [/xbox one/, ['Xbox Series S','Xbox Series X','Xbox 360']],
+    [/\bps5\b|playstation 5/, ['PS4','PS5 Pro','PS4 Pro']],
+    [/\bps4\b|playstation 4/, ['PS5','PS3','PS4 Pro']],
+    [/switch lite/, ['Nintendo Switch','Nintendo Switch OLED','Nintendo Switch 2']],
+    [/switch oled/, ['Nintendo Switch','Nintendo Switch Lite','Nintendo Switch 2']],
+    [/nintendo switch/, ['Nintendo Switch OLED','Nintendo Switch Lite','Nintendo Switch 2']],
+    [/airpods pro/, ['AirPods 4','AirPods Max','AirPods 3']],
+    [/airpods max/, ['AirPods Pro','AirPods 4','Casque Sony']],
+    [/airpods/, ['AirPods Pro','AirPods Max','AirPods 4']],
+    [/iphone (\d+)/, null], // rempli plus bas
+  ];
+  for (const [re, liste] of regles) {
+    const m = qSans.match(re);
+    if (!m) continue;
+    if (liste) return liste;
+    const n = parseInt(m[1], 10);
+    return [`iPhone ${n+1}`, `iPhone ${n-1}`, `iPhone ${n} Pro`].filter(x=>!/iPhone 0\b/.test(x));
+  }
+  return [];
+}
+function ageProduit(qSans) { return etatElectronique(qSans)?.texte || null; }
+
+// --- 1.6.0 : description brève + filtres intelligents adaptés au produit ---
+// Règles locales seulement, titres/offres lus : aucune spec inventée.
+// Électronique : on dit clairement encore bien / commence à dater /
+// très vieux obsolète, avec la raison simple, sans date incertaine.
+const COULEURS_FILTRE = [
+  ['Noir', /\b(noir|noire|black|jet black|midnight|graphite|anthracite)\b/],
+  ['Blanc', /\b(blanc|blanche|white|blanc casse|ivoire|creme)\b/],
+  ['Gris', /\b(gris|grise|grey|gray|silver)\b/],
+  ['Bleu', /\b(bleu|bleue|blue|bleu nuit|marine|turquoise|cyan)\b/],
+  ['Rouge', /\b(rouge|red|bordeaux|burgundy)\b/],
+  ['Vert', /\b(vert|verte|green|kaki|olive)\b/],
+  ['Jaune', /\b(jaune|yellow|dore|gold)\b/],
+  ['Rose', /\b(rose|pink)\b/],
+  ['Orange', /\b(orange|terracotta|rouille)\b/],
+  ['Violet', /\b(violet|violette|purple|lilas|lavande)\b/],
+  ['Marron', /\b(marron|brun|brune|brown|cognac|tan|camel|beige)\b/],
+];
+const MATIERES_FILTRE = ['cuir','velours','tissu','lin','coton','laine','bois massif','bois','chene','noyer','erable','metal','verre','marbre','rotin','cannage','plastique','ceramique'];
+const MARQUES_FILTRE = ['Sony','Microsoft','Nintendo','Apple','Samsung','Soundcore','Anker','Logitech','SteelSeries','Razer','Bose','JBL','Dyson','Philips','HP','Canon','Epson','Brother','Lexmark','Lenovo','Asus','Dell','Xiaomi','Garmin','Ikea','Peugeot','Renault','Citroen','Volkswagen','Toyota'];
+
+// --- 4.9.24 : gestion de la taille (vêtements et chaussures) ---
+// Les sneakers/vêtements sans taille, ce n'est pas mis au point.
+// On détecte la catégorie aussi sur les modèles connus
+// (« Nike Dunk », « Jordan 1 », « Samba »…) et les articles courants,
+// on extrait la taille seulement quand l'annonce la dit vraiment
+// (jamais inventée), et le filtre taille/pointure est toujours
+// proposé pour ces recherches, même avec peu de valeurs connues.
+const RE_CHAUSSURES = /\b(chaussures?|baskets?|sneakers?|bottes?|bottines?|sandales?|mocassins?|escarpins?|talons?|derbies|richelieus?|pointure|nike dunk|dunk low|dunk high|air force|air jordan|jordan \d|new balance (530|550|574|9060|2002|990)|adidas (samba|gazelle|campus|superstar|stan smith|ultraboost)|samba og|converse|vans (old skool|authentic|sk8)|puma (suede|rs x|palermo)|asics gel|salomon xt|hoka (clifton|bondi)|on cloud|reebok (club c|classic leather)|dr martens|timberland (boots?|bottes?))\b/;
+const RE_VETEMENT = /\b(vetements?|robes?|pantalons?|vestes?|manteaux?|jeans?|t shirts?|tee shirts?|pulls?|sweats?|hoodies?|jupes?|chemises?|shorts?|maillots?|doudounes?|blousons?|costumes?|tailleurs?|leggings?|polos?|gilets?|cardigans?|parkas?|trenchs?|combinaisons?|pyjamas?|soutien gorge|gants?|bonnets?|echarpes?|ceintures?|chaussettes?|sous vetements?|lingerie|smoking|impermeables?|coupe vent|survetements?|jogging|bermudas?|corsaires?|tuniques?|debardeurs?|crop top|body)\b/;
+function categorieTaille(q = '') {
+  const qs = ' ' + sansAccents(q).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  if (RE_CHAUSSURES.test(qs)) return 'pointure';
+  if (RE_VETEMENT.test(qs)) return 'taille';
+  return null;
+}
+const POINTURES_STANDARD = ['36','37','38','39','40','41','42','42,5','43','44','44,5','45','46','47'];
+const TAILLES_STANDARD = ['XS','S','M','L','XL','XXL','36','38','40','42','44','46'];
+function titreSans(a){ return ' ' + sansAccents([a.titre,a.etat,a.lieu].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g,' ') + ' '; }
+function extraireAttributs(a, q=''){
+  const t = titreSans(a), qs = sansAccents(q), at = {};
+  const ajout = (id, v) => { if(v){ at[id] = at[id] || []; if(!at[id].includes(v)) at[id].push(v); } };
+  for (const [nom,re] of COULEURS_FILTRE) if (re.test(t)) ajout('couleur', nom);
+  // 4.3.9 : la RAM n'est pas du stockage (« 8 Go de mémoire »),
+  // et 1000/1024 Go = 1 To (même valeur, un seul filtre).
+  for (const m of t.matchAll(/\b(8|16|32|64|120|128|250|256|320|500|512|750|1000|1024|2000|2048)\s*(go|gb)\b(?!\s*(ram|de ram|memoire|de memoire))/g)) {
+    const go = +m[1];
+    ajout('stockage', go >= 1000 ? Math.round(go/1000)+' To' : go+' Go');
+  }
+  for (const m of t.matchAll(/\b(1|2|4)\s*(to|tb)\b/g)) ajout('stockage', m[1]+' To');
+  const brut = ' ' + String(a.titre || '') + ' ';
+  for (const m of t.matchAll(/\b(1[0-9]|[2-9][0-9]|1[0-9]{2})(?:[.,](\d))?\s*(pouces|inch)\b/g)) ajout('ecran', m[1]+(m[2]?','+m[2]:'')+' pouces');
+  for (const m of brut.matchAll(/\b(1[0-9]|[2-9][0-9]|1[0-9]{2})(?:[.,](\d))?\s*(?:"|″|’’)/g)) ajout('ecran', m[1]+(m[2]?','+m[2]:'')+' pouces');
+  const editions = [['Gen 3',/\bgen ?3\b/],['Gen 2',/\bgen ?2\b/],['2023',/\b2023\b/],['Sans fil',/\b(wireless|sans fil|wl)\b/],['Filaire',/\b(filaire|wired|usb)\b/],['AZERTY',/\bazerty\b/],['QWERTY',/\bqwerty\b/],['Édition limitée',/\b(edition limitee|limited edition)\b/]];
+  if (/(ps5|playstation 5|ps4|playstation 4|switch)/.test(qs))
+    editions.push(['Slim',/\bslim\b/],['OLED',/\boled\b/],['Lite',/\blite\b/],['Digital',/\b(digital|sans lecteur)\b/],['Lecteur de disque',/\b(lecteur de disque|disc edition|edition disque)\b/]);
+  for (const [nom,re] of editions) if (re.test(t) && !qs.includes(sansAccents(nom))) ajout('edition', nom);
+  for (const m of t.matchAll(/\b(\d{1,3})\s*(litres?|l)\b/g)) if(+m[1]>=2 && +m[1]<=600) ajout('capacite', m[1]+' L');
+  for (const m of t.matchAll(/\b(\d{1,2})\s*kg\b/g)) ajout('capacite', m[1]+' kg');
+  for (const m of t.matchAll(/\b(\d{2,4})\s*ml\b/g)) ajout('capacite', m[1]+' ml');
+  for (const m of t.matchAll(/\b(\d{3,4})\s*wh\b/g)) ajout('batterie', m[1]+' Wh');
+  for (const mat of MATIERES_FILTRE) if (t.includes(' '+mat+' ') || t.includes(' '+mat+'s ')) ajout('matiere', mat==='chene'?'Chêne':mat[0].toUpperCase()+mat.slice(1));
+  for (const m of t.matchAll(/\b(\d{2,3})\s*x\s*(\d{2,3})(?:\s*x\s*(\d{2,3}))?\s*cm\b/g)) ajout('dimensions', m[1]+' × '+m[2]+(m[3]?' × '+m[3]:'')+' cm');
+  if (/(lit|matelas|canape|table|bureau|armoire|buffet|commode|tapis)/.test(qs))
+    for (const m of t.matchAll(/\b(\d{2,3})\s*x\s*(\d{2,3})\b(?!\s*cm)/g))
+      if (+m[1] >= 50 && +m[2] >= 50) ajout('dimensions', m[1]+' × '+m[2]+' cm');
+  for (const m of t.matchAll(/\b([1-6])\s*places?\b/g)) ajout('places', m[1]+' places');
+  const catTaille = categorieTaille(q);
+  if (catTaille === 'pointure') {
+    for (const m of t.matchAll(/\b(?:pointure|taille|eu|fr)\s*(3[5-9]|4[0-9]|5[0-2])(?:[.,](5))?\b/g))
+      ajout('pointure', m[1]+(m[2]?',5':''));
+    // Plage ou double pointure annoncée (« 40 41 », « 42/43 » devenu
+    // « 42 43 » après normalisation) : les deux sont proposées.
+    for (const m of t.matchAll(/\b(3[6-9]|4[0-9]|5[0-2])\s+(3[6-9]|4[0-9]|5[0-2])\b/g))
+      if (Math.abs(+m[1] - +m[2]) <= 2) { ajout('pointure', m[1]); ajout('pointure', m[2]); }
+    // Pointure seule en fin de titre (« Nike Dunk Low Panda 42 »,
+    // « Samba 42 5 » pour 42,5) : très fréquent sur Vinted/Leboncoin.
+    const fin = t.trim().match(/\b(3[5-9]|4[0-9]|5[0-2])(?:\s(5))?$/);
+    if (fin && !at.pointure) ajout('pointure', fin[1]+(fin[2]?',5':''));
+    // Pointure seule juste avant un mot d'état (« Dunk 42 neuf »).
+    if (!at.pointure) {
+      const avant = t.match(/\b(3[6-9]|4[0-9]|5[0-2])\s+(neuf|neuve|neuves|occasion|tres bon etat|bon etat|comme neuf)\b/);
+      if (avant) ajout('pointure', avant[1]);
+    }
+  }
+  if (catTaille === 'taille') {
+    for (const m of t.matchAll(/\btaille\s*(xxs|xs|s|m|l|xl|xxl|xxxl|3[4-9]|4[0-9]|5[0-6])\b/g))
+      ajout('taille', m[1].toUpperCase());
+    // « T.38 », « T38 » devenu « t 38 ».
+    for (const m of t.matchAll(/\bt\s(3[4-9]|4[0-9]|5[0-6])\b/g)) ajout('taille', m[1]);
+    // Jean : W32 L32 / 32/32 devenu « w32 l32 » ou « 32 32 ».
+    for (const m of t.matchAll(/\bw\s?(2[4-9]|3[0-9]|4[0-4])\b/g)) ajout('taille', 'W' + m[1]);
+    // Taille lettre seule en fin de titre ou avant l'état
+    // (« Pull Nike M », « Robe Zara S neuf »).
+    const finL = t.trim().match(/\b(xxs|xs|s|m|l|xl|xxl|xxxl)$/);
+    if (finL && !at.taille) ajout('taille', finL[1].toUpperCase());
+    if (!at.taille) {
+      const avantL = t.match(/\b(xxs|xs|xl|xxl|xxxl)\s+(neuf|neuve|occasion|tres bon etat|bon etat|comme neuf)\b/);
+      if (avantL) ajout('taille', avantL[1].toUpperCase());
+    }
+    // Taille nombre seule en fin de titre (« Robe Zara 38 »), hors jean
+    // déjà en W : seulement si aucune taille lettre/W trouvée.
+    if (!at.taille) {
+      const finN = t.trim().match(/\b(3[4-9]|4[0-9]|5[0-6])$/);
+      if (finN) ajout('taille', finN[1]);
+    }
+  }
+  const vehicule = /(voiture|peugeot|renault|citroen|volkswagen|toyota|moto|bateau|voilier|scooter|velo electrique|trottinette)/.test(qs)
+    || ['AutoScout24','La Centrale'].includes(a.plateforme);
+  if (vehicule) for (const [nom,re] of [['Essence',/\bessence\b/],['Diesel',/\b(diesel|hdi|dci|tdi)\b/],['Hybride',/\b(hybride|hybrid|phev)\b/],['Électrique',/\b(electrique|electric|ev)\b/],['GPL',/\bgpl\b/]])
+    if (re.test(t)) ajout('carburant', nom);
+  const auto = vehicule;
+  if (auto) for (const m of t.matchAll(/\b(19[8-9]\d|20[0-2]\d)\b/g)) ajout('annee', m[1]);
+  for (const [nom,re] of [['Laser',/\blaser\b/],['Jet d’encre',/\b(jet d encre|inkjet|deskjet|pixma|ecotank)\b/],['Multifonction',/\b(multifonction|3 en 1|4 en 1|scan|scanner)\b/],['Bluetooth',/\bbluetooth\b/],['Réduction de bruit',/\b(reduction de bruit|anc|antibruit)\b/]])
+    if (re.test(t)) ajout('technologie', nom);
+  if (/(imprimante|enceinte|televiseur|tv|box|routeur)/.test(qs) && /\b(wifi|wi fi)\b/.test(t))
+    ajout('technologie', 'Wi-Fi');
+  for (const marque of MARQUES_FILTRE) if (t.includes(' '+sansAccents(marque)+' ')) ajout('marque', marque);
+  ajout('plateforme', a.plateforme);
+  if (a.neuf) { ajout('marchand', a.plateforme); ajout('pays', a.pays || 'France'); }
+  return at;
+}
+const LIBELLES_FILTRES = { couleur:'Couleur', stockage:'Stockage', ecran:'Taille d’écran', edition:'Édition / version', capacite:'Capacité', matiere:'Matière', dimensions:'Dimensions', places:'Places', pointure:'Pointure', taille:'Taille', carburant:'Carburant', annee:'Année', technologie:'Technologie', batterie:'Batterie', marque:'Marque', marchand:'Marchand', pays:'Pays', plateforme:'Site' };
+function filtresIntelligents(annonces, q='', mode='occasion'){
+  const qs = sansAccents(q);
+  const permis = (id) => {
+    if (id==='pointure') return categorieTaille(q) === 'pointure';
+    if (id==='taille') return categorieTaille(q) === 'taille'
+      || /(casque|bague|selle|ski|surf)/.test(qs);
+    if (id==='places') return /(canape|sofa|tente|siege|voiture|table)/.test(qs);
+    if (id==='dimensions') return /(canape|sofa|table|bureau|armoire|buffet|commode|lit|matelas|tapis|aquarium|surf|ski|voilier|bateau|piano|chaise|fauteuil|lampe|miroir)/.test(qs);
+    if (id==='matiere') return /(canape|sofa|fauteuil|chaise|table|meuble|buffet|commode|armoire|bureau|veste|manteau|sac|bague|bijou|selle|robe|tapis|chaussure)/.test(qs);
+    if (id==='carburant') return /(voiture|peugeot|renault|citroen|volkswagen|toyota|moto|bateau|voilier)/.test(qs);
+    if (id==='annee') return /(voiture|peugeot|renault|citroen|volkswagen|toyota|moto|velo|bateau|voilier|vinyle|livre)/.test(qs);
+    if (id==='capacite') return /(refrigerateur|frigo|lave|four|chauffe|ballon|climatiseur|machine|aquarium|tente|poussette|parfum|cafe)/.test(qs);
+    if (id==='batterie') return /(velo|trottinette|drone|batterie)/.test(qs);
+    if (id==='ecran') return /(ecran|moniteur|televiseur|tv|portable|laptop|macbook|tablette|ipad|drone|camera|appareil)/.test(qs);
+    if (id==='stockage') return /(iphone|galaxy|pixel|smartphone|telephone|ps5|ps4|playstation|xbox|switch|macbook|ordinateur|portable|tablette|ipad|disque|ssd|drone|camera|appareil)/.test(qs);
+    return true;
+  };
+  const ordre0 = mode==='neuf'
+    ? ['marchand','pays','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','technologie','marque','carburant','annee']
+    : ['plateforme','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','carburant','annee','technologie','marque'];
+  let ordre = ordre0.filter(permis);
+  // 4.9.24 : la taille/pointure passe en premier quand elle concerne
+  // la recherche, c'est le critère qui décide pour ces produits.
+  const catTailleF = categorieTaille(q);
+  if (catTailleF) ordre = [catTailleF, ...ordre.filter(id => id !== catTailleF)];
+  const out = [];
+  for (const id of ordre){
+    const compte = new Map();
+    for (const a of annonces) for (const v of (a.attributs?.[id] || [])) compte.set(v, (compte.get(v)||0)+1);
+    // Présent seulement si les résultats offrent un vrai choix.
+    // Exception taille/pointure : toujours proposé pour ces
+    // recherches, avec les tailles courantes même à 0 annonce
+    // précise (les annonces sans taille restent affichées).
+    const estTaille = id === catTailleF;
+    if (compte.size < 2 && !estTaille) continue;
+    if (estTaille)
+      for (const v of (id === 'pointure' ? POINTURES_STANDARD : TAILLES_STANDARD))
+        if (!compte.has(v)) compte.set(v, 0);
+    if (id==='marque' && identiteRecherche(q).precise) continue;
+    if (id==='edition' && [...compte.values()].filter(n=>n>=2).length < 1) continue;
+    let valeurs = [...compte.entries()].map(([valeur,nb])=>({valeur,nb}));
+    // 4.3.9 : pas de mur de valeurs uniques quand il y a beaucoup
+    // de résultats (filtre illisible, choix sans intérêt).
+    if (annonces.length >= 20 && valeurs.length > 6 && !estTaille)
+      valeurs = valeurs.filter(v => v.nb >= 2);
+    if (valeurs.length < 2) continue;
+    const NUMERIQUES = ['stockage','ecran','capacite','batterie','annee','pointure','places','dimensions'];
+    const nombreDe = (v) => { const n = String(v).match(/[\d]+(?:[.,]\d+)?/);
+      let x = n ? parseFloat(n[0].replace(',','.')) : 0;
+      if (/\bTo\b/.test(v)) x *= 1000; if (/\bL\b/.test(v)) x *= 1000; return x; };
+    const RANG_TAILLE = { XXS:0, XS:1, S:2, M:3, L:4, XL:5, XXL:6, XXXL:7 };
+    valeurs = valeurs
+      .sort((x,y)=> 

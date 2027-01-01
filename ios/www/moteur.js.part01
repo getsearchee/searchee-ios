@@ -1,4 +1,4 @@
-sort((x,y)=> id === 'taille'
+id === 'taille'
         ? ((RANG_TAILLE[x.valeur] ?? 10 + nombreDe(x.valeur)) - (RANG_TAILLE[y.valeur] ?? 10 + nombreDe(y.valeur)))
         : NUMERIQUES.includes(id)
         ? nombreDe(x.valeur)-nombreDe(y.valeur) || y.nb-x.nb
@@ -1146,4 +1146,4 @@ function natureExplicite(t, qSans, cherche) {
   if (cherche !== 'voisins' && /^(methode|livre de|partition)\b/.test(tete)
       && !/^(methode|livre|partition)\b/.test(qSans))
     return 'voisins';
-  if (cherche !== 'pieces' && 
+  if (cherche !== 'pieces' && qTete !== tet

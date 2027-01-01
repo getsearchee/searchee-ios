@@ -237,7 +237,7 @@ const LIBELLES_STATUT = { achat_en_cours: 'Achat en cours', reserve: 'Réservé'
 // seulement sur la sélection (pas de surcharge sur toutes les cartes).
 function etiquetteAffaire(a, etiquette) {
   const habituel = dernier?.prixHabituel;
-  if (!etiquette || !habituel || a.prix == null || a.hs || a.statutAchat
+  if (!etiquette || !habituel || a.prix == null || a.hs || a.statutAchat || !a.photo || ['Marktplaats','Kleinanzeigen','Subito','2dehands','2ememain'].includes(a.plateforme)
       || a.stock === 'Rupture de stock') return '';
   const ecart = Math.round((1 - a.prix / habituel) * 100);
   if (ecart < 5) return '';
@@ -298,11 +298,11 @@ function carte(a, etiquette, rang = 99) {
   const instant = !a.neuf && !libelleStatut && (/aujourd'hui|à l'instant/i.test(a.publieLe || '') || dateLisible(a.publieLe) === "aujourd'hui");
   const details = [libelleStatut ? `<span class="statut-achat">${esc(libelleStatut)}</span>` : '', `<span class="plateforme">${esc(a.plateforme)}</span>`,
     dateLisible(a.publieLe) ? `<span>Publiée ${esc(dateLisible(a.publieLe))}</span>` : '',
-    `<span>${esc(a.lieu || 'Lieu non précisé')}</span>`,
+    a.lieu ? `<span>${esc(a.lieu)}</span>` : '',
     a.incluseAussi ? `<span>Incluse aussi : ${esc(a.incluseAussi)}</span>` : '',
     a.etat ? `<span>${esc(a.etat)}</span>` : '',
     ...(() => {
-      // 4.9.23 : taille/pointure lue dans l'annonce, affichée telle
+      // 4.9.24 : taille/pointure lue dans l'annonce, affichée telle
       // quelle ; si un filtre taille ou les tailles préférées sont
       // actifs et que l'annonce ne précise rien, on le dit sobrement.
       const cat = window.SearcheeMoteur?.categorieTaille?.(dernier?.recherche || '');
@@ -781,7 +781,7 @@ function appliquerFiltres(liste) {
         return !vals.length || vals.includes(v);
       return vals.includes(v);
     }))
-    // 4.9.23 : tailles préférées des Paramètres, appliquées par
+    // 4.9.24 : tailles préférées des Paramètres, appliquées par
     // défaut sur les recherches vêtements/chaussures, sauf si
     // l'utilisateur choisit autre chose (ou « Toutes ») dans les filtres.
     .filter(a => {
@@ -829,7 +829,7 @@ function categoriesFiltrees() {
 function selectionDepuis(annonces) {
   if (modeNeuf) {
     const dispo = annonces.filter(a => a.prix != null && a.stock !== 'Rupture de stock' && !a.hs && !a.tropCher && !a.prixSuspectVerifie)
-      .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+      .sort((x,y)=>((x.paysCode&&x.paysCode!=='FR'?2:0)+(x.photo?0:1))-((y.paysCode&&y.paysCode!=='FR'?2:0)+(y.photo?0:1))||(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
     const choix = [], vues = new Set();
     const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
     ajouter('Le moins cher', dispo[0]);
@@ -838,9 +838,11 @@ function selectionDepuis(annonces) {
     ajouter('Bonne affaire', dispo.find(a => a.prix > (dispo[0]?.prix ?? 0)));
     return choix.slice(0,3);
   }
+  const ETR = ['Marktplaats','Kleinanzeigen','Subito','OLX Portugal','CustoJusto','willhaben','Tori','DoneDeal','2dehands','2ememain'];
+  const rang = a => (ETR.includes(a.plateforme) ? 2 : 0) + (a.photo ? 0 : 1);
   const dispo = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock' && a.prix != null && !a.hs && !a.prixSuspectVerifie)
-    .sort((x,y)=>(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
-  const serieuses = dispo.filter(a => dernier.mefianceSous == null || a.prix >= dernier.mefianceSous);
+    .sort((x,y)=>rang(x)-rang(y)||(x.prixTotal ?? x.prix)-(y.prixTotal ?? y.prix));
+  const serieuses = dispo.filter(a => (dernier.mefianceSous == null || a.prix >= dernier.mefianceSous) && (!dernier.prixHabituel || a.prix <= dernier.prixHabituel * 1.6));
   const choix = [], vues = new Set();
   const ajouter = (etiquette, a) => { if (a && !vues.has(a.url)) { choix.push([etiquette,a]); vues.add(a.url); } };
   ajouter('Petit prix', serieuses[0]); // vraiment le moins cher sérieux
@@ -859,10 +861,10 @@ function ligneOffres(liste, etiquetteMoinsCher) {
   if (!liste.length) return '';
   const [moinsCher, ...autres] = liste;
   const etiquette = (moinsCher.hs || moinsCher.prixSuspectVerifie || moinsCher.statutAchat || moinsCher.stock === 'Rupture de stock') ? null : etiquetteMoinsCher;
-  return `<div class="moins-cher">${carte(moinsCher, etiquette, 0)}</div>`
-    + (autres.length
+  return `<div class="grille">${carte(moinsCher, etiquette, 0)}${autres.slice(0,2).map((a,i)=>carte(a,null,i+1)).join('')}</div>`
+    + (autres.length > 2
       ? `<div class="rangee-offres" aria-label="Autres offres, de la moins chère à la plus chère">`
-        + autres.map((a, i) => carte(a, null, i + 1)).join('') + '</div>'
+        + autres.slice(2).map((a, i) => carte(a, null, i + 3)).join('') + '</div>'
       : '');
 }
 function rendrePrincipal(annonces) {
@@ -896,8 +898,8 @@ function rendrePrincipal(annonces) {
   // Modèle exact : le moins cher de tous les sites et pays en premier,
   // les autres offres exactes en une ligne, Voir tout déplie la grille.
   return (voirToutPrincipal
-    ? `<div class="grille">${annonces.map((a, i) => carte(a, i === 0 ? 'Le moins cher — tous sites, tous pays' : null, i)).join('')}</div>`
-    : ligneOffres(annonces, 'Le moins cher — tous sites, tous pays'))
+    ? `<div class="grille">${annonces.map((a, i) => carte(a, i === 0 ? 'La meilleure offre d’abord' : null, i)).join('')}</div>`
+    : ligneOffres(annonces, 'La meilleure offre d’abord'))
     + (annonces.length > 2
       ? `<button type="button" class="btn-voir-tout" data-voir-tout aria-expanded="${voirToutPrincipal}">${voirToutPrincipal ? 'Réduire' : `Voir tout (${annonces.length} offres)`}</button>`
       : '');
@@ -1005,10 +1007,14 @@ function afficherResultats() {
   $('#selection-aide').textContent = '';
   $('#titre-annonces').textContent = data.categoriePrincipale || (modeNeuf ? 'Toutes les offres neuves' : 'Toutes les annonces');
   const annonces = annoncesFiltrees();
-  $('#selection').innerHTML = selectionDepuis(annonces)
+  const selection = selectionDepuis(annonces);
+  $('#selection').innerHTML = selection
     .map(([etiquette, a], i) => carte(a, etiquette, i)).join('')
     || '<p class="aide">Rien à mettre en avant avec ces filtres.</p>';
-  $('#annonces').innerHTML = rendrePrincipal(annonces);
+  // 4.9.24 : pas de doublon sélection / liste principale.
+  const urlsSelection = new Set(selection.map(([, a]) => a.url));
+  const restantes = annonces.filter(a => !urlsSelection.has(a.url));
+  $('#annonces').innerHTML = rendrePrincipal(restantes.length ? restantes : annonces);
   const categories = categoriesFiltrees();
   $('#bloc-categories').hidden = !categories.length;
   const voletsOuverts = new Set([...document.querySelectorAll('#categories details.categorie[open]')]
@@ -1208,7 +1214,7 @@ function photoFin(jeton) { if (jeton === photoJeton) photoChargement(false); }
 function requeteSimilairePhoto(texte) {
   const t = String(texte || '').toLowerCase().normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  const categories = ['chaise','fauteuil','canape','table','bureau','commode','armoire','buffet','etagere','bibliotheque','lit','matelas','lampe','lampadaire','miroir','tapis','vase','horloge','pendule','velo','trottinette','poussette','guitare','piano','violon','console','telephone','smartphone','ordinateur','television','casque','ecouteurs','montre','sac','chaussures','manteau','robe','machine a laver','refrigerateur','four','aspirateur','cafetiere'];
+  const categories = ['chaise','fauteuil','canape','table','bureau','commode','armoire','buffet','etagere','bibliotheque','lit','matelas','lampe','lampadaire','miroir','tapis','vase','horloge','pendule','vtt','vtc','bmx','velo electrique','velo','trottinette','poussette','guitare','piano','violon','console','telephone','smartphone','ordinateur','television','casque','ecouteurs','montre','sac','chaussures','manteau','robe','machine a laver','refrigerateur','four','aspirateur','cafetiere'];
   const precisions = ['bois massif','bois','cuir','metal','marbre','rotin','osier','velours','tissu','ancien','ancienne','vintage','antique','scandinave','industriel','rustique','moderne','electrique','sans fil'];
   const cat = categories.find((c) => new RegExp('\\b' + c.replace(/ /g, '\\s+') + 's?\\b').test(t));
   if (!cat) return '';
@@ -1949,9 +1955,18 @@ async function chercherDepuisPhoto(requete, nomChoisi, jeton = photoJeton, optio
   const insuffisant = (r.grille.nbAnnonces < 3 || r.grille.prixHabituel == null)
     && r.prixNeuf == null;
   const sim = photoIdentification?.similaire
-    || requeteSimilairePhoto(nomChoisi + ' ' + requete);
-  if (insuffisant && sim && sim.toLowerCase() !== requete.toLowerCase()) {
-    const r2 = await lancer(sim);
+    || requeteSimilairePhoto(nomChoisi + ' ' + requete)
+    || (requete.trim().split(/\s+/).length <= 2 ? requete.trim() + ' adulte' : '');
+  if (insuffisant && sim) {
+    // Repli élargi : tous les sites, requête générique (ex. VTT).
+    const r2 = await (async () => {
+      const [occasion, neuf] = await Promise.all([
+        avecDelai(window.SearcheeMoteur.rechercher(sim, {})),
+        avecDelai(window.SearcheeMoteur.rechercherNeuf(sim, {}))]);
+      return { occasion, neuf,
+        grille: grillePrix(occasion?.annonces || [], { prixHabituelRef: occasion?.prixHabituel }),
+        prixNeuf: neuf?.prixLeMoinsCher ?? null };
+    })();
     if (jeton !== photoJeton) return;
     if (r2.grille.prixHabituel != null || r2.prixNeuf != null) {
       afficherPhotoResultat(sim, r2.occasion || r2.neuf, r2.grille, r2.prixNeuf,
@@ -2481,6 +2496,11 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     rendreCarte(); chargerCarte();
   };
   window.SearcheeOuvrirCarte = ouvrirCarte;
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img?.dataset?.tuileSecours) { img.src = img.dataset.tuileSecours; delete img.dataset.tuileSecours; }
+    else if (img?.dataset?.imgOptionnelle) img.remove();
+  }, true);
   document.querySelector('#btn-carte')?.addEventListener('click', ouvrirCarte);
   const lancer = (q) => {
     fermer();
@@ -3259,13 +3279,13 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     return ville ? null : dernierePositionCarte();
   }
   function cartePointsHtml(r, ville, rayon, liste) {
-    const centre = centreConnuCarte(r, ville);
-    if (!centre) return `<div class="carte-zone carte-sans-centre">
-      <p class="carte-etat">Écrivez votre ville ou touchez « Ma position » :
-      les points des magasins et vide-greniers apparaîtront ici.</p></div>`;
+    /* 4.9.25 : la carte s'affiche toujours. Sans ville ni position,
+       vue de la France entière + invitation, jamais un écran vide. */
+    const centreReel = centreConnuCarte(r, ville);
+    const centre = centreReel || { latitude: 46.6, longitude: 2.5 };
     const cleVue = ville + '|' + rayon + '|' + centre.latitude.toFixed(3);
     if (!vueCarte || vueCarte.cle !== cleVue) {
-      const zoom = rayon <= 5 ? 13 : rayon <= 15 ? 12 : rayon <= 40 ? 11
+      const zoom = !centreReel ? 6 : rayon <= 5 ? 13 : rayon <= 15 ? 12 : rayon <= 40 ? 11
         : rayon <= 100 ? 10 : 9;
       vueCarte = { lat: centre.latitude, lon: centre.longitude, zoom, cle: cleVue };
     }
@@ -3277,10 +3297,9 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
       for (let tx = Math.floor(gauche); tx < gauche + 3; tx++) {
         const n = 2 ** zoom, x = ((tx % n) + n) % n;
         if (ty < 0 || ty >= n) continue;
-        const sous = 'abcd'[(x + ty) % 4];
         tuiles += `<img class="carte-tuile" alt="" draggable="false"
-          src="https://${sous}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
-          onerror="this.onerror=null;this.src='https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}'"
+          src="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}"
+          data-tuile-secours="https://tile.openstreetmap.org/${zoom}/${x}/${ty}.png"
           style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
       }
     let points = '', poses = 0;
@@ -3299,7 +3318,7 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
     });
     const moi = projCarte(centre.latitude, centre.longitude, zoom);
     const mx = (moi.x - gauche) / 3 * 100, my = (moi.y - haut) / 2 * 100;
-    const pointMoi = (mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
+    const pointMoi = (centreReel && mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
       ? `<span class="carte-point-moi" style="left:${mx}%;top:${my}%"
           title="Vous" aria-hidden="true"></span>` : '';
     const sansPosition = liste.filter((it) =>
@@ -3310,8 +3329,8 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
         <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
         <button type="button" data-carte-zoom="-1" aria-label="Dézoomer">−</button>
       </div>
-      <span class="carte-attribution">© OpenStreetMap contributors © CARTO</span>
-      <span class="carte-points-compte">${poses} point(s) sur la carte${
+      <span class="carte-attribution">© Esri, HERE, Garmin, © OpenStreetMap contributors</span>
+      <span class="carte-points-compte">${centreReel ? `${poses} point(s) sur la carte` : 'Écrivez votre ville ou touchez « Ma position »'}${
         sansPosition ? ` · ${sansPosition} sans position précise (dans la liste)` : ''}</span>
     </div>`;
   }
@@ -3377,7 +3396,7 @@ window.__searcheeTerminerAchats = terminerAchatsSession;
       return it.horaires ? `<span class="carte-ouvert">${esc(it.horaires)}</span>` : '';
     };
     const visuel = (it, grand) => it.image
-      ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">`
+      ? `<img src="${esc(it.image)}" alt="" loading="lazy" data-img-optionnelle="1">`
       : `<span class="carte-item-icone${grand ? ' grand' : ''}" aria-hidden="true">${it.type === 'magasin' ? ICONES_CARTE.pin : ICONES_CARTE.videGrenier}</span>`;
     const itemHtml = (it, i) => `<article class="carte-item" data-carte-item="${i}"
       tabindex="0" role="button" aria-label="Voir la fiche : ${esc(it.titre)}">

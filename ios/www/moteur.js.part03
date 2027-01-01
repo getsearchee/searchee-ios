@@ -1,4 +1,22 @@
-onst out = [];
+xM = [...avant.matchAll(/"standardPrice":\{"attributeName":"standardPrice"[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop()
+      || [...avant.matchAll(/"price":\{"attributeName":"Prix"[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop();
+    const split = apres.match(/"splitPrice":\{"unit":"(\d+)","decimal":"(\d{2})"\}/);
+    const prix = split ? parseFloat(split[1] + '.' + split[2])
+      : (prixM ? parseFloat(prixM[1]) : null);
+    const url = m[1].replace(/\\\//g, '/');
+    if (!nom || !prix || vus.has(url)) continue;
+    const stockM = [...avant.matchAll(/"stock":\{"attributeName":"Stock[\s\S]{0,220}?"value":"([\d.]+)"/g)].pop();
+    vus.add(url);
+    out.push(offreNeuve({ titre: nom, prix, plateforme: 'Electro Dépôt', url,
+      photo: m[2].replace(/\\\//g, '/') || null,
+      stock: stockM ? (parseFloat(stockM[1]) > 0 ? 'En stock' : 'Rupture de stock') : null,
+      livraison: true, livraisonTexte: 'Livraison / retrait magasin' }));
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+function parseAuchan(text) {
+  const out = [];
   for (const morceau of text.split('product-thumbnail__details-wrapper').slice(1, 41)) {
     const seg = morceau.slice(0, 14000);
     const lien = seg.match(/href="(\/[^"]+\/pr-[^"]+)"/);
@@ -1460,24 +1478,4 @@ async function chercherAvisModele(modele) {
   const cle = sansAccents(modele.nom);
   if (cacheAvis.has(cle)) return cacheAvis.get(cle);
   const q = '"' + modele.nom + '" test avis';
-  // 3.0.2 : Google + Bing + DuckDuckGo, lecture rendue en arrière-plan
-  // si Google est muet en direct (demande explicite : Analyser).
-  const web = await rechercheWebIA(q, { onglet: true });
-  const codes = (modele.codes || []).map(c => sansAccents(c));
-  const vus = new Set(), avis = [];
-  for (const a of web.resultats) {
-    if (vus.has(a.url)) continue;
-    const tout = sansAccents(a.titre + ' ' + a.extrait);
-    if (codes.length && !codes.some(c =>
-      tout.replace(/[^a-z0-9]/g, '').includes(c.replace(/[^a-z0-9]/g, '')))) continue;
-    if (!HOTE_AVIS.test(a.source)
-        && !/\b(test|avis|review|comparatif|benchmark)\b/.test(tout)) continue;
-    const noteM = (a.titre + ' ' + a.extrait).match(/(\d(?:[.,]\d)?)\s*\/\s*(5|10)\b/);
-    vus.add(a.url);
-    avis.push({ ...a, note: noteM ? noteM[1].replace('.', ',') + '/' + noteM[2] : null,
-      priorite: HOTE_AVIS.test(a.source) ? 0 : 1 });
-  }
-  avis.sort((x, y) => x.priorite - y.priorite);
-  const res = { avis: avis.slice(0, 4),
-    statut: web.sources.length ? 'lu' : 'bloque',
-    sourcesLues: web.sources
+  // 3.0.2 : Google + Bing + DuckDuckGo, lecture rendue en

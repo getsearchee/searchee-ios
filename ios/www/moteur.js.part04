@@ -1,4 +1,24 @@
-.length, sourcesBloquees: web.bloquees.length };
+ arrière-plan
+  // si Google est muet en direct (demande explicite : Analyser).
+  const web = await rechercheWebIA(q, { onglet: true });
+  const codes = (modele.codes || []).map(c => sansAccents(c));
+  const vus = new Set(), avis = [];
+  for (const a of web.resultats) {
+    if (vus.has(a.url)) continue;
+    const tout = sansAccents(a.titre + ' ' + a.extrait);
+    if (codes.length && !codes.some(c =>
+      tout.replace(/[^a-z0-9]/g, '').includes(c.replace(/[^a-z0-9]/g, '')))) continue;
+    if (!HOTE_AVIS.test(a.source)
+        && !/\b(test|avis|review|comparatif|benchmark)\b/.test(tout)) continue;
+    const noteM = (a.titre + ' ' + a.extrait).match(/(\d(?:[.,]\d)?)\s*\/\s*(5|10)\b/);
+    vus.add(a.url);
+    avis.push({ ...a, note: noteM ? noteM[1].replace('.', ',') + '/' + noteM[2] : null,
+      priorite: HOTE_AVIS.test(a.source) ? 0 : 1 });
+  }
+  avis.sort((x, y) => x.priorite - y.priorite);
+  const res = { avis: avis.slice(0, 4),
+    statut: web.sources.length ? 'lu' : 'bloque',
+    sourcesLues: web.sources.length, sourcesBloquees: web.bloquees.length };
   cacheAvis.set(cle, res);
   return res;
 }
@@ -284,8 +304,11 @@ async function analyserAnnonce(a, contexte = {}) {
       const vetoAnalyse = vetoSanite(a, contexte.recherche || a.titre || '',
         { annonces: contexte.annonces || [], prixHabituel: habituel, prixNeuf: prixNeufBrut });
       if (vetoAnalyse.recommandation && (verdict === 'À acheter' || rIA.verdict === 'À acheter')) {
-        verdict = (alerte || vetoAnalyse.classement) ? 'À éviter' : 'À négocier';
-        lignesIA.push('Contrôle de cohérence : ' + vetoAnalyse.raisons.join(' ; ')
+        // 4.9.25 : HS/défaut grave = « À éviter » quel que soit le
+        // contexte de prix, pas seulement quand une alerte prix existe.
+        verdict = (alerte || vetoAnalyse.classement || a.hs || estHS(a).hs || defautGrave(a))
+          ? 'À éviter' : 'À négocier';
+        lignesIA.push('Veto de bon sens (contrôle de cohérence) : ' + vetoAnalyse.raisons.join(' ; ')
           + '. Le verdict « à acheter » est écarté malgré l’analyse IA.');
         resumeIA = null;
       }
@@ -422,6 +445,15 @@ function vetoSanite(a, q, contexte = {}) {
     if (chercheEcran && /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t)) {
       voletForce = 'pieces';
       raisons.push('motif d’exclusion : dalle de remplacement, pas un écran complet');
+    }
+    // 4.9.25 : pièce détachée en tête de titre (« Hublot machine à
+    // laver », « Selle de vélo », « Tiroir de commode »…) = jamais le
+    // produit complet, sauf si c'est cette pièce qu'on cherche.
+    const pieceTete = tete.match(/^(hublot|tambour|carte mere|carte graphique|moteur|porte|tiroir|pied|selle|guidon|grille|roue|pneu|jante|phare|retroviseur|amortisseur|fourche|derailleur|pedalier|abat[ -]jour|joint|pompe|resistance|thermostat|compresseur|condensateur|charniere|poignee|serrure)\b/);
+    if (pieceTete && !new RegExp('\\b' + pieceTete[1].replace(/[ -]/g, '[ -]') + '\\b').test(qSans)
+        && !/^(porte|pied|grille|roue|moteur)\s+(fenetre|bebe|auto|velo|moto|bateau|hors bord)\b/.test(tete)) {
+      voletForce = voletForce || 'pieces';
+      raisons.push('motif d’exclusion : pièce détachée en tête de titre (« ' + pieceTete[1] + ' »), pas le produit complet');
     }
     if (intention.budgetMax && a.prix > intention.budgetMax) {
       voletForce = voletForce || 'voisins';

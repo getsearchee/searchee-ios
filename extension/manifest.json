@@ -72,7 +72,9 @@
     "https://www.cobra.fr/*",
     "https://www.cultura.com/*",
     "https://www.decathlon.fr/*",
-    "https://html.duckduckgo.com https://nominatim.openstreetmap.org https://*.workers.dev/*",
+    "https://html.duckduckgo.com/*",
+    "https://nominatim.openstreetmap.org/*",
+    "https://*.workers.dev/*",
     "https://www.qwant.com/*",
     "https://fr.soundcore.com/*",
     "https://fr.anker.com/*",
@@ -118,7 +120,9 @@
     "https://www.alentoor.fr/*",
     "https://vide.maison/*",
     "https://overpass-api.de/*",
-    "https://www.vide-greniers.com/*"
+    "https://www.vide-greniers.com/*",
+    "https://server.arcgisonline.com/*",
+    "https://tile.openstreetmap.org/*"
   ],
   "icons": {
     "128": "icons/icon128.png",
@@ -135,9 +139,10 @@
     "activeTab",
     "scripting",
     "alarms",
-    "storage"
+    "storage",
+    "geolocation"
   ],
-  "version": "4.9.24",
+  "version": "4.9.25",
   "web_accessible_resources": [
     {
       "resources": [

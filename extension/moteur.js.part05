@@ -1,0 +1,913 @@
+ arrière-plan
+  // si Google est muet en direct (demande explicite : Analyser).
+  const web = await rechercheWebIA(q, { onglet: true });
+  const codes = (modele.codes || []).map(c => sansAccents(c));
+  const vus = new Set(), avis = [];
+  for (const a of web.resultats) {
+    if (vus.has(a.url)) continue;
+    const tout = sansAccents(a.titre + ' ' + a.extrait);
+    if (codes.length && !codes.some(c =>
+      tout.replace(/[^a-z0-9]/g, '').includes(c.replace(/[^a-z0-9]/g, '')))) continue;
+    if (!HOTE_AVIS.test(a.source)
+        && !/\b(test|avis|review|comparatif|benchmark)\b/.test(tout)) continue;
+    const noteM = (a.titre + ' ' + a.extrait).match(/(\d(?:[.,]\d)?)\s*\/\s*(5|10)\b/);
+    vus.add(a.url);
+    avis.push({ ...a, note: noteM ? noteM[1].replace('.', ',') + '/' + noteM[2] : null,
+      priorite: HOTE_AVIS.test(a.source) ? 0 : 1 });
+  }
+  avis.sort((x, y) => x.priorite - y.priorite);
+  const res = { avis: avis.slice(0, 4),
+    statut: web.sources.length ? 'lu' : 'bloque',
+    sourcesLues: web.sources.length, sourcesBloquees: web.bloquees.length };
+  cacheAvis.set(cle, res);
+  return res;
+}
+async function analyserAnnonce(a, contexte = {}) {
+  const lecture = await lireAnnonce(a).catch(() => ({ statut: 'erreur', annonce: null }));
+  const page = lecture.annonce || {};
+  const vendeur = { ...(page.vendeur || a.vendeur || {}) };
+  vendeur.nom = nettoyerNomVendeur(vendeur.nom || a.vendeur?.nom || '');
+  const description = page.description || a.description || '';
+  const descSans = sansAccents(description);
+  const photos = [...new Set([...(page.photos || []), a.photo].filter(Boolean))];
+  const analysePhotos = await analyserPhotosAnnonce(photos);
+  const typePhoto = typeAttenduImage(contexte.recherche || a.titre || '');
+  const formePhoto = photos.length
+    ? classerFormeImage(await mesurerImage(photos[0]).catch(() => null), typePhoto)
+    : { statut: 'non-verifie', raison: 'aucune photo' };
+  const sections = { Prix: [], Photos: [], Vendeur: [], Description: [], Annonce: [] };
+  const hsAnnonce = estHS({ titre: a.titre, description, etat: a.etat || page.etat });
+  if (hsAnnonce.hs) sections.Description.push(`Hors service / pour pièces (« ${hsAnnonce.motif} ») : ce n’est pas un choix fiable ; le prix doit être évalué uniquement comme pièce détachée.`);
+  if (estEchangeRecherche(a.titre, description))
+    sections.Annonce.push('Échange / recherche : le titre ne dit pas que ce produit est à vendre, il est cherché ou proposé en échange. Ne payez rien sur cette base.');
+  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || '')))
+    sections.Annonce.push('Le titre ressemble à un jeu vidéo (nom du jeu + plateforme), pas à la console elle-même.');
+  const nonVerifie = [];
+  let score = 0, alerte = false;
+  if (estHS({ titre: a.titre, description, etat: a.etat || page.etat }).hs) { alerte = true; score -= 5; }
+  if (estEchangeRecherche(a.titre, description)) { alerte = true; score -= 5; }
+  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || ''))) { alerte = true; score -= 4; }
+  const fmt = (n) => n == null ? '?' : Number(n).toLocaleString('fr-FR',
+    { maximumFractionDigits: n % 1 ? 2 : 0 }) + ' €';
+  // Prix vs habituel / moins cher
+  const prix = a.prix ?? page.prix ?? null;
+  const comparables = (contexte.annonces || [])
+    .filter(x => x && x.prix > 0 && !x.hs && !x.statutAchat)
+    .map(x => x.prix).sort((x, y) => x - y);
+  const medianeComp = comparables.length >= 4
+    ? comparables[Math.floor(comparables.length / 2)] : null;
+  const habituel = contexte.prixHabituel ?? a.prixHabituel ?? medianeComp;
+  const moinsCher = contexte.prixLeMoinsCher
+    ?? (comparables.length ? comparables[0] : null);
+  if (prix != null && habituel) {
+    const ecart = Math.round((habituel - prix) / habituel * 100);
+    if (contexte.mefianceSous != null && prix < contexte.mefianceSous) {
+      alerte = true; score -= 4;
+      sections.Prix.push(`${fmt(prix)}, sous le seuil de méfiance (${fmt(contexte.mefianceSous)}) pour un prix habituel de ${fmt(habituel)} : prix anormalement bas : vérifiez tout avant de payer.`);
+    } else if (ecart >= 20) { score += 3;
+      sections.Prix.push(`${fmt(prix)}, soit ${ecart} % sous le prix habituel (${fmt(habituel)}) : réelle bonne affaire si l’état est conforme.`);
+    } else if (ecart >= 5) { score += 2;
+      sections.Prix.push(`${fmt(prix)}, ${ecart} % sous le prix habituel (${fmt(habituel)}).`);
+    } else if (ecart >= -10) { score += 1;
+      sections.Prix.push(`${fmt(prix)}, dans les prix habituels (${fmt(habituel)}).`);
+    } else { score -= 2;
+      sections.Prix.push(`${fmt(prix)}, ${-ecart} % au-dessus du prix habituel (${fmt(habituel)}) : prix élevé : négociez ou renoncez à cet achat.`);
+    }
+    if (moinsCher != null && prix <= moinsCher) sections.Prix.push('C’est l’annonce la moins chère parmi celles du modèle exact trouvées.');
+    else if (moinsCher != null) sections.Prix.push(`Le prix le plus bas trouvé est de ${fmt(moinsCher)}.`);
+  } else nonVerifie.push('prix habituel (annonces comparables insuffisantes)');
+  // Photos
+  if (!photos.length) { score -= 2; alerte = true;
+    sections.Photos.push('Aucune photo lisible : impossible d’évaluer l’état ; demandez des photos réelles avant toute décision.');
+  } else {
+    if (formePhoto.statut === 'contradiction') { alerte = true; score -= 3;
+      sections.Photos.push('' + formePhoto.raison + ' : la photo ne semble pas correspondre au produit annoncé : prudence.');
+    } else if (formePhoto.statut === 'forme-suspecte') { alerte = true; score -= 2;
+      sections.Photos.push('' + formePhoto.raison + ' : vérifiez que la photo montre bien le produit annoncé, pas un téléphone ou une boîte de jeu.');
+    } else if (formePhoto.statut === 'coherent') { score += 1;
+      sections.Photos.push(formePhoto.raison + ' : cohérent avec le titre (forme et type uniquement ; modèle exact non lisible sur la photo).');
+    } else nonVerifie.push('forme du produit sur la photo (' + formePhoto.raison + ')');
+    sections.Photos.push(`${photos.length} photo${photos.length > 1 ? 's' : ''} dans l’annonce, ${analysePhotos.lisibles} examinée${analysePhotos.lisibles > 1 ? 's' : ''} sur l’appareil (netteté, lumière, doublons).`);
+    if (photos.length >= 4) { score += 1; sections.Photos.push('Plusieurs photos : élément positif, le vendeur montre l’objet sous plusieurs angles.'); }
+    if (photos.length === 1) { score -= 1; sections.Photos.push('Une seule photo : demandez les autres faces, l’écran allumé et les défauts en gros plan.'); }
+    if (analysePhotos.floues) { score -= 1; sections.Photos.push(`${analysePhotos.floues} photo(s) floue(s) ou très lisse(s) : l’état réel peut être masqué.`); }
+    if (analysePhotos.sombres) sections.Photos.push(`${analysePhotos.sombres} photo(s) sombre(s) : défauts difficiles à voir.`);
+    if (analysePhotos.petites) sections.Photos.push(`${analysePhotos.petites} photo(s) en basse résolution : agrandissement impossible sur les détails.`);
+    if (analysePhotos.doublons) { score -= 1; sections.Photos.push('Photos en double dans l’annonce.'); }
+    if (!analysePhotos.lisibles) nonVerifie.push('photos (site qui bloque leur lecture) : à vérifier visuellement');
+    else nonVerifie.push('défauts fins sur les photos (rayures, usure) : mesurés uniquement en netteté et lumière, à confirmer visuellement en agrandissant les photos');
+  }
+  // Cohérence titre / description / état
+  const motsTitre = tokensTitre(a.titre).filter(w => w.length >= 3 || /\d/.test(w));
+  if (description) {
+    const equivalents = { playstation: ['playstation','ps5','ps4','ps3'], ps5: ['ps5','playstation 5'], ps4: ['ps4','playstation 4'] };
+    const presents = motsTitre.filter(w => descSans.includes(w)
+      || (equivalents[w] || []).some(e => descSans.includes(e)));
+    if (motsTitre.length && presents.length / motsTitre.length < 0.35) {
+      score -= 2; alerte = true;
+      sections.Description.push('La description ne concerne presque pas le produit du titre : copie ou annonce trompeuse possible.');
+    }
+    if (description.length < 60) { score -= 1;
+      sections.Description.push(`Description très courte (${description.length} caractères) : état, défauts et accessoires non précisés : posez vos questions avant de vous déplacer.`);
+    } else if (description.length > 300) { score += 1;
+      sections.Description.push('Description détaillée : le vendeur prend le temps d’expliquer, ce qui est un élément positif.');
+    }
+    const defautBrut = descSans.match(DEFAUTS_MENTIONNES);
+    const defaut = defautBrut && !/(aucun|pas de|sans aucun|zero) [^.,;]{0,20}$/.test(descSans.slice(0, defautBrut.index))
+      ? defautBrut : null;
+    if (defaut) {
+      const etatAnnonce = sansAccents(a.etat || page.etat || '');
+      if (/(comme neuf|parfait|excellent|tres bon)/.test(etatAnnonce + ' ' + descSans.slice(0, 120))) {
+        score -= 2;
+        sections.Description.push(`État annoncé excellent, mais la description mentionne « ${defaut[0]} » : contradiction à éclaircir avec le vendeur.`);
+      } else sections.Description.push(`Défaut signalé dans la description : « ${defaut[0]} ». Vérifiez que le prix en tient compte.`);
+    }
+    for (const [re, libelle] of SIGNAUX_ARNAQUE) {
+      if (re.test(descSans)) { alerte = true; score -= 4;
+        sections.Description.push(`Signal de fraude possible : ${libelle}. Utilisez uniquement le paiement sécurisé de la plateforme.`);
+      }
+    }
+    if (/facture|garantie|boite d origine|accessoires (complets|inclus)/.test(descSans)) {
+      score += 1; sections.Description.push('Facture, garantie ou accessoires complets mentionnés : demandez à les voir.');
+    }
+  } else nonVerifie.push('description (non lisible sur la page)');
+  // Vendeur
+  const infosVendeur = [];
+  if (vendeur.nom) infosVendeur.push(`« ${vendeur.nom} »`);
+  if (vendeur.type) infosVendeur.push(vendeur.type);
+  if (vendeur.membreDepuis) infosVendeur.push(`membre depuis ${vendeur.membreDepuis}`);
+  if (vendeur.note != null) infosVendeur.push(`note ${String(vendeur.note).replace('.', ',')}/5${vendeur.nbAvis != null ? ` (${vendeur.nbAvis} avis)` : ''}`);
+  if (vendeur.nbAnnonces != null) infosVendeur.push(`${vendeur.nbAnnonces} annonce(s)`);
+  if (infosVendeur.length) {
+    sections.Vendeur.push('Profil lu sur la page : ' + infosVendeur.join(', ') + '.');
+    if (vendeur.note != null && vendeur.nbAvis >= 5 && vendeur.note >= 4.5) { score += 2;
+      sections.Vendeur.push('Vendeur bien noté avec plusieurs avis : élément rassurant.'); }
+    if (vendeur.note != null && vendeur.note < 3.5 && vendeur.nbAvis >= 3) { score -= 2; alerte = true;
+      sections.Vendeur.push('Note du vendeur basse : lisez les avis négatifs avant de conclure.'); }
+    const recent = String(vendeur.membreDepuis || '').match(/^(\d+)\s*(jours?|mois)$/);
+    if (recent && (recent[2].startsWith('jour') && Number(recent[1]) <= 30
+        || recent[2] === 'mois' && Number(recent[1]) <= 1)) { score -= 1;
+      sections.Vendeur.push('Compte vendeur très récent : prudence, vérifiez l’objet en personne et utilisez le paiement sécurisé.'); }
+    if (vendeur.nbAnnonces != null && vendeur.nbAnnonces > 100 && vendeur.type !== 'professionnel')
+      sections.Vendeur.push('Nombreuses annonces pour un particulier : probablement un revendeur ; négociez comme avec un professionnel.');
+  } else nonVerifie.push('profil du vendeur (ancienneté et avis non lisibles sur la page)');
+  // Annonce : date, lieu, livraison, statut, doublons
+  const statut = a.statutAchat || page.statutAchat;
+  if (statut) { alerte = statut !== 'vendu' ? alerte : true; score -= 3;
+    sections.Annonce.push(`Statut sur la plateforme : ${LIBELLES_STATUT_ACHAT[statut] || statut}. ${statut === 'vendu' ? 'Article déjà vendu.' : 'Un autre acheteur est en cours d’achat : décidez rapidement, sans payer hors plateforme.'}`);
+  }
+  const publie = a.publieLe || page.publieLe;
+  if (publie) sections.Annonce.push(`Publiée : ${String(publie).slice(0, 40)}.`);
+  else nonVerifie.push('date de publication');
+  const lieu = a.lieu || page.lieu;
+  if (lieu) sections.Annonce.push(`Lieu : ${lieu}${a.distanceKm != null ? ` (environ ${a.distanceKm} km)` : ''}.`);
+  else nonVerifie.push('lieu / distance');
+  const livraison = a.livraison ?? page.livraison;
+  if (livraison === true) { score += 1; sections.Annonce.push('Livraison possible : utilisez le paiement sécurisé de la plateforme.'); }
+  else if (livraison === false) sections.Annonce.push('Remise en main propre seulement : vérifiez l’objet sur place et payez après l’avoir vu.');
+  else nonVerifie.push('livraison');
+  const autres = (contexte.annonces || []).filter(x => x.url !== a.url);
+  const memePhoto = a.photo ? autres.filter(x => x.photo && x.photo === a.photo) : [];
+  const memePrixTitre = autres.filter(x => x.prix === a.prix && a.prix != null
+    && sansAccents(x.titre).slice(0, 40) === sansAccents(a.titre).slice(0, 40));
+  if (memePhoto.length || memePrixTitre.length) {
+    score -= 2; alerte = true;
+    sections.Annonce.push(`Doublon suspect : ${memePhoto.length ? 'même photo' : 'même titre et même prix'} retrouvée sur ${Math.max(memePhoto.length, memePrixTitre.length)} autre(s) annonce(s) (${[...memePhoto, ...memePrixTitre].map(x => x.plateforme).filter((v, i, t) => t.indexOf(v) === i).join(', ')}) : copie d’annonce possible : prudence.`);
+  }
+  if (lecture.statut !== 'ok' && !page.description)
+    nonVerifie.push(`page de l’annonce (${lecture.note || 'lecture bloquée'}) : analyse fondée uniquement sur les informations de la recherche`);
+  /* 2.3.4 vraie analyse structurée, uniquement depuis les données lues :
+     produit à la base / photos et état visible / prix et revente /
+     vendeur et risques. Inconnu = dit, jamais inventé. */
+  const produit = [];
+  const descProd = descriptionProduit(contexte.recherche || a.titre || '',
+    contexte.annonces || [], 'occasion');
+  if (descProd?.texte) produit.push(descProd.texte);
+  const specsTitre = [];
+  const titreDesc = sansAccents([a.titre, description].filter(Boolean).join(' '));
+  const hzM = titreDesc.match(/\b(60|75|100|120|144|160|165|170|180|200|240|360)\s*hz\b/);
+  if (hzM) specsTitre.push(hzM[1] + ' Hz');
+  if (/\b(4k|uhd|2160p)\b/.test(titreDesc)) specsTitre.push('4K');
+  else if (/\b(qhd|wqhd|1440p|2k)\b/.test(titreDesc)) specsTitre.push('QHD 1440p');
+  else if (/\b(full ?hd|fhd|1080p)\b/.test(titreDesc)) specsTitre.push('Full HD 1080p');
+  if (/\boled\b/.test(titreDesc)) specsTitre.push('dalle OLED');
+  else if (/\bips\b/.test(titreDesc)) specsTitre.push('dalle IPS');
+  else if (/\bva\b/.test(titreDesc)) specsTitre.push('dalle VA');
+  const stockM = titreDesc.match(/\b(128|256|512|825)\s*(go|gb)\b/) || titreDesc.match(/\b(1|2|4)\s*(to|tb)\b/);
+  if (stockM) specsTitre.push(stockM[1] + ' ' + (/to|tb/.test(stockM[2]) ? 'To' : 'Go'));
+  if (specsTitre.length) produit.push('Caractéristiques indiquées dans l’annonce : ' + specsTitre.join(', ') + '.');
+  if (!descProd?.texte && !specsTitre.length) {
+    produit.push('Modèle et performances de base non confirmés par les informations lisibles : il n’est pas possible de déterminer s’il s’agit d’un bon modèle sans le nom exact. Demandez la référence précise au vendeur.');
+    nonVerifie.push('qualité et performances du modèle (référence exacte absente des informations lisibles)');
+  }
+  if (descProd?.ageNiveau === 'tres-vieux') produit.push('Pour qui : collection / rétro ou usage très limité, pas comme produit principal.');
+  else if (descProd?.ageNiveau === 'commence-dater') produit.push('Pour qui : choix intéressant si le prix est bas et l’usage peu exigeant ; si vous souhaitez le modèle le plus récent, privilégiez la génération suivante.');
+  else if (descProd?.ageNiveau === 'encore-bien') produit.push('Pour qui : usage actuel sans être dépassé, c’est le type de modèle qui se revend aussi le plus facilement.');
+  const etatLu = a.etat || page.etat || null;
+  const defautLu = description ? descSans.match(DEFAUTS_MENTIONNES) : null;
+  if (defautLu) sections.Photos.unshift(`État visible ou annoncé : un défaut est mentionné (« ${defautLu[0]} »), donc pas « comme neuf », malgré le titre éventuel. Le prix doit être évalué en tenant compte de ce défaut.`);
+  else if (etatLu) sections.Photos.unshift(`État annoncé : ${etatLu}. Sur les photos examinées localement (${analysePhotos.lisibles}/${photos.length} lisibles, netteté et lumière mesurées), aucun défaut fin ne peut être confirmé ni exclu : les rayures et l’usure restent à vérifier en agrandissant les photos ; l’analyse locale ne permet pas d’identifier le modèle exact sur photo.`);
+  else sections.Photos.unshift('État non précisé dans les informations lisibles, et les défauts fins (rayures, usure) ne sont pas détectables par l’analyse locale : agrandissez les photos et demandez l’écran ou l’objet allumé en gros plan.');
+  const prixNeufBrut = contexte.prixNeuf ?? a.prixNeuf ?? page.prixNeuf ?? null;
+  const controleNeuf = referencePrixFiable(prixNeufBrut, prix, contexte.annonces || []);
+  const prixNeuf = controleNeuf.fiable ? controleNeuf.valeur : null;
+  if (prixNeufBrut && !controleNeuf.fiable)
+    sections.Prix.push('Prix neuf ' + controleNeuf.raison + '. Aucun pourcentage n’est calculé sur cette base.');
+  let ecartPct = null, prixCible = null;
+  if (prix != null && habituel) {
+    ecartPct = Math.round((habituel - prix) / habituel * 100);
+    const margeBrute = Math.round(habituel - prix);
+    if (margeBrute > 0) sections.Prix.push(`Revente possible : autour du prix habituel (${fmt(habituel)}) si l’état est confirmé, soit environ ${fmt(margeBrute)} de marge brute avant frais, envoi et temps. Pas une garantie de vente à ce prix.`);
+    else sections.Prix.push(`Revente : difficile à rentabiliser, vous paieriez déjà le prix habituel (${fmt(habituel)}) ou plus.`);
+    const arrondir5 = (n) => Math.max(5, Math.round(n / 5) * 5);
+    prixCible = ecartPct >= 20 ? arrondir5(prix * 0.95)
+      : arrondir5(Math.min(prix * 0.92, habituel * 0.85));
+  }
+  if (prix != null && prixNeuf) {
+    const ecartNeuf = Math.round((prixNeuf - prix) / prixNeuf * 100);
+    sections.Prix.push(`Prix neuf de référence lu : ${fmt(prixNeuf)}, cette annonce est ${ecartNeuf >= 0 ? ecartNeuf + ' % en dessous' : (-ecartNeuf) + ' % au-dessus'}.`);
+  } else if (prix != null) nonVerifie.push('prix neuf exact (non fourni par les résultats affichés) : comparaison faite sur le prix habituel occasion');
+  const modele = nomModeleExact(a, contexte.recherche || '');
+  let liensAvis = [];
+  const avisSection = [];
+  if (!modele.exact && photos.length && typeof contexte.deduireModelePhoto === 'function') {
+    try {
+      contexte.onEtape?.('Modèle absent du titre : analyse de la photo pour déduire le modèle probable…');
+      const deduit = await contexte.deduireModelePhoto(photos[0]);
+      if (deduit?.nom) produit.push(`Modèle probable d’après la photo : ${deduit.nom} (confiance ${deduit.confiance || 'faible'}${deduit.alternatives?.length ? ', autres possibilités : ' + deduit.alternatives.join(', ') : ''}). Sans certitude : demandez la référence exacte au vendeur.`);
+      else produit.push('Modèle absent du titre et photo insuffisamment explicite pour le déduire de façon fiable : demandez la référence exacte au vendeur.');
+    } catch {
+      produit.push('Modèle absent du titre ; déduction depuis la photo impossible ici (lecture de la photo bloquée ou modèle de reconnaissance non chargé). Demandez la référence exacte au vendeur.');
+    }
+  } else if (!modele.exact && modele.nom) {
+    produit.push(`Référence exacte absente du titre : seule la mention suivante est connue : « ${modele.nom} » (gamme/marque). Les avis ci-dessous portent sur cette gamme, pas forcément ce modèle précis.`);
+  }
+  try {
+    contexte.onEtape?.('Recherche des avis et tests du modèle sur internet…');
+    const resAvis = await chercherAvisModele(modele);
+    liensAvis = resAvis.avis;
+    if (liensAvis.length) {
+      const synthese = synthesePreuves(liensAvis, modele.nom || a.titre);
+      liensAvis = synthese.sources; // 3 sources max, synthèse seulement
+      avisSection.push(synthese.texte);
+      for (const av of synthese.sources.slice(0, 3))
+        avisSection.push(`Preuve retenue — ${av.source}${av.note ? ' (note relevée : ' + av.note + ')' : ''} : ${av.extrait.slice(0, 180)}`);
+    } else if (resAvis.statut === 'bloque') {
+      avisSection.push('Avis et tests non lus : la recherche web est bloquée depuis cette version (le navigateur interdit souvent la lecture des autres sites). Aucune note ni aucun avis n’est donc inventé ; ouvrez les liens de recherche depuis l’extension pour vérifier.');
+      nonVerifie.push('avis/tests internet du modèle (lecture web bloquée)');
+    } else {
+      avisSection.push('Aucun avis ni test fiable trouvé sur internet pour ce modèle exact : aucune note ni aucun avis n’est inventé.');
+      nonVerifie.push('avis/tests internet du modèle (aucun résultat fiable)');
+    }
+  } catch {
+    avisSection.push('Recherche d’avis impossible pour le moment : aucun avis n’est inventé.');
+    nonVerifie.push('avis/tests internet du modèle');
+  }
+  for (const cle of Object.keys(sections))
+    sections[cle] = [...new Set(sections[cle].map(x => String(x).trim()).filter(Boolean))];
+  const sectionsOrdre = {
+    'Le produit à la base': produit,
+    'Avis et tests sur internet': avisSection,
+    'Photos et état visible': sections.Photos,
+    'Prix et revente': sections.Prix,
+    'Vendeur et risques': [...sections.Vendeur, ...sections.Description, ...sections.Annonce],
+  };
+  let verdict = alerte || score <= -3 ? 'À éviter'
+    : (score >= 2 && (ecartPct == null || ecartPct >= 5)) ? 'À acheter' : 'À négocier';
+  let resumeIA = null;
+  if (!contexte.sansIA && (contexte.appelIA || iaDisponible('analyse'))) {
+    const statsComp = statistiquesPrix(contexte.annonces || []);
+    const rIA = await appelIA('analyse', {
+      recherche: contexte.recherche || a.titre || '',
+      annonce: { id: idAnnonceIA(a), titre: a.titre || '', prix,
+        plateforme: a.plateforme || '', description: description.slice(0, 800),
+        image: photos[0] || null, etat: etatLu, lieu,
+        vendeur: vendeur.nom ? { nom: vendeur.nom, note: vendeur.note ?? null,
+          nbAvis: vendeur.nbAvis ?? null } : null },
+      contexte: { prixHabituel: habituel, prixLeMoinsCher: moinsCher,
+        prixNeufFiable: prixNeuf, mediane: statsComp?.mediane ?? null,
+        q1: statsComp?.q1 ?? null, q3: statsComp?.q3 ?? null,
+        nbComparables: comparables.length },
+      analyseLocale: { verdict, score, ecartPct },
+    }, contexte);
+    const propreIA = (x) => String(x || '')
+      .replace(/[^.]*\b\d{3,}\s*%[^.]*\./g, '') // aucun % délirant affiché
+      .replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 600);
+    if (rIA && (rIA.texte || rIA.resume || rIA.verdict)) {
+      const lignesIA = [];
+      if (rIA.resume || rIA.texte) resumeIA = propreIA(rIA.resume || rIA.texte);
+      for (const cle of ['raisons', 'risques', 'questions'])
+        if (Array.isArray(rIA[cle]))
+          lignesIA.push(...rIA[cle].slice(0, 4).map(x => propreIA(x)).filter(Boolean));
+      if (['À acheter', 'À négocier', 'À éviter'].includes(rIA.verdict)
+          && !(alerte && rIA.verdict === 'À acheter')) verdict = rIA.verdict;
+      const vetoAnalyse = vetoSanite(a, contexte.recherche || a.titre || '',
+        { annonces: contexte.annonces || [], prixHabituel: habituel, prixNeuf: prixNeufBrut });
+      if (vetoAnalyse.recommandation && (verdict === 'À acheter' || rIA.verdict === 'À acheter')) {
+        // 4.9.25 : HS/défaut grave = « À éviter » quel que soit le
+        // contexte de prix, pas seulement quand une alerte prix existe.
+        verdict = (alerte || vetoAnalyse.classement || a.hs || estHS(a).hs || defautGrave(a))
+          ? 'À éviter' : 'À négocier';
+        lignesIA.push('Veto de bon sens (contrôle de cohérence) : ' + vetoAnalyse.raisons.join(' ; ')
+          + '. Le verdict « à acheter » est écarté malgré l’analyse IA.');
+        resumeIA = null;
+      }
+      const cibleIA = Number(rIA.prixCible);
+      if (prix && cibleIA >= prix * 0.5 && cibleIA <= prix * 1.05)
+        prixCible = Math.round(cibleIA);
+      if (lignesIA.length) sectionsOrdre['Analyse Searchee-2'] = lignesIA;
+      if (resumeIA) sectionsOrdre['Analyse Searchee-2'] =
+        [resumeIA, ...(sectionsOrdre['Analyse Searchee-2'] || [])];
+    }
+  }
+  const resume = resumeIA || (verdict === 'À acheter'
+    ? `À acheter${prixCible ? `, idéalement autour de ${fmt(prixCible)} si le vendeur accepte une légère baisse` : ''} : le produit, le prix et les signaux relevés sont cohérents. Vérifiez néanmoins l’état en personne avant de payer.`
+    : verdict === 'À éviter'
+      ? 'À éviter en l’état : au moins un signal sérieux est relevé ci-dessous. Ne payez jamais hors plateforme, et n’achetez que si le vendeur lève le doute avec des preuves.'
+      : `À négocier${prixCible ? ` : visez environ ${fmt(prixCible)}` : ''}. Aucun élément rédhibitoire dans les informations lues, mais au prix affiché, l’achat n’est pas évident.`);
+  return { verdict, resume, score, sections: sectionsOrdre, prixCible, ecartPct,
+    modele, liensAvis,
+    nonVerifie: [...new Set(nonVerifie)],
+    lecture: lecture.statut, nbPhotos: photos.length };
+}
+
+/* =====================================================================
+   NOYAU 4.8.0 — architecture de classement refaite A-Z.
+   Pipeline : normalisation de la requête (intention) -> scoring
+   multi-signaux par annonce (titre, description, image URL/alt/
+   dimensions, prix vs médiane/quartiles, plateforme, état, vendeur)
+   -> classification probabiliste avec confiance -> seuls les douteux
+   partent vers l'IA serveur (POST /api/ia, tâche « classement »),
+   en arrière-plan pendant l'affichage, verdicts en cache local,
+   repli local complet si serveur absent ou quota épuisé.
+   Les règles de nature/compatibilité existantes restent UN signal
+   fort du scoring, plus le seul juge : une preuve contraire nette
+   (batterie en tête, écran de marque gaming rangé accessoire, budget
+   explicite) les corrige, et la confiance dit quand demander l'IA.
+   ===================================================================== */
+function normaliserRequete(q, contexte = {}) {
+  const brut = String(q || '').trim();
+  const qSans = sansAccents(brut).replace(/['’]/g, ' ');
+  // Budget explicite seulement : « sous 100 € », « max 100 », « entre 50 et 100 € ».
+  let budgetMax = null, budgetMin = null;
+  const entre = qSans.match(/entre\s*(\d{1,6})\s*(?:€|euros?)?\s*et\s*(\d{1,6})/);
+  if (entre) { budgetMin = +entre[1]; budgetMax = +entre[2]; }
+  const maxM = qSans.match(/(?:sous|moins de|max(?:imum)?|budget(?: de)?|jusqu a|pas plus de)\s*(\d{1,6})\s*(?:€|euros?)?/);
+  if (!budgetMax && maxM) budgetMax = +maxM[1];
+  // Exclusions explicites seulement (-mot, « exclure X », « sauf X »).
+  // « sans manette » est une contrainte de contenu, pas une exclusion
+  // d'annonces citant la manette : on la note sans l'appliquer en tri.
+  const exclusions = [...qSans.matchAll(/(?:^|\s)-([a-z0-9]{3,})/g)].map(m => m[1]);
+  for (const m of qSans.matchAll(/\b(?:exclure|sauf|pas de|aucun[e]?)\s+([a-z0-9]{3,})/g))
+    if (!exclusions.includes(m[1])) exclusions.push(m[1]);
+  const contraintes = [...qSans.matchAll(/\bsans\s+([a-z0-9]{3,})/g)].map(m => 'sans ' + m[1]);
+  // Le budget et les exclusions ne sont pas le produit : « écran gaming
+  // sous 150 € -support » cherche un écran gaming, pas un accessoire 150.
+  const requeteNettoyee = brut
+    .replace(/\bentre\s*\d{1,6}\s*(?:€|euros?)?\s*et\s*\d{1,6}\s*(?:€|euros?)?/gi, ' ')
+    .replace(/\b(?:sous|moins de|max(?:imum)?|budget(?: de)?|jusqu['’]a|pas plus de)\s*\d{1,6}\s*(?:€|euros?)?/gi, ' ')
+    .replace(/(?:^|\s)-[a-z0-9]{3,}/gi, ' ')
+    .replace(/\b(?:exclure|sauf|pas de|aucun[e]?)\s+[a-z0-9]{3,}/gi, ' ')
+    .replace(/\s+/g, ' ').trim() || brut;
+  const idn = identiteRecherche(requeteNettoyee);
+  const plan = planClassement(requeteNettoyee,
+    analyserRequeteSansIntention(requeteNettoyee));
+  const cherche = typeCherche(sansAccents(requeteNettoyee));
+  const tokens = tokensTitre(requeteNettoyee);
+  const variantes = tokens.filter(w => MOTS_VARIANTE.has(w)
+    || /^\d+(hz|go|to|gb|tb|pouces?)$/.test(w)
+    || ['oled','qled','ips','va','tn','azerty','qwerty','slim','digital','lecteur'].includes(w));
+  const typeProduit = plan.type === 'libre'
+    ? (analyserRequeteSansIntention(requeteNettoyee).pepites
+      || MOTS_ART_MOBILIER.test(sansAccents(requeteNettoyee)) ? 'art' : 'generique')
+    : (idn.precise ? 'exact' : 'generique');
+  return { requete: brut, requeteNettoyee, qSans: sansAccents(requeteNettoyee), cherche, plan: plan.type, raisonPlan: plan.raison,
+    typeProduit, precise: idn.precise, generique: idn.generique,
+    categories: idn.categories, marques: idn.marques, codes: idn.codes,
+    modeles: idn.modeles, tokens: idn.tokens, variantes,
+    budgetMax, budgetMin, exclusions, contraintes,
+    confiance: idn.precise ? 0.95 : idn.categories.length ? 0.85 : 0.6 };
+}
+// Évite la récursion analyserRequete -> normaliserRequete -> analyserRequete.
+function analyserRequeteSansIntention(q) {
+  const qSans = sansAccents(q);
+  const designer = DESIGNERS_PEPITES.find(d => d.cles.some(c => qSans.includes(sansAccents(c))));
+  const vintage = MOTS_VINTAGE.some(m => qSans.includes(sansAccents(m)));
+  const tech = MARQUES_TECH.some(m => new RegExp(`(^|[^a-z0-9])${m.replace(/ /g, '\\s+')}([^a-z0-9]|$)`).test(qSans));
+  let pepites = null;
+  if (designer) pepites = { nom: designer.nom };
+  else if (!tech && vintage) pepites = { nom: String(q || '').trim() };
+  return { tech, vintage, pepites };
+}
+function cleVendeur(a) {
+  const brut = a?.vendeur?.nom || a?.vendeurNom || (typeof a?.vendeur === 'string' ? a.vendeur : '')
+    || a?.seller || '';
+  const propre = sansAccents(nettoyerNomVendeur(brut)).replace(/[^a-z0-9]+/g, ' ').trim();
+  return propre.length >= 3 ? propre : null;
+}
+const MARQUES_ECRAN = ['iiyama','aoc','benq','viewsonic','lg','samsung','msi','asus','acer','hp','dell','philips','gigabyte','alienware','odyssey','predator','ultragear'];
+const GAMMES_GAMING_ECRAN = /(gaming|gamer|g-master|g master|red eagle|black hawk|odyssey|predator|ultragear|\brog\b|tuf gaming|nitro|omen|legion|alienware|optix|\bmag\d|aoc g\d|samsung g\d|lg g[pnr]\d|zowie|benq xl|viewsonic xg)/;
+/* --- Veto de bon sens (sanity veto) ---
+   Dernière couche, au-dessus des règles, du scoring ET de l'IA
+   serveur : une annonce absurde pour la recherche n'est jamais
+   classée principal, jamais recommandée, jamais « à acheter »,
+   même si l'IA le dit. Deux niveaux :
+   - vetoClassement : nature/catégorie incohérente (batterie pour un
+     écran, dalle de remplacement, accessoire en tête, exclusion,
+     budget explicite dépassé) -> volet forcé hors principal.
+   - vetoRecommandation : prix aberrant vs marché, prix trop beau
+     pour être le produit complet, HS/défaut grave, statut/stock,
+     devise « kr » non convertie, image contradictoire -> l'annonce
+     peut rester visible dans son volet, mais jamais sélection,
+     top 3, reco du chat ni verdict « à acheter ». */
+function vetoSanite(a, q, contexte = {}) {
+  const raisons = [];
+  let voletForce = null, recommandation = false;
+  if (!a) return { veto: true, classement: true, recommandation: true,
+    voletForce: 'exclu', raisons: ['annonce absente'] };
+  const intention = contexte.intention || normaliserRequete(q || '');
+  const t = sansAccents(a.titre || '').replace(/['’]/g, ' ');
+  const tete = t.trim();
+  const qSans = intention.qSans;
+  const chercheEcran = /\b(ecran|moniteur|monitor|display)\b/.test(qSans);
+  const chercheBatterie = /\b(batterie|bateria|batteria|akku|batterij)\b/.test(qSans);
+  if (intention.cherche === 'principal') {
+    if (!chercheBatterie && (/^(batterie|bateria|batteria|battery|akku|batterij)\b/.test(tete)
+        || /\b(batterie|bateria|batteria|akku) (de remplacement|pour|compatible)\b/.test(t)
+          && !/^(ecran|moniteur|console|telephone|smartphone|pc|ordinateur)\b/.test(tete))) {
+      voletForce = 'accessoires';
+      raisons.push('motif d’exclusion : batterie/pièce, pas le produit cherché');
+    }
+    if (chercheEcran && /^(support|pied|bras|alimentation|bloc alimentation|cable|adaptateur|fixation|dalle)\b/.test(tete)) {
+      voletForce = /^(dalle)\b/.test(tete) ? 'pieces' : 'accessoires';
+      raisons.push('motif d’exclusion : accessoire/pièce d’écran, pas un écran complet');
+    }
+    if (chercheEcran && /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t)) {
+      voletForce = 'pieces';
+      raisons.push('motif d’exclusion : dalle de remplacement, pas un écran complet');
+    }
+    // 4.9.25 : pièce détachée en tête de titre (« Hublot machine à
+    // laver », « Selle de vélo », « Tiroir de commode »…) = jamais le
+    // produit complet, sauf si c'est cette pièce qu'on cherche.
+    const pieceTete = tete.match(/^(hublot|tambour|carte mere|carte graphique|moteur|porte|tiroir|pied|selle|guidon|grille|roue|pneu|jante|phare|retroviseur|amortisseur|fourche|derailleur|pedalier|abat[ -]jour|joint|pompe|resistance|thermostat|compresseur|condensateur|charniere|poignee|serrure)\b/);
+    if (pieceTete && !new RegExp('\\b' + pieceTete[1].replace(/[ -]/g, '[ -]') + '\\b').test(qSans)
+        && !/^(porte|pied|grille|roue|moteur)\s+(fenetre|bebe|auto|velo|moto|bateau|hors bord)\b/.test(tete)) {
+      voletForce = voletForce || 'pieces';
+      raisons.push('motif d’exclusion : pièce détachée en tête de titre (« ' + pieceTete[1] + ' »), pas le produit complet');
+    }
+    if (intention.budgetMax && a.prix > intention.budgetMax) {
+      voletForce = voletForce || 'voisins';
+      raisons.push('motif d’exclusion : au-dessus du budget explicite de ' + intention.budgetMax + ' €');
+    }
+    for (const ex of intention.exclusions)
+      if (new RegExp('\\b' + ex + '\\b').test(t)) {
+        voletForce = 'exclu';
+        raisons.push('motif d’exclusion : exclusion demandée « ' + ex + ' » présente');
+      }
+  }
+  const texteImage = sansAccents([a.photo, a.image, a.photoAlt, a.alt]
+    .filter(Boolean).join(' '));
+  if (!chercheBatterie && /(bateria|batteria|battery|batterie|akku|batterij)[-_/ ]/.test(texteImage)
+      && intention.cherche === 'principal') {
+    voletForce = voletForce || 'accessoires';
+    raisons.push('motif d’exclusion : la photo nomme une batterie');
+  }
+  if (a.imageStatut === 'contradiction') {
+    recommandation = true;
+    raisons.push('motif d’exclusion de la recommandation : photo contradictoire avec le produit');
+  }
+  if (a.hs || estHS(a).hs || defautGrave(a)) {
+    recommandation = true;
+    raisons.push('motif d’exclusion de la recommandation : hors service ou défaut grave');
+  }
+  if (a.statutAchat || a.stock === 'Rupture de stock') {
+    recommandation = true;
+    raisons.push('motif d’exclusion de la recommandation : indisponible (statut/stock)');
+  }
+  if (a.devise === 'KR' || a.deviseSymbole === 'kr' || !(a.prix > 0)) {
+    recommandation = true;
+    raisons.push('motif d’exclusion de la recommandation : prix absent ou devise non convertie');
+  }
+  const stats = contexte.stats
+    || (contexte.annonces ? statistiquesPrix(contexte.annonces) : null);
+  const reference = contexte.prixHabituel || stats?.mediane || null;
+  if (a.prix > 0 && stats && prixAberrantHaut(a, stats)) {
+    recommandation = true;
+    raisons.push(`motif d’exclusion de la recommandation : prix aberrant ${Math.round(a.prix)} € par rapport à la médiane de ${Math.round(stats.mediane)} € (plafond ${Math.round(stats.plafond)} €)`);
+  } else if (a.prix > 0 && reference && a.prix > reference * 2.2 && stats?.n >= 3) {
+    recommandation = true;
+    raisons.push(`motif d’exclusion de la recommandation : prix incohérent avec la référence (${Math.round(reference)} €)`);
+  }
+  if (a.prix > 0 && reference && stats?.n >= 4 && a.prix < reference * 0.18) {
+    recommandation = true;
+    raisons.push(`motif d’exclusion de la recommandation : prix trop bas pour le produit complet (médiane ${Math.round(reference)} €)`);
+  }
+  if (contexte.prixNeuf != null && a.prix > 0) {
+    const controle = referencePrixFiable(contexte.prixNeuf, a.prix, contexte.annonces || []);
+    if (!controle.fiable)
+      raisons.push('référence neuve incohérente écartée : aucun pourcentage n’est calculé sur cette base');
+  }
+  return { veto: !!(voletForce || recommandation),
+    classement: !!voletForce, recommandation: recommandation || !!voletForce,
+    voletForce, raisons };
+}
+function scorerAnnonce(a, q, analyse, contexte = {}) {
+  analyse = analyse || analyserRequete(q);
+  const intention = contexte.intention || analyse.intention || normaliserRequete(q);
+  const mode = contexte.mode || 'occasion';
+  const voletRegles = contexte.voletRegles || categoriser(a, q, analyse, mode);
+  const t = sansAccents(a?.titre || '').replace(/['’]/g, ' ');
+  const tete = t.trim();
+  const desc = sansAccents(a?.description || '').replace(/['’]/g, ' ');
+  const texteImage = sansAccents([a?.photo, a?.image, a?.photoAlt, a?.alt]
+    .filter(Boolean).join(' '));
+  const qSans = intention.qSans;
+  const chercheEcran = /\b(ecran|moniteur|monitor|display)\b/.test(qSans);
+  const chercheBatterie = /\b(batterie|bateria|batteria|akku|batterij)\b/.test(qSans);
+  const raisons = [];
+  const signaux = { titre: 0, description: 0, image: 0, prix: 0,
+    plateforme: 0, etat: 0, vendeur: 0 };
+  const preuves = { principal: 0, accessoires: 0, pieces: 0, jeux: 0,
+    voisins: 0, hs: 0, services: 0, consommables: 0, lots: 0,
+    echanges: 0, textiles: 0, exclu: 0 };
+  preuves[voletRegles] = (preuves[voletRegles] || 0) + 3; // signal règles
+  let correctionForte = null;
+
+  /* --- Titre : nature en tête, catégorie, marque, code, gaming --- */
+  const batterieTete = /^(batterie|bateria|batteria|battery|akku|batterij)\b/.test(tete)
+    || /\b(batterie|bateria|batteria|akku) (de remplacement|pour|compatible|interne|externe)\b/.test(t)
+      && !/^(ecran|moniteur|console|telephone|smartphone|pc|ordinateur)\b/.test(tete);
+  if (batterieTete && !chercheBatterie) {
+    // « Bateria Xiaomi Mi Note 10 » pour « écran gaming » : jamais le
+    // produit, jamais recommandé, quel que soit le prix ou la photo.
+    preuves.accessoires += 6; preuves.principal -= 6;
+    signaux.titre -= 1; correctionForte = 'accessoires';
+    raisons.push('titre : batterie/pièce en tête, pas le produit cherché');
+  }
+  const accessoireEcranTete = /^(support|pied|bras|alimentation|bloc alimentation|cable|adaptateur|fixation|visserie)\b/.test(tete);
+  if (chercheEcran && accessoireEcranTete) {
+    preuves.accessoires += 5; preuves.principal -= 5;
+    signaux.titre -= 1; correctionForte = correctionForte || 'accessoires';
+    raisons.push('titre : accessoire d’écran en tête (support/pied/alimentation)');
+  }
+  const pieceEcran = /^(dalle|ecran de remplacement|dalle de remplacement|pantalla de repuesto)\b/.test(tete)
+    || /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t);
+  if (pieceEcran && intention.cherche === 'principal') {
+    preuves.pieces += 6; preuves.principal -= 6; signaux.titre -= 1;
+    correctionForte = correctionForte || 'pieces';
+    raisons.push('titre : dalle/pièce de remplacement, pas un écran complet');
+  }
+  if (chercheEcran && !batterieTete && !accessoireEcranTete && !pieceEcran) {
+    const marqueEcran = MARQUES_ECRAN.some(m => new RegExp('\\b' + m + '\\b').test(t));
+    const hz = Math.max(0, ...[...t.matchAll(/(\d{2,3})\s*hz/g)].map(m => +m[1]));
+    const specs = hz > 0 || /\b(2[1247]|3[24])\s*(pouces|"|inch)/.test(t)
+      || /\b(qhd|wqhd|1440p|4k|uhd|fhd|1080p|oled|ips|va|dalle)\b/.test(t)
+      || /\b[a-z]{1,4}\d{3,4}[a-z0-9]*\b/.test(t);
+    const motEcran = /\b(ecran|moniteur|monitor|display|pantalla|schermo|scherm)\b/.test(t);
+    const gamingOk = !/(gaming|gamer)/.test(qSans) || hz >= 120 || GAMMES_GAMING_ECRAN.test(t);
+    if ((motEcran || marqueEcran) && specs && gamingOk) {
+      // « iiyama G-Master GB2770QSU 165Hz » EST un écran gaming, même
+      // si un mot du titre a fait croire à un accessoire.
+      preuves.principal += 5; preuves.accessoires -= 4; signaux.titre += 1;
+      if (voletRegles !== 'principal') correctionForte = 'principal';
+      raisons.push('titre : écran de marque avec caractéristiques'
+        + (hz ? ' (' + hz + ' Hz)' : '') + ', produit complet');
+    } else if (motEcran && !gamingOk) {
+      preuves.voisins += 3; preuves.principal -= 3; signaux.titre -= 0.5;
+      raisons.push('titre : écran sans signe gaming réel (Hz/gamme)');
+    }
+  }
+  const qTokens = intention.tokens.filter(w => w.length >= 3);
+  const tTokens = tokensTitre(t);
+  const touches = qTokens.filter(w => tTokens.includes(w)).length;
+  if (qTokens.length && touches === qTokens.length) { signaux.titre += 0.6; preuves.principal += 1; }
+  else if (qTokens.length && touches === 0 && voletRegles === 'principal') {
+    signaux.titre -= 0.6; preuves.voisins += 1.5;
+    raisons.push('titre : aucun mot de la recherche');
+  }
+  if (intention.codes.length && intention.codes.every(c => t.replace(/[^a-z0-9]/g, '').includes(c))) {
+    signaux.titre += 0.8; preuves.principal += 1.5;
+    raisons.push('titre : code modèle exact présent');
+  }
+
+  /* --- Description --- */
+  if (desc) {
+    if (/\b(ecran seul|dalle seule|pour pieces|sans (ecran|console|produit)|piece detachee|a reparer)\b/.test(desc)
+        && intention.cherche === 'principal') {
+      preuves.pieces += 3; preuves.principal -= 3; signaux.description -= 0.8;
+      raisons.push('description : pièce seule / à réparer');
+    } else if (/\b(facture|garantie|boite d origine|accessoires inclus|fonctionne parfaitement|teste)\b/.test(desc)) {
+      signaux.description += 0.4; preuves.principal += 0.5;
+    }
+    if (desc.length >= 120) signaux.description += 0.2;
+  }
+
+  /* --- Image : URL/alt + dimensions quand connues --- */
+  if (texteImage) {
+    if (/(bateria|batteria|battery|batterie|akku|batterij)[-_/ ]/.test(texteImage) && !chercheBatterie) {
+      preuves.accessoires += 3; preuves.principal -= 3; signaux.image -= 1;
+      raisons.push('image : la photo nomme une batterie');
+      if (voletRegles === 'principal') correctionForte = correctionForte || 'accessoires';
+    } else if (chercheEcran && /(smartphone|telephone|iphone|galaxy|pixel)[-_/ ]/.test(texteImage)) {
+      preuves.voisins += 2.5; preuves.principal -= 2.5; signaux.image -= 0.8;
+      raisons.push('image : photo de téléphone pour un écran cherché');
+    } else if (chercheEcran && /(ecran|monitor|moniteur|display|gaming)[-_/ ]/.test(texteImage)) {
+      signaux.image += 0.6; preuves.principal += 0.8;
+    }
+  }
+  const larg = a?.imageLargeur || a?.dimensionsImage?.largeur || a?.photoLargeur;
+  const haut = a?.imageHauteur || a?.dimensionsImage?.hauteur || a?.photoHauteur;
+  if (larg > 0 && haut > 0) {
+    const ratio = larg / haut;
+    if (chercheEcran && ratio < 0.9) {
+      signaux.image -= 0.7; preuves.voisins += 1.5;
+      raisons.push('image : format portrait, incohérent avec un écran');
+    } else if (chercheEcran && ratio > 1.25) { signaux.image += 0.5; preuves.principal += 0.5; }
+  }
+  if (a?.imageStatut === 'contradiction') { signaux.image -= 1; preuves.voisins += 2; }
+  else if (a?.imageStatut === 'coherent') { signaux.image += 0.5; preuves.principal += 0.5; }
+  if (!(a?.photo || a?.image)) signaux.image -= 0.3;
+
+  /* --- Prix vs marché (médiane/quartiles du principal candidat) --- */
+  const stats = contexte.stats || null;
+  let prixRatio = null;
+  if (stats?.mediane > 0 && a?.prix > 0) {
+    prixRatio = a.prix / stats.mediane;
+    if (prixAberrantHaut(a, stats)) {
+      signaux.prix -= 1;
+      raisons.push(`prix : ${Math.round(a.prix)} € aberrant vs médiane ${Math.round(stats.mediane)} € (plafond ${Math.round(stats.plafond)} €)`);
+    } else if (prixRatio < 0.25) {
+      signaux.prix -= 0.8; preuves.voisins += 1;
+      raisons.push(`prix : ${Math.round(a.prix)} € très sous la médiane ${Math.round(stats.mediane)} €, produit complet douteux`);
+    } else if (prixRatio >= 0.45 && prixRatio <= 1.6) {
+      signaux.prix += 0.5;
+      if (voletRegles === 'principal') preuves.principal += 0.5;
+    }
+  }
+  if (intention.budgetMax && a?.prix > intention.budgetMax
+      && voletRegles === 'principal') {
+    preuves.voisins += 5; preuves.principal -= 5; signaux.prix -= 1;
+    correctionForte = 'voisins'; a.horsBudget = true;
+    raisons.push(`prix : au-dessus du budget explicite de ${intention.budgetMax} €`);
+  }
+  for (const ex of intention.exclusions) {
+    if (new RegExp('\\b' + ex + '\\b').test(t) && voletRegles === 'principal') {
+      preuves.exclu += 6; preuves.principal -= 6; correctionForte = 'exclu';
+      raisons.push('titre : contient l’exclusion demandée « ' + ex + ' »');
+    }
+  }
+
+  /* --- Plateforme, état, vendeur --- */
+  if (a?.type === 'specialise' || a?.type === 'reconditionne') signaux.plateforme += 0.3;
+  if (a?.devise === 'KR' || a?.deviseSymbole === 'kr') {
+    signaux.plateforme -= 0.5;
+    raisons.push('prix en « kr » sans pays connu : devise non convertie');
+  }
+  if (a?.hs || estHS(a || {}).hs) { preuves.hs += 4; signaux.etat -= 1; }
+  else if (/comme neuf|tres bon|excellent/i.test(a?.etat || '')) signaux.etat += 0.4;
+  else if (defautGrave(a || {})) { signaux.etat -= 0.8; preuves.principal -= 1; }
+  const vend = a?.vendeur && typeof a.vendeur === 'object' ? a.vendeur : null;
+  if (vend?.note != null && vend?.nbAvis >= 5 && vend.note >= 4.5) signaux.vendeur += 0.5;
+  if (vend?.note != null && vend.note < 3.5 && vend?.nbAvis >= 3) signaux.vendeur -= 0.6;
+  if (a?.vendeurConfiance) signaux.vendeur += 0.5;
+
+  /* --- Probabilités + confiance --- */
+  const entrees = Object.entries(preuves).sort((x, y) => y[1] - x[1]);
+  const maxPreuve = entrees[0][1];
+  const exps = entrees.map(([id, v]) => [id, Math.exp(Math.max(-8, v - maxPreuve))]);
+  const somme = exps.reduce((n, [, v]) => n + v, 0) || 1;
+  const probabilites = {};
+  for (const [id, v] of exps) probabilites[id] = Math.round((v / somme) * 1000) / 1000;
+  // Le volet règles garde la main sauf correction forte prouvée :
+  // la probabilité sert à mesurer le doute, pas à réinventer le tri.
+  const volet = correctionForte || voletRegles;
+  let confiance = probabilites[volet] ?? 0.5;
+  if (!correctionForte && voletRegles === entrees[0][0])
+    confiance = Math.max(confiance, 0.72);
+  if (correctionForte) confiance = Math.max(confiance, 0.88);
+  const marge = (entrees[0][1] - (entrees[1]?.[1] ?? -8));
+  // Code modèle inconnu sans mot de catégorie : on ne sait pas ce que
+  // c'est (« ZQX-9000 »), même rangé voisins avec assurance par les
+  // règles. C'est exactement le cas à envoyer à l'IA serveur.
+  const codeInconnu = tTokens.some(w => /[a-z]/.test(w) && /\d/.test(w)
+    && w.length >= 4 && !intention.tokens.includes(w)
+    && !/^(ps[1-5]|xbox|iphone|ipad|galaxy|pixel|switch)/.test(w));
+  const categorieDansTitre = intention.categories.some(c =>
+    (SYNONYMES_CATEGORIE[c] || [c]).some(syn => tTokens.includes(syn)))
+    || (chercheEcran && MARQUES_ECRAN.some(m => tTokens.includes(m)));
+  const douteux = !correctionForte && (confiance < 0.72 || marge < 1
+    || (codeInconnu && !categorieDansTitre && intention.plan === 'produit')
+    || (volet === 'principal' && prixRatio != null && prixRatio < 0.3)
+    || a?.imageStatut === 'contradiction'
+    || (tTokens.length <= 2 && volet === 'principal'));
+  const veto = vetoSanite(a, q, { stats, intention });
+  a.vetoSanite = veto;
+  if (veto.raisons.length) raisons.push(...veto.raisons);
+  let voletFinal = volet, confianceFinale = confiance, douteuxFinal = douteux;
+  if (veto.classement && voletFinal === 'principal') {
+    voletFinal = veto.voletForce; confianceFinale = Math.max(confianceFinale, 0.9);
+    douteuxFinal = false;
+  }
+  if (!raisons.length)
+    raisons.push(voletFinal === 'principal'
+      ? 'titre, prix et signaux cohérents avec la recherche'
+      : 'nature/compatibilité : volet ' + voletFinal);
+  return { volet: voletFinal, voletRegles, confiance: Math.min(0.98, Math.round(confianceFinale * 100) / 100),
+    douteux: douteuxFinal, raisons, signaux, probabilites, prixRatio, veto,
+    source: veto.classement ? 'veto-sanite' : correctionForte ? 'scoring-correction' : 'scoring' };
+}
+
+/* --- IA serveur : un seul point d'appel, contrat /api/ia --- */
+const racineMoteur = () => (typeof window !== 'undefined' ? window : globalThis);
+function iaDisponible(tache = 'classement') {
+  const r = racineMoteur();
+  const serveur = r.SearcheeServeur;
+  if (!serveur?.base?.()) return false;
+  if (serveur.fonctionCoupee?.('ia')) return false;
+  // Chat Searchee-2 = Plus. Classement/analyse : serveur configuré
+  // suffit, le serveur applique son quota et rend null si dépassé.
+  if (tache === 'question' && !r.SearcheePlus?.estPlus?.()) return false;
+  return true;
+}
+/* Contrat serveur : {ok,resultat:{...}} -> forme client unique.
+   Le veto de bon sens reste au-dessus : ceci ne fait que traduire. */
+function normaliserReponseIA(tache, brut) {
+  if (!brut || brut.ok === false || brut.ia_indisponible) return null;
+  const r = brut.resultat && typeof brut.resultat === 'object' ? brut.resultat : brut;
+  if (tache === 'classement') {
+    const liste = r.resultats || r.classements || [];
+    return { resultats: liste.map(x => ({ id: x.id,
+      volet: x.volet || x.destination || x.categorie,
+      confiance: x.confiance, raison: x.raison })) };
+  }
+  if (tache === 'question')
+    return { texte: r.texte || r.reponse || r.resume || '',
+      verdict: r.verdict, raisons: r.raisons || [], risques: r.risques || r.limites || [],
+      questions: r.questions || [], sources: r.sources || [],
+      recoId: r.recoId, recoTitre: r.recoTitre, confiance: r.confiance };
+  if (tache === 'analyse')
+    return { verdict: r.verdict, resume: r.resume || r.texte || '',
+      raisons: r.raisons || r.points_forts || [],
+      risques: r.risques || r.points_vigilance || [],
+      questions: r.questions || r.questions_vendeur || [],
+      prixCible: r.prixCible ?? r.prix_cible ?? null, score: r.score,
+      confiance: r.confiance };
+  return r;
+}
+async function appelIA(tache, charge = {}, options = {}) {
+  if (typeof options.appelIA === 'function') {
+    try { return await options.appelIA(tache, charge); } catch { return null; }
+  }
+  if (!iaDisponible(tache)) return null;
+  const r = racineMoteur();
+  const cle = r.SearcheePlus?.cleExtensionActuelle?.() || undefined;
+  try {
+    const brut = await r.SearcheeServeur.appel('/api/ia',
+      { tache, ...charge, ...(cle ? { cle } : {}) }, options.delai || 12000);
+    return normaliserReponseIA(tache, brut);
+  } catch { return null; } // quota/hors-ligne : repli local, jamais bloquant
+}
+const CACHE_IA_CLE = 'searchee-ia-verdicts-v1';
+function cacheIALire() {
+  try { return JSON.parse(localStorage.getItem(CACHE_IA_CLE) || '{}'); } catch { return {}; }
+}
+function cacheIAEcrire(cache) {
+  try {
+    const entrees = Object.entries(cache)
+      .sort((x, y) => (y[1].t || 0) - (x[1].t || 0)).slice(0, 300);
+    localStorage.setItem(CACHE_IA_CLE, JSON.stringify(Object.fromEntries(entrees)));
+  } catch {}
+}
+const idAnnonceIA = (a) => String(a?.url || (a?.titre + '|' + a?.prix + '|' + a?.plateforme));
+const cleVerdictIA = (q, a) => sansAccents(q) + '|' + sansAccents(a?.titre || '')
+  + '|' + (a?.prix ?? '') + '|' + sansAccents(a?.plateforme || '');
+const VOLETS_IA = new Set(CATEGORIES.map(([id]) => id));
+function recalculerApresReclassement(data, q, mode) {
+  const prixDe = a => a.prixTotal ?? a.prix ?? 1e9;
+  const serieux = a => !a.hs && !a.statutAchat && a.stock !== 'Rupture de stock'
+    && !a.prixSuspectVerifie && a.prix != null
+    && (data.mefianceSous == null || mode === 'neuf' || a.prix >= data.mefianceSous);
+  data.annonces = (data.annonces || []).sort((x, y) =>
+    (!serieux(x) - !serieux(y)) || prixDe(x) - prixDe(y));
+  data.nbAnnonces = data.annonces.length;
+  data.categories = (data.categories || []).filter(c => c.annonces?.length);
+  const ordre = CATEGORIES.map(([id]) => id);
+  data.categories.sort((x, y) => ordre.indexOf(x.id) - ordre.indexOf(y.id));
+  data.categories.forEach(c => { c.nb = c.annonces.length;
+    c.annonces.sort((x, y) => prixDe(x) - prixDe(y)); });
+  const dispo = data.annonces.filter(serieux);
+  data.prixLeMoinsCher = prixReferenceMarche(dispo, mode).moinsCher;
+  if (data.selection && typeof data.selection === 'object')
+    data.selection = choisirSelection([...dispo].sort((x, y) => prixDe(x) - prixDe(y)),
+      [a => a.type !== 'particuliers' && a.livraison,
+       a => a.stock === 'En stock', a => a.livraison]);
+  if (data.groupes?.length) data.groupes = grouperParModele(data.annonces, q);
+  return data;
+}
+/* Reclassement progressif : appelé en arrière-plan (verifierCategories-
+   Profond, déjà différé par l'app) après le premier affichage. Seules
+   les annonces douteuses partent, par lots de 12, cache d'abord. */
+async function classerAvecIA(data, q, mode = 'occasion', options = {}) {
+  const stats = { envoyes: 0, deplaces: 0, depuisCache: 0,
+    indisponible: false, examines: 0, vetoes: 0 };
+  if (!data || planClassement(q, analyserRequete(q)).type === 'libre') return stats;
+  const listes = [{ id: 'principal', annonces: data.annonces || [] },
+    ...(data.categories || []).map(c => ({ id: c.id, annonces: c.annonces || [] })),
+    { id: 'voisins', annonces: data.autresModeles || [] }];
+  const douteuses = [];
+  for (const { id, annonces } of listes)
+    for (const a of annonces) {
+      if (['hs', 'echanges', 'textiles'].includes(id) || a.hs) continue;
+      const doute = a.douteux !== undefined ? a.douteux
+        : (annonceDouteuse(a, q, id)
+          || (id === 'principal' && annonceDouteusePrincipal(a, q)));
+      if (doute) douteuses.push({ a, de: id });
+    }
+  const aExaminer = douteuses.slice(0, options.limite || 24);
+  if (!aExaminer.length) return stats;
+  const cache = cacheIALire();
+  const TTL = 30 * 24 * 3600 * 1000;
+  const verdicts = new Map();
+  const aEnvoyer = [];
+  for (const item of aExaminer) {
+    const enCache = cache[cleVerdictIA(q, item.a)];
+    if (enCache && Date.now() - (enCache.t || 0) < TTL && VOLETS_IA.has(enCache.volet)) {
+      verdicts.set(item.a, enCache); stats.depuisCache++;
+    } else aEnvoyer.push(item);
+  }
+  if (aEnvoyer.length) {
+    if (!options.appelIA && !iaDisponible('classement')) {
+      stats.indisponible = true;
+    } else {
+      for (let i = 0; i < aEnvoyer.length; i += 12) {
+        const lot = aEnvoyer.slice(i, i + 12);
+        const reponse = await appelIA('classement', {
+          recherche: q,
+          annonces: lot.map(({ a }) => ({ id: idAnnonceIA(a),
+            titre: a.titre || '', prix: a.prix ?? null,
+            plateforme: a.plateforme || '', description: (a.description || '').slice(0, 400),
+            image: a.photo || a.image || null })),
+        }, options);
+        if (!reponse?.resultats?.length) { stats.indisponible = true; break; }
+        stats.envoyes += lot.length;
+        const parId = new Map(lot.map(({ a }) => [idAnnonceIA(a), a]));
+        for (const r of reponse.resultats) {
+          const a = parId.get(String(r.id));
+          const volet = r.volet || r.categorie;
+          if (!a || !VOLETS_IA.has(volet)) continue;
+          const verdict = { volet, confiance: Number(r.confiance) || 0,
+            raison: String(r.raison || '').slice(0, 200), t: Date.now() };
+          verdicts.set(a, verdict);
+          cache[cleVerdictIA(q, a)] = verdict;
+        }
+        options.surProgres?.(Math.min(i + 12, aEnvoyer.length), aEnvoyer.length, stats);
+      }
+      cacheIAEcrire(cache);
+    }
+  }
+  // Application : confiance IA >= 0,55 pour déplacer, sinon on ne bouge pas.
+  const labels = Object.fromEntries(CATEGORIES);
+  labels.accessoires = 'Accessoires';
+  for (const { a, de } of aExaminer) {
+    const verdict = verdicts.get(a);
+    if (!verdict) continue;
+    stats.examines++;
+    a.classementIA = { volet: verdict.volet, confiance: verdict.confiance,
+      raison: verdict.raison || '' };
+    // Contrôle de cohérence : l'IA ne peut pas promouvoir un absurde.
+    const vetoIA = vetoSanite(a, q, { annonces: data.annonces });
+    a.vetoSanite = vetoIA;
+    if (verdict.volet === 'principal' && vetoIA.classement) {
+      a.vetoIA = vetoIA.raisons; stats.vetoes++;
+      if (de === 'principal') { /* déjà là : le veto le sortira au prochain tri */ }
+      continue;
+    }
+    if (verdict.volet === de || verdict.confiance < 0.55) {
+      if (verdict.volet === de) { a.douteux = false;
+        a.confianceClassement = Math.max(a.confianceClassement || 0, verdict.confiance); }
+      continue;
+    }
+    if (de === 'principal') data.annonces = data.annonces.filter(x => x !== a);
+    else if (de === 'voisins') data.autresModeles = (data.autresModeles || []).filter(x => x !== a);
+    else { const src = (data.categories || []).find(c => c.id === de);
+      if (src) src.annonces = src.annonces.filter(x => x !== a); }
+    a.categorie = verdict.volet; a.douteux = false;
+    a.confianceClassement = verdict.confiance;
+    if (verdict.volet === 'principal') data.annonces.push(a);
+    else if (verdict.volet === 'voisins') data.autresModeles = [...(data.autresModeles || []), a];
+    else if (verdict.volet !== 'exclu') {
+      data.categories = data.categories || [];
+      let cible = data.categories.find(c => c.id === verdict.volet);
+      if (!cible) { cible = { id: verdict.volet,
+        label: labels[verdict.volet] || verdict.volet, annonces: [] };
+        data.categories.push(cible); }
+      if (!cible.annonces.includes(a)) cible.annonces.push(a);
+    }
+    stats.deplaces++;
+  }
+  if (stats.deplaces) recalculerApresReclassement(data, q, mode);
+  data.classementIA = stats;
+  return stats;
+}
+
+window.SearcheeMoteur = { rechercher, rechercherNeuf, MARCHANDS_NEUF, filtrerNeuf, parseGeneriqueNeuf, parseRechercheWeb, marchandsPour, SOURCES, statutDepuisTexte, statutDepuisObjet, LIBELLES_STATUT_ACHAT, analyserRequete, analyserVariantes, appliquerVariante, descriptionProduit, etatElectronique, extraireAttributs, filtresIntelligents, categorieTaille, POINTURES_STANDARD, TAILLES_STANDARD, filtrerPertinence, correspondExact, compatiblePour, identiteRecherche, grouperParModele, categoriser, trierEnCategories, planClassement, scoreRessemblance, analyserRessemblance, profilDesigner, referencesDesigner, requetesPoussee, analyserPhotoPepite, analyserAnnonce, chercherAvisModele, nomModeleExact, parseAvisWeb, lireAnnonce, extraireAnnonceHtml, analyserPhotosAnnonce, verifierImagesPrincipal, verifierCategoriesProfond, rechercheWebIA, resultatsDepuisHtml, pageWebBloquee, verifierDisponibilite, disponibiliteDepuisHtml, stockDepuis, stockDepuisAvailability, annonceDouteuse, annonceDouteusePrincipal, interpreterPreuveWeb, noyauProduit, classerFormeImage, typeAttenduImage, modeleConnu, estHS, estEchangeRecherche, estJeuVideo, reglesApprises, correctionMatch, correctionClassement, expliquerClassement, adminRegleAuto, prixForceAdmin, plateformeDesactiveeAdmin, reseauAdmin, flagAdmin, alerteAdmin, nettoyerPhoto, normaliserPhotos, pastillesEtat, choisirSelection, estEtrangere, rangAffichage, statistiquesPrix, prixAberrantHaut, scoreValeur, topRapportQualitePrix, nettoyerNomVendeur, referencePrixFiable, raisonnerPrix, prixReferenceMarche, synthesePreuves, prixFr, prixEtDeviseDepuisHtml, TAUX_APPROX, offreNeuve, defautGrave, nettoyerTitreAnnonce, pieceSeule, annoterTropCher, normaliserRequete, scorerAnnonce, vetoSanite, cleVendeur, iaDisponible, appelIA, classerAvecIA, recalculerApresReclassement };

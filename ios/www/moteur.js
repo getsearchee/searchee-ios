@@ -331,7 +331,8 @@ function scoreValeur(a, stats) {
     : stats.mediane;
   let score = (ref - a.prix) / Math.max(1, ref) * 100;
   score -= Math.max(0, (a.prix / stats.mediane - 1)) * 35;
-  if (a.photo) score += 3;
+  if (a.photo) score += 3; else score -= 25;
+  if (estEtrangere(a)) score -= 20;
   if (a.livraison) score += 2;
   if (/tres bon|comme neuf|excellent/i.test(a.etat || '')) score += 4;
   else if (/bon etat/i.test(a.etat || '')) score += 2;
@@ -456,6 +457,21 @@ function synthesePreuves(resultats, sujet = '') {
         + 'Le consensus est retenu, les contradictions sont signalées, et les résultats bruts ne sont pas recopiés.'
       : 'Aucune preuve web pertinente : l’analyse repose uniquement sur les annonces affichées, sans extrapolation.' };
 }
+/* 4.9.24 : annonces étrangères (titres/langues/sites hors France)
+   déclassées : jamais en sélection ni en tête quand une annonce
+   française avec photo existe. Capture du 2027-01-01 : PS5
+   Digital, Subito Italie sans photo en « moins cher », 2dehands/
+   Marktplaats à 600-650 € avec badge « bonne affaire ». */
+const PLATEFORMES_ETRANGERES = new Set(['Marktplaats','Kleinanzeigen','Subito','OLX Portugal','CustoJusto','willhaben','Tori','DoneDeal','2dehands','2ememain']);
+function estEtrangere(a) {
+  if (!a) return false;
+  if (PLATEFORMES_ETRANGERES.has(a.plateforme)) return true;
+  if (a.paysCode && a.paysCode !== 'FR') return true;
+  return /\((Italie|Belgique|Pays-Bas|Allemagne|Portugal|Autriche|Finlande|Irlande|Espagne)\)/.test(a.lieu || '');
+}
+function rangAffichage(a) { // 0 = FR+photo … 3 = étrangère sans photo
+  return (estEtrangere(a) ? 2 : 0) + (a.photo ? 0 : 1);
+}
 function choisirSelection(parPrix, criteresChoixSur = []) {
   const disponibles = parPrix.filter(a => !a.statutAchat
     && a.stock !== 'Rupture de stock' && !a.hs && !a.prixSuspectVerifie
@@ -470,24 +486,25 @@ function choisirSelection(parPrix, criteresChoixSur = []) {
   const stats = statistiquesPrix(parPrix);
   const sains = parPrix.filter(a => !prixAberrantHaut(a, stats));
   const pool = sains.length ? sains : parPrix;
-  const petit = pool[0] || null;
+  const poolTrie = [...pool].sort((x,y)=>rangAffichage(x)-rangAffichage(y)||(x.prix??1e9)-(y.prix??1e9));
+  const petit = poolTrie[0] || null;
   // Meilleure affaire = meilleur rapport qualité-prix du top 3,
   // hors petit prix, même prix accepté (autre annonce à 50 €).
   const top3 = topRapportQualitePrix(pool, 3);
   const meilleure = top3.map(x => x.annonce).find(a => a !== petit && a.photo)
-    || pool.find(a => a !== petit && a.photo)
-    || top3.map(x => x.annonce).find(a => a !== petit)
-    || pool.find(a => a !== petit) || null;
+    || poolTrie.find(a => a !== petit && a.photo)
+    || top3.map(x => x.annonce).find(a => a !== petit && a.photo)
+    || poolTrie.find(a => a !== petit) || null;
   let choix = null;
   for (const crit of criteresChoixSur) {
-    choix = pool.find(a => a !== petit && a !== meilleure && crit(a) && a.photo)
-      || pool.find(a => a !== petit && a !== meilleure && crit(a)) || null;
+    choix = poolTrie.find(a => a !== petit && a !== meilleure && crit(a) && a.photo)
+      || poolTrie.find(a => a !== petit && a !== meilleure && crit(a)) || null;
     if (choix) break;
   }
   if (!choix) choix = top3.map(x => x.annonce)
-      .find(a => a !== petit && a !== meilleure)
-    || pool.find(a => a !== petit && a !== meilleure && a.photo)
-    || pool.find(a => a !== petit && a !== meilleure) || null;
+      .find(a => a !== petit && a !== meilleure && a.photo)
+    || poolTrie.find(a => a !== petit && a !== meilleure && a.photo)
+    || poolTrie.find(a => a !== petit && a !== meilleure) || null;
   return { bonPlanPetitPrix: petit, meilleureAffaire: meilleure,
     choixSur: choix, topRapportQualitePrix: top3,
     statistiquesPrix: stats };
@@ -790,7 +807,7 @@ async function subito(q, delai = TIMEOUT_MS) {
     prix: parseFloat(ad.features?.['/price']?.values?.[0]?.key) || null,
     plateforme: 'Subito', type: 'particuliers', statutBrut: ad,
     url: ad.urls?.default || 'https://www.subito.it',
-    photos: (ad.images || []).map(im => im?.cdnBaseUrl),
+    photos: (ad.images || []).map(im => im?.cdnBaseUrl || im?.url || im?.uri || im?.path || (typeof im === 'string' ? im : null)),
     lieu: ad.geo?.town?.value ? `${ad.geo.town.value} (Italie)` : 'Italie',
     etat: ad.features?.['/item_condition']?.values?.[0]?.value || null,
     publieLe: ad.date || null,
@@ -1322,9 +1339,9 @@ const COULEURS_FILTRE = [
 const MATIERES_FILTRE = ['cuir','velours','tissu','lin','coton','laine','bois massif','bois','chene','noyer','erable','metal','verre','marbre','rotin','cannage','plastique','ceramique'];
 const MARQUES_FILTRE = ['Sony','Microsoft','Nintendo','Apple','Samsung','Soundcore','Anker','Logitech','SteelSeries','Razer','Bose','JBL','Dyson','Philips','HP','Canon','Epson','Brother','Lexmark','Lenovo','Asus','Dell','Xiaomi','Garmin','Ikea','Peugeot','Renault','Citroen','Volkswagen','Toyota'];
 
-// --- 4.9.23 : gestion de la taille (vêtements et chaussures) ---
-// Thomas : les sneakers/vêtements sans taille, ce n'est pas mis au
-// point. On détecte la catégorie aussi sur les modèles connus
+// --- 4.9.24 : gestion de la taille (vêtements et chaussures) ---
+// Les sneakers/vêtements sans taille, ce n'est pas mis au point.
+// On détecte la catégorie aussi sur les modèles connus
 // (« Nike Dunk », « Jordan 1 », « Samba »…) et les articles courants,
 // on extrait la taille seulement quand l'annonce la dit vraiment
 // (jamais inventée), et le filtre taille/pointure est toujours
@@ -1445,7 +1462,7 @@ function filtresIntelligents(annonces, q='', mode='occasion'){
     ? ['marchand','pays','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','technologie','marque','carburant','annee']
     : ['plateforme','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','carburant','annee','technologie','marque'];
   let ordre = ordre0.filter(permis);
-  // 4.9.23 : la taille/pointure passe en premier quand elle concerne
+  // 4.9.24 : la taille/pointure passe en premier quand elle concerne
   // la recherche, c'est le critère qui décide pour ces produits.
   const catTailleF = categorieTaille(q);
   if (catTailleF) ordre = [catTailleF, ...ordre.filter(id => id !== catTailleF)];
@@ -3106,7 +3123,7 @@ function analyserVariantes(q) {
       ...[128, 256, 512].map(go => ({ label: go + ' Go', requete: base,
         filtre: '\\b' + go + ' ?(go|gb)\\b' })),
     ]};
-  // 4.9.23 : « AirPod » au singulier (et « air pods ») doit aussi
+  // 4.9.24 : « AirPod » au singulier (et « air pods ») doit aussi
   // déclencher la question du modèle, comme toute la tech à variantes.
   if (/\bair ?pods? pro\b/.test(qSans) && !/(pro ?[123]|coque|etui)/.test(qSans)
       && !/(coque|etui|boitier seul)/.test(qSans))
@@ -3177,6 +3194,22 @@ function analyserVariantes(q) {
       { label: 'iPhone', requete: 'iPhone' },
       { label: 'Samsung Galaxy', requete: 'Samsung Galaxy' },
       { label: 'Google Pixel', requete: 'Google Pixel' },
+    ]};
+  // 4.9.25 : « casque Sony » / « casque Bose » sans modèle = question
+  // du modèle, comme le reste de la tech à variantes.
+  if (/casque sony/.test(qSans) && !/(wh|wf|xm\d|ch\d|coque|etui|coussinets)/.test(qSans))
+    return { question: 'Quel casque Sony ?', options: [
+      tout('Tous les casques Sony', ['Sony WH-1000XM5', 'Sony WH-1000XM4', 'Sony WH-CH720N']),
+      { label: 'WH-1000XM5', requete: 'Sony WH-1000XM5' },
+      { label: 'WH-1000XM4', requete: 'Sony WH-1000XM4' },
+      { label: 'WH-CH720N', requete: 'Sony WH-CH720N' },
+    ]};
+  if (/casque bose/.test(qSans) && !/(quietcomfort|qc|ultra|coque|etui|coussinets)/.test(qSans))
+    return { question: 'Quel casque Bose ?', options: [
+      tout('Tous les casques Bose', ['Bose QuietComfort Ultra', 'Bose QuietComfort 45', 'Bose QuietComfort']),
+      { label: 'QuietComfort Ultra', requete: 'Bose QuietComfort Ultra' },
+      { label: 'QuietComfort 45', requete: 'Bose QuietComfort 45' },
+      { label: 'QuietComfort', requete: 'Bose QuietComfort' },
     ]};
   if (/^casque\b/.test(qSans.trim()) && !/(moto|velo|ski|gaming|bluetooth|sans fil|filaire|sony|bose|apple|airpods)/.test(qSans))
     return { question: 'Quel casque ?', options: [
@@ -3677,6 +3710,7 @@ async function rechercher(q, { sites = null, prixMax = null, sansCache = false, 
   const tri = trierEnCategories(toutes, q, analyse, 'occasion');
   // 1.7.0 : le moins cher en premier, tous sites/pays, modèle exact seul.
   const trierListe = (liste) => liste.sort((a, b) => (!!a.statutAchat - !!b.statutAchat)
+    || rangAffichage(a) - rangAffichage(b)
     || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9)
     || scorePertinence(b, q) - scorePertinence(a, q));
   let annonces = trierListe(tri.principal);
@@ -3687,15 +3721,14 @@ async function rechercher(q, { sites = null, prixMax = null, sansCache = false, 
   // Prix habituel calculé sur le marché proche (France/Belgique + boutiques) :
   // les annonces pro étrangères (PS5 neuve à 850 € en NL/IT) le fausseraient.
   // Elles restent affichées, avec leur lieu, et peuvent gagner la sélection.
-  const voisines = ['Marktplaats', 'Kleinanzeigen', 'Subito', 'OLX Portugal',
-    'CustoJusto', 'willhaben', 'Tori', 'DoneDeal'];
+  const voisines = [...PLATEFORMES_ETRANGERES];
   const disponibles = annonces.filter(a => !a.statutAchat && a.stock !== 'Rupture de stock' && !a.hs);
   const locales = disponibles.filter(a => !voisines.includes(a.plateforme));
   const autos = disponibles.filter(a => a.plateforme === 'AutoScout24' && a.prix != null);
   const generalistes = locales.filter(a => a.type !== 'specialise' && a.prix != null);
   const basePrix = autos.length >= 5 ? autos
-    : generalistes.length >= 8 ? generalistes
-    : (locales.filter(a => a.prix != null).length >= 5 ? locales : disponibles);
+    : generalistes.length >= 5 ? generalistes
+    : (locales.filter(a => a.prix != null).length >= 5 ? locales : []);
   const prix = basePrix.map(a => a.prix).filter(p => p != null && p > 0);
   // Prix habituel robuste : médiane, puis médiane des prix dans la fourchette
   // raisonnable autour d'elle (évite accessoires à 10 € et enchères à 950 €).
@@ -4307,8 +4340,7 @@ async function rechercherNeuf(q, { sites = null, prixMax = null, sansCache = fal
   // 1.5.0 : catégories intelligentes aussi en neuf (imprimante d'abord,
   // cartouches/papier/accessoires en dessous, rien supprimé).
   const triNeuf = trierEnCategories(offres, q, analyserRequete(q), 'neuf');
-  const trierNeuf = (liste) => liste.sort((a, b) => (a.stock === 'Rupture de stock') - (b.stock === 'Rupture de stock')
-    || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9));
+  const trierNeuf = (liste) => liste.sort((a, b) => (a.stock === 'Rupture de stock') - (b.stock === 'Rupture de stock') || rangAffichage(a) - rangAffichage(b) || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9));
   offres = trierNeuf(triNeuf.principal);
   triNeuf.categories.forEach(c => trierNeuf(c.annonces));
   annoterAttributs(offres, q);
@@ -5703,8 +5735,11 @@ async function analyserAnnonce(a, contexte = {}) {
       const vetoAnalyse = vetoSanite(a, contexte.recherche || a.titre || '',
         { annonces: contexte.annonces || [], prixHabituel: habituel, prixNeuf: prixNeufBrut });
       if (vetoAnalyse.recommandation && (verdict === 'À acheter' || rIA.verdict === 'À acheter')) {
-        verdict = (alerte || vetoAnalyse.classement) ? 'À éviter' : 'À négocier';
-        lignesIA.push('Contrôle de cohérence : ' + vetoAnalyse.raisons.join(' ; ')
+        // 4.9.25 : HS/défaut grave = « À éviter » quel que soit le
+        // contexte de prix, pas seulement quand une alerte prix existe.
+        verdict = (alerte || vetoAnalyse.classement || a.hs || estHS(a).hs || defautGrave(a))
+          ? 'À éviter' : 'À négocier';
+        lignesIA.push('Veto de bon sens (contrôle de cohérence) : ' + vetoAnalyse.raisons.join(' ; ')
           + '. Le verdict « à acheter » est écarté malgré l’analyse IA.');
         resumeIA = null;
       }
@@ -5841,6 +5876,15 @@ function vetoSanite(a, q, contexte = {}) {
     if (chercheEcran && /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t)) {
       voletForce = 'pieces';
       raisons.push('motif d’exclusion : dalle de remplacement, pas un écran complet');
+    }
+    // 4.9.25 : pièce détachée en tête de titre (« Hublot machine à
+    // laver », « Selle de vélo », « Tiroir de commode »…) = jamais le
+    // produit complet, sauf si c'est cette pièce qu'on cherche.
+    const pieceTete = tete.match(/^(hublot|tambour|carte mere|carte graphique|moteur|porte|tiroir|pied|selle|guidon|grille|roue|pneu|jante|phare|retroviseur|amortisseur|fourche|derailleur|pedalier|abat[ -]jour|joint|pompe|resistance|thermostat|compresseur|condensateur|charniere|poignee|serrure)\b/);
+    if (pieceTete && !new RegExp('\\b' + pieceTete[1].replace(/[ -]/g, '[ -]') + '\\b').test(qSans)
+        && !/^(porte|pied|grille|roue|moteur)\s+(fenetre|bebe|auto|velo|moto|bateau|hors bord)\b/.test(tete)) {
+      voletForce = voletForce || 'pieces';
+      raisons.push('motif d’exclusion : pièce détachée en tête de titre (« ' + pieceTete[1] + ' »), pas le produit complet');
     }
     if (intention.budgetMax && a.prix > intention.budgetMax) {
       voletForce = voletForce || 'voisins';
@@ -6297,4 +6341,4 @@ async function classerAvecIA(data, q, mode = 'occasion', options = {}) {
   return stats;
 }
 
-window.SearcheeMoteur = { rechercher, rechercherNeuf, MARCHANDS_NEUF, filtrerNeuf, parseGeneriqueNeuf, parseRechercheWeb, marchandsPour, SOURCES, statutDepuisTexte, statutDepuisObjet, LIBELLES_STATUT_ACHAT, analyserRequete, analyserVariantes, appliquerVariante, descriptionProduit, etatElectronique, extraireAttributs, filtresIntelligents, categorieTaille, POINTURES_STANDARD, TAILLES_STANDARD, filtrerPertinence, correspondExact, compatiblePour, identiteRecherche, grouperParModele, categoriser, trierEnCategories, planClassement, scoreRessemblance, analyserRessemblance, profilDesigner, referencesDesigner, requetesPoussee, analyserPhotoPepite, analyserAnnonce, chercherAvisModele, nomModeleExact, parseAvisWeb, lireAnnonce, extraireAnnonceHtml, analyserPhotosAnnonce, verifierImagesPrincipal, verifierCategoriesProfond, rechercheWebIA, resultatsDepuisHtml, pageWebBloquee, verifierDisponibilite, disponibiliteDepuisHtml, stockDepuis, stockDepuisAvailability, annonceDouteuse, annonceDouteusePrincipal, interpreterPreuveWeb, noyauProduit, classerFormeImage, typeAttenduImage, modeleConnu, estHS, estEchangeRecherche, estJeuVideo, reglesApprises, correctionMatch, correctionClassement, expliquerClassement, adminRegleAuto, prixForceAdmin, plateformeDesactiveeAdmin, reseauAdmin, flagAdmin, alerteAdmin, nettoyerPhoto, normaliserPhotos, pastillesEtat, choisirSelection, statistiquesPrix, prixAberrantHaut, scoreValeur, topRapportQualitePrix, nettoyerNomVendeur, referencePrixFiable, raisonnerPrix, prixReferenceMarche, synthesePreuves, prixFr, prixEtDeviseDepuisHtml, TAUX_APPROX, offreNeuve, defautGrave, nettoyerTitreAnnonce, pieceSeule, annoterTropCher, normaliserRequete, scorerAnnonce, vetoSanite, cleVendeur, iaDisponible, appelIA, classerAvecIA, recalculerApresReclassement };
+window.SearcheeMoteur = { rechercher, rechercherNeuf, MARCHANDS_NEUF, filtrerNeuf, parseGeneriqueNeuf, parseRechercheWeb, marchandsPour, SOURCES, statutDepuisTexte, statutDepuisObjet, LIBELLES_STATUT_ACHAT, analyserRequete, analyserVariantes, appliquerVariante, descriptionProduit, etatElectronique, extraireAttributs, filtresIntelligents, categorieTaille, POINTURES_STANDARD, TAILLES_STANDARD, filtrerPertinence, correspondExact, compatiblePour, identiteRecherche, grouperParModele, categoriser, trierEnCategories, planClassement, scoreRessemblance, analyserRessemblance, profilDesigner, referencesDesigner, requetesPoussee, analyserPhotoPepite, analyserAnnonce, chercherAvisModele, nomModeleExact, parseAvisWeb, lireAnnonce, extraireAnnonceHtml, analyserPhotosAnnonce, verifierImagesPrincipal, verifierCategoriesProfond, rechercheWebIA, resultatsDepuisHtml, pageWebBloquee, verifierDisponibilite, disponibiliteDepuisHtml, stockDepuis, stockDepuisAvailability, annonceDouteuse, annonceDouteusePrincipal, interpreterPreuveWeb, noyauProduit, classerFormeImage, typeAttenduImage, modeleConnu, estHS, estEchangeRecherche, estJeuVideo, reglesApprises, correctionMatch, correctionClassement, expliquerClassement, adminRegleAuto, prixForceAdmin, plateformeDesactiveeAdmin, reseauAdmin, flagAdmin, alerteAdmin, nettoyerPhoto, normaliserPhotos, pastillesEtat, choisirSelection, estEtrangere, rangAffichage, statistiquesPrix, prixAberrantHaut, scoreValeur, topRapportQualitePrix, nettoyerNomVendeur, referencePrixFiable, raisonnerPrix, prixReferenceMarche, synthesePreuves, prixFr, prixEtDeviseDepuisHtml, TAUX_APPROX, offreNeuve, defautGrave, nettoyerTitreAnnonce, pieceSeule, annoterTropCher, normaliserRequete, scorerAnnonce, vetoSanite, cleVendeur, iaDisponible, appelIA, classerAvecIA, recalculerApresReclassement };

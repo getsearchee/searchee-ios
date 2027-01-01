@@ -45,13 +45,13 @@
     return ville ? null : dernierePositionCarte();
   }
   function cartePointsHtml(r, ville, rayon, liste) {
-    const centre = centreConnuCarte(r, ville);
-    if (!centre) return `<div class="carte-zone carte-sans-centre">
-      <p class="carte-etat">Écrivez votre ville ou touchez « Ma position » :
-      les points des magasins et vide-greniers apparaîtront ici.</p></div>`;
+    /* 4.9.25 : la carte s'affiche toujours. Sans ville ni position,
+       vue de la France entière + invitation, jamais un écran vide. */
+    const centreReel = centreConnuCarte(r, ville);
+    const centre = centreReel || { latitude: 46.6, longitude: 2.5 };
     const cleVue = ville + '|' + rayon + '|' + centre.latitude.toFixed(3);
     if (!vueCarte || vueCarte.cle !== cleVue) {
-      const zoom = rayon <= 5 ? 13 : rayon <= 15 ? 12 : rayon <= 40 ? 11
+      const zoom = !centreReel ? 6 : rayon <= 5 ? 13 : rayon <= 15 ? 12 : rayon <= 40 ? 11
         : rayon <= 100 ? 10 : 9;
       vueCarte = { lat: centre.latitude, lon: centre.longitude, zoom, cle: cleVue };
     }
@@ -64,8 +64,8 @@
         const n = 2 ** zoom, x = ((tx % n) + n) % n;
         if (ty < 0 || ty >= n) continue;
         tuiles += `<img class="carte-tuile" alt="" draggable="false"
-          src="https://basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
-          data-tuile-secours="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}"
+          src="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}"
+          data-tuile-secours="https://tile.openstreetmap.org/${zoom}/${x}/${ty}.png"
           style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
       }
     let points = '', poses = 0;
@@ -84,7 +84,7 @@
     });
     const moi = projCarte(centre.latitude, centre.longitude, zoom);
     const mx = (moi.x - gauche) / 3 * 100, my = (moi.y - haut) / 2 * 100;
-    const pointMoi = (mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
+    const pointMoi = (centreReel && mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
       ? `<span class="carte-point-moi" style="left:${mx}%;top:${my}%"
           title="Vous" aria-hidden="true"></span>` : '';
     const sansPosition = liste.filter((it) =>
@@ -95,8 +95,8 @@
         <button type="button" data-carte-zoom="1" aria-label="Zoomer">+</button>
         <button type="button" data-carte-zoom="-1" aria-label="Dézoomer">−</button>
       </div>
-      <span class="carte-attribution">© OpenStreetMap contributors © CARTO</span>
-      <span class="carte-points-compte">${poses} point(s) sur la carte${
+      <span class="carte-attribution">© Esri, HERE, Garmin, © OpenStreetMap contributors</span>
+      <span class="carte-points-compte">${centreReel ? `${poses} point(s) sur la carte` : 'Écrivez votre ville ou touchez « Ma position »'}${
         sansPosition ? ` · ${sansPosition} sans position précise (dans la liste)` : ''}</span>
     </div>`;
   }

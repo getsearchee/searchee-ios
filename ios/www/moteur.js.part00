@@ -459,7 +459,7 @@ function synthesePreuves(resultats, sujet = '') {
 }
 /* 4.9.24 : annonces étrangères (titres/langues/sites hors France)
    déclassées : jamais en sélection ni en tête quand une annonce
-   française avec photo existe. Capture Thomas 2027-01-01 : PS5
+   française avec photo existe. Capture du 2027-01-01 : PS5
    Digital, Subito Italie sans photo en « moins cher », 2dehands/
    Marktplaats à 600-650 € avec badge « bonne affaire ». */
 const PLATEFORMES_ETRANGERES = new Set(['Marktplaats','Kleinanzeigen','Subito','OLX Portugal','CustoJusto','willhaben','Tori','DoneDeal','2dehands','2ememain']);
@@ -1340,8 +1340,8 @@ const MATIERES_FILTRE = ['cuir','velours','tissu','lin','coton','laine','bois ma
 const MARQUES_FILTRE = ['Sony','Microsoft','Nintendo','Apple','Samsung','Soundcore','Anker','Logitech','SteelSeries','Razer','Bose','JBL','Dyson','Philips','HP','Canon','Epson','Brother','Lexmark','Lenovo','Asus','Dell','Xiaomi','Garmin','Ikea','Peugeot','Renault','Citroen','Volkswagen','Toyota'];
 
 // --- 4.9.24 : gestion de la taille (vêtements et chaussures) ---
-// Thomas : les sneakers/vêtements sans taille, ce n'est pas mis au
-// point. On détecte la catégorie aussi sur les modèles connus
+// Les sneakers/vêtements sans taille, ce n'est pas mis au point.
+// On détecte la catégorie aussi sur les modèles connus
 // (« Nike Dunk », « Jordan 1 », « Samba »…) et les articles courants,
 // on extrait la taille seulement quand l'annonce la dit vraiment
 // (jamais inventée), et le filtre taille/pointure est toujours
@@ -1493,4 +1493,4 @@ function filtresIntelligents(annonces, q='', mode='occasion'){
       if (/\bTo\b/.test(v)) x *= 1000; if (/\bL\b/.test(v)) x *= 1000; return x; };
     const RANG_TAILLE = { XXS:0, XS:1, S:2, M:3, L:4, XL:5, XXL:6, XXXL:7 };
     valeurs = valeurs
-      .
+      .sort((x,y)=> 
