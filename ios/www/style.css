@@ -76,7 +76,7 @@ a{color:inherit}
 /* Cartes : comme la maquette */
 .carte{display:flex;height:100%;flex-direction:column;overflow:hidden;border-radius:var(--radius);background:var(--surface)}
 .selection-item{display:flex;flex-direction:column}
-.etiquette{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;font-weight:600;color:var(--accent)}
+.etiquette{display:inline-flex;align-self:flex-start;align-items:center;gap:.5rem;margin-bottom:.5rem;font-weight:600;color:var(--accent);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:.25rem .75rem;position:relative;z-index:1}
 .carte .photo-zone{position:relative}
 .carte .photo-zone>a{display:block}
 .carte img{aspect-ratio:4/3;width:100%;object-fit:cover;display:block}
@@ -1236,10 +1236,11 @@ textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 @media(max-width:480px){.carte-item-visuel img{width:60px;height:60px}}
 
 /* 4.9.1 Carte à points (tuiles OpenStreetMap, points cliquables) */
-.carte-osm{position:relative;height:min(64vh,580px);min-height:400px;overflow:hidden;background:var(--surface2);touch-action:pan-y;cursor:grab}
+.carte-osm{position:relative;height:min(68vh,640px);min-height:420px;overflow:hidden;background:var(--surface2);touch-action:pan-y;cursor:grab}
 .carte-osm:active{cursor:grabbing}
 .carte-tuiles{position:absolute;inset:0}
-.carte-tuile{position:absolute;width:33.334%;height:50%;object-fit:fill;user-select:none;-webkit-user-drag:none}
+/* 4.9.26 : tuile carrée fixe, jamais déformée (avant : 33%/50% étirés) */
+.carte-tuile{position:absolute;width:256px;height:256px;max-width:none;object-fit:none;user-select:none;-webkit-user-drag:none}
 .carte-point{position:absolute;z-index:3;width:28px;height:28px;margin:-26px 0 0 -14px;padding:0;border:0;background:none;cursor:pointer}
 .carte-point span{display:block;width:20px;height:20px;margin:0 auto;background:#e85d2a;border:2px solid #fff7ef;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 3px 10px rgb(0 0 0/.45)}
 .carte-point.vide-grenier span{background:#f5efe8;border-color:#e85d2a}
@@ -1249,10 +1250,10 @@ textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 .carte-zoom{position:absolute;z-index:4;top:12px;right:12px;display:grid;gap:6px}
 .carte-zoom button{width:38px;height:38px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:20px;line-height:1;cursor:pointer}
 .carte-attribution{position:absolute;z-index:4;right:8px;bottom:6px;font-size:.68rem;color:#333;background:rgb(255 255 255/.75);padding:1px 6px;border-radius:6px}
-.carte-points-compte{position:absolute;z-index:4;left:10px;bottom:8px;font-size:.78rem;font-weight:600;color:#f5efe8;background:rgb(13 11 9/.78);padding:4px 10px;border-radius:999px}
+.carte-points-compte{position:absolute;z-index:4;left:10px;bottom:8px;max-width:min(62%,430px);font-size:.82rem;line-height:1.35;font-weight:600;color:#f5efe8;background:rgb(13 11 9/.82);padding:6px 12px;border-radius:14px}
 .carte-zone-boutons{position:relative}
 .carte-sans-centre{display:grid;place-items:center;min-height:220px;padding:20px;text-align:center}
-@media(max-width:480px){.carte-osm{height:58vh;min-height:360px}}
+@media(max-width:480px){.carte-osm{height:60vh;min-height:380px}.carte-points-compte{max-width:56%;font-size:.78rem}.carte-attribution{max-width:36%;text-align:right;font-size:.58rem;line-height:1.25}.carte-zone-boutons .carte-theme-bouton{bottom:54px}}
 .carte-zone-boutons .carte-theme-bouton{bottom:40px}
 
 /* ===== 4.9.5 : corrections interface (captures Thomas 31/12) ===== */
@@ -1407,3 +1408,8 @@ textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 .taille-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:2.6rem;min-height:2.4rem;padding:.35rem .7rem;border:var(--filet);border-radius:999px;font-weight:600}
 .taille-chip input:checked+span{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .taille-chip input:focus-visible+span{box-shadow:0 0 0 3px rgb(var(--accent-rgb)/.35)}
+
+/* 4.9.24 : bouton photo compact, ne recouvre plus les cartes ; badges sans chevauchement */
+.btn-photo{bottom:5.5rem;padding:.7rem 1rem;font-size:.9rem}
+.badge-pays{top:.5rem}.badge-neuf+.badge-pays{top:2.6rem}
+main{padding-bottom:7rem}
