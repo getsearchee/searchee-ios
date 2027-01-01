@@ -1,4 +1,177 @@
-Boulanger', visite: true, url: q => `https://www.boulanger.com/resultats?tr=${encodeURIComponent(q)}`, base: 'https://www.boulanger.com' },
+
+    if (n['@type'] === 'Product' && n.name) {
+      const offres = Array.isArray(n.offers) ? n.offers : (n.offers ? [n.offers] : []);
+      for (const offre of offres) {
+        const prix = prixFr(String(offre?.price ?? offre?.lowPrice ?? ''),
+          offre?.priceCurrency || n.priceCurrency || null);
+        if (!prix) continue;
+        const urlBrute = offre.url || n.url || base;
+        out.push(offreNeuve({ titre: n.name, description: n.description || '',
+          prix, plateforme, deviseDetectee: offre?.priceCurrency || n.priceCurrency || null,
+          url: String(urlBrute).startsWith('http') ? urlBrute : base + urlBrute,
+          photo: Array.isArray(n.image) ? n.image[0] : (n.image || null),
+          stock: stockDepuisAvailability(offre.availability),
+          livraison: true, livraisonTexte: 'Livraison possible' }));
+      }
+    }
+    Object.values(n).forEach(visiter);
+  };
+  blocsJsonLd(text).forEach(visiter);
+  return out;
+}
+// --- Lecture générique (1.4.0) : tout internet lisible, pas que quelques
+// sites. JSON-LD, __NEXT_DATA__, cartes génériques lien+prix. Jamais de
+// prix inventé : sans prix lu dans la page, pas d'offre.
+function urlAbsolue(href, base) {
+  try { return new URL(decode(href), base).href.split('#')[0]; } catch { return null; }
+}
+function parseNextDataNeuf(text, plateforme, base) {
+  const out = [], vus = new Set();
+  const data = nextData(text);
+  if (!data) return out;
+  const visiter = (n, prof) => {
+    if (!n || typeof n !== 'object' || prof > 12 || out.length >= 30) return;
+    if (Array.isArray(n)) { n.forEach(x => visiter(x, prof + 1)); return; }
+    const titre = n.name || n.title || n.productName || n.label;
+    const prixBrut = n.price ?? n.currentPrice ?? n.salePrice ?? n.priceValue
+      ?? n.offers?.price ?? n.offers?.lowPrice;
+    const deviseN = n.priceCurrency || n.currency || n.currencyCode
+      || n.offers?.priceCurrency || null;
+    const prix = typeof prixBrut === 'number' ? prixBrut
+      : (typeof prixBrut === 'string' ? prixFr(prixBrut, deviseN) : null);
+    const href = n.url || n.href || n.link || n.productUrl || n.permalink;
+    if (titre && prix > 1 && href && typeof titre === 'string' && titre.length > 3) {
+      const url = urlAbsolue(String(href), base);
+      if (url && !vus.has(url)) {
+        vus.add(url);
+        const img = n.image || n.imageUrl || n.thumbnail || n.picture;
+        out.push(offreNeuve({ titre, prix, plateforme, url, deviseDetectee: deviseN,
+          photo: typeof img === 'string' ? img : (img?.url || img?.src || null),
+          segment: JSON.stringify(n).slice(0, 800) }));
+      }
+    }
+    Object.values(n).forEach(x => visiter(x, prof + 1));
+  };
+  visiter(data, 0);
+  return out;
+}
+function parseGeneriqueNeuf(text, plateforme, base) {
+  const out = [], vus = new Set();
+  // Ancres produit : titre (texte, alt, title) + prix € dans les 2500
+  // caractères qui suivent, dans la même carte.
+  const re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]{0,1200}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(text)) && out.length < 40) {
+    const href = decode(m[1]);
+    if (!href || href.startsWith('#') || href.startsWith('javascript')
+        || /\/(panier|cart|compte|account|login|connexion|aide|help|contact|blog|avis|review)/i.test(href)) continue;
+    const url = urlAbsolue(href, base);
+    if (!url || vus.has(url)) continue;
+    const interieur = m[2];
+    const avant = text.slice(Math.max(0, m.index - 1800), m.index);
+    const titre = textePropre((interieur.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1]
+      || (m[0].match(/\btitle="([^"]{4,})"/) || [])[1]
+      || (m[0].match(/aria-label="([^"]{4,})"/) || [])[1]
+      || interieur
+      || ([...avant.matchAll(/<img[^>]+alt="([^"]{4,})"/g)].pop() || [])[1] || '');
+    if (!titre || titre.length < 4 || titre.length > 180) continue;
+    let titreFinal = titre;
+    if (!/[a-zà-ÿ]{3,}/i.test(titre) || /^[\d\s.,€()]+$/.test(titre)) {
+      const seg = text.slice(m.index, m.index + 3500);
+      titreFinal = textePropre((seg.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+        || (seg.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1] || '');
+      if (!titreFinal || !/[a-zà-ÿ]{3,}/i.test(titreFinal)) continue;
+    }
+    if (/^(voir|acheter|ajouter|en savoir|détails|details|comparer|accueil|menu)/i.test(titre)) continue;
+    const segment = text.slice(m.index, m.index + 6500);
+    const { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(segment);
+    if (!prix || prix < 2) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre: titreFinal, prix, plateforme, url, segment, deviseDetectee,
+      photo: (segment.match(/<img[^>]+(?:src|data-src)="([^"]+)"/) || [])[1]?.replace(/&amp;/g, '&') || null }));
+  }
+  return out;
+}
+// Filet recherche web : résultats Bing / DuckDuckGo / Qwant avec prix lu
+// dans le titre ou l'extrait. Étiquette « via recherche web », marchand =
+// domaine du résultat. Aucun prix deviné.
+function parseRechercheWeb(text, moteur) {
+  const out = [], vus = new Set();
+  const blocs = text.split(/<li class="b_algo"|<div class="result[^"]*"|<article[^>]*>/).slice(1, 31);
+  for (const bloc of blocs) {
+    const lien = bloc.match(/href="(https?:\/\/[^"]+)"/);
+    if (!lien) continue;
+    let url = decode(lien[1]);
+    const uddg = url.match(/[?&]uddg=([^&]+)/);
+    if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch { /* garde */ } }
+    let hote = '';
+    try { hote = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
+    if (/(bing|duckduckgo|qwant|google|youtube|wikipedia|facebook|instagram|tiktok|pinterest)\./.test(hote)) continue;
+    if (vus.has(url)) continue;
+    const titre = textePropre((bloc.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+      || (bloc.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/) || [])[1] || '');
+    const extrait = textePropre(bloc).slice(0, 600);
+    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(titre + ' ' + extrait);
+    // « kr » seul est ambigu (SEK/DKK/NOK) : le domaine tranche, sinon
+    // on ne publie pas un prix en euros inventé.
+    if (prix && !deviseDetectee && /\bkr\b/i.test(titre + ' ' + extrait)) {
+      deviseDetectee = /\.se$/.test(hote) ? 'SEK' : /\.dk$/.test(hote) ? 'DKK'
+        : /\.no$/.test(hote) ? 'NOK' : null;
+      if (!deviseDetectee) continue;
+    }
+    if (!titre || !prix) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre, description: extrait, prix, url, deviseDetectee,
+      plateforme: hote + ' (via ' + moteur + ')', segment: extrait,
+      livraison: null, livraisonTexte: null, stock: null }));
+  }
+  return out;
+}
+function parseAmazon(text, plateforme = 'Amazon France', base = 'https://www.amazon.fr') {
+  const out = [], vus = new Set();
+  for (const morceau of text.split(/data-component-type="s-search-result"/).slice(1, 41)) {
+    const seg = morceau.slice(0, 12000);
+    const lien = seg.match(/href="(\/[^"]*\/dp\/[A-Z0-9]{10}[^"]*)"/)
+      || seg.match(/href="(\/dp\/[A-Z0-9]{10}[^"]*)"/);
+    const titre = textePropre((seg.match(/<h2[^>]*>[\s\S]*?<span[^>]*>([^<]+)<\/span>/) || [])[1]
+      || (seg.match(/<img[^>]+alt="([^"]+)"/) || [])[1] || '');
+    const horsEcran = (seg.match(/class="a-offscreen">([^<]+)</) || [])[1];
+    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(horsEcran || '');
+    if (!prix) {
+      // Prix visuel Amazon : symbole, partie entière, centimes en exposant
+      // (« kr » + « 2,037 » + « 20 ») — jamais le petit prix d'à côté.
+      const entier = (seg.match(/class="a-price-whole">([\d\s.,']+)</) || [])[1];
+      const centimes = (seg.match(/class="a-price-fraction">(\d{1,2})</) || [])[1];
+      const symbole = (seg.match(/class="a-price-symbol">([^<]+)</) || [])[1]?.trim();
+      if (entier) {
+        const basePrix = prixFr(entier, symbole === 'kr' ? 'SEK' : null);
+        prix = basePrix != null ? basePrix + (centimes ? Number(centimes) / 100 : 0) : null;
+        deviseDetectee = DEVISE_SYMBOLE[symbole] ?? null;
+      }
+    }
+    if (!prix) ({ prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(seg));
+    if (!lien || !titre || !prix) continue;
+    const url = base + decode(lien[1]).split('?')[0].split('/ref=')[0];
+    if (vus.has(url)) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre, prix, plateforme, url, segment: seg, deviseDetectee,
+      photo: (seg.match(/<img[^>]+src="([^"]+)"/) || [])[1] || null }));
+  }
+  return out;
+}
+const MARCHANDS_NEUF = {
+  // Comparateurs : ils regardent des centaines de marchands d'un coup.
+  idealo: { nom: 'Idealo', visite: true, url: q => `https://www.idealo.fr/prixcomparatif/chercher.html?q=${encodeURIComponent(q)}`, base: 'https://www.idealo.fr' },
+  ledenicheur: { nom: 'LeDénicheur', visite: true, url: q => `https://www.ledenicheur.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.ledenicheur.fr' },
+  kelkoo: { nom: 'Kelkoo', visite: true, url: q => `https://www.kelkoo.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.kelkoo.fr' },
+  twenga: { nom: 'Twenga', visite: true, url: q => `https://www.twenga.fr/search/?q=${encodeURIComponent(q)}`, base: 'https://www.twenga.fr' },
+  bingshopping: { nom: 'Bing Shopping', url: q => `https://www.bing.com/shop?q=${encodeURIComponent(q)}&setlang=fr&cc=FR`, base: 'https://www.bing.com' },
+  // Grands marchands FR (visite réelle si la lecture directe bloque).
+  amazon: { nom: 'Amazon France', pays: 'France', paysCode: 'FR', visite: true, parse: parseAmazon, url: q => `https://www.amazon.fr/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.fr' },
+  cdiscount: { nom: 'Cdiscount', visite: true, url: q => `https://www.cdiscount.com/search/10/${encodeURIComponent(q)}.html`, base: 'https://www.cdiscount.com' },
+  fnac: { nom: 'Fnac', visite: true, url: q => `https://www.fnac.com/SearchResult/ResultList.aspx?SCat=0%211&Search=${encodeURIComponent(q)}`, base: 'https://www.fnac.com' },
+  darty: { nom: 'Darty', visite: true, url: q => `https://www.darty.com/nav/recherche?text=${encodeURIComponent(q)}`, base: 'https://www.darty.com' },
+  boulanger: { nom: 'Boulanger', visite: true, url: q => `https://www.boulanger.com/resultats?tr=${encodeURIComponent(q)}`, base: 'https://www.boulanger.com' },
   leclerc: { nom: 'E.Leclerc', visite: true, url: q => `https://www.e.leclerc/recherche?q=${encodeURIComponent(q)}`, base: 'https://www.e.leclerc' },
   auchan: { nom: 'Auchan', url: q => `https://www.auchan.fr/recherche?text=${encodeURIComponent(q)}`, base: 'https://www.auchan.fr', parse: parseAuchan },
   manomano: { visite: true, nom: 'ManoMano', url: q => `https://www.manomano.fr/recherche/${encodeURIComponent(q)}`, base: 'https://www.manomano.fr' },
@@ -1306,127 +1479,4 @@ async function analyserAnnonce(a, contexte = {}) {
     : { statut: 'non-verifie', raison: 'aucune photo' };
   const sections = { Prix: [], Photos: [], Vendeur: [], Description: [], Annonce: [] };
   const hsAnnonce = estHS({ titre: a.titre, description, etat: a.etat || page.etat });
-  if (hsAnnonce.hs) sections.Description.push(`Hors service / pour pièces (« ${hsAnnonce.motif} ») : ce n’est pas un choix fiable ; le prix doit être évalué uniquement comme pièce détachée.`);
-  if (estEchangeRecherche(a.titre, description))
-    sections.Annonce.push('Échange / recherche : le titre ne dit pas que ce produit est à vendre, il est cherché ou proposé en échange. Ne payez rien sur cette base.');
-  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || '')))
-    sections.Annonce.push('Le titre ressemble à un jeu vidéo (nom du jeu + plateforme), pas à la console elle-même.');
-  const nonVerifie = [];
-  let score = 0, alerte = false;
-  if (estHS({ titre: a.titre, description, etat: a.etat || page.etat }).hs) { alerte = true; score -= 5; }
-  if (estEchangeRecherche(a.titre, description)) { alerte = true; score -= 5; }
-  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || ''))) { alerte = true; score -= 4; }
-  const fmt = (n) => n == null ? '?' : Number(n).toLocaleString('fr-FR',
-    { maximumFractionDigits: n % 1 ? 2 : 0 }) + ' €';
-  // Prix vs habituel / moins cher
-  const prix = a.prix ?? page.prix ?? null;
-  const comparables = (contexte.annonces || [])
-    .filter(x => x && x.prix > 0 && !x.hs && !x.statutAchat)
-    .map(x => x.prix).sort((x, y) => x - y);
-  const medianeComp = comparables.length >= 4
-    ? comparables[Math.floor(comparables.length / 2)] : null;
-  const habituel = contexte.prixHabituel ?? a.prixHabituel ?? medianeComp;
-  const moinsCher = contexte.prixLeMoinsCher
-    ?? (comparables.length ? comparables[0] : null);
-  if (prix != null && habituel) {
-    const ecart = Math.round((habituel - prix) / habituel * 100);
-    if (contexte.mefianceSous != null && prix < contexte.mefianceSous) {
-      alerte = true; score -= 4;
-      sections.Prix.push(`${fmt(prix)}, sous le seuil de méfiance (${fmt(contexte.mefianceSous)}) pour un prix habituel de ${fmt(habituel)} : prix anormalement bas : vérifiez tout avant de payer.`);
-    } else if (ecart >= 20) { score += 3;
-      sections.Prix.push(`${fmt(prix)}, soit ${ecart} % sous le prix habituel (${fmt(habituel)}) : réelle bonne affaire si l’état est conforme.`);
-    } else if (ecart >= 5) { score += 2;
-      sections.Prix.push(`${fmt(prix)}, ${ecart} % sous le prix habituel (${fmt(habituel)}).`);
-    } else if (ecart >= -10) { score += 1;
-      sections.Prix.push(`${fmt(prix)}, dans les prix habituels (${fmt(habituel)}).`);
-    } else { score -= 2;
-      sections.Prix.push(`${fmt(prix)}, ${-ecart} % au-dessus du prix habituel (${fmt(habituel)}) : prix élevé : négociez ou renoncez à cet achat.`);
-    }
-    if (moinsCher != null && prix <= moinsCher) sections.Prix.push('C’est l’annonce la moins chère parmi celles du modèle exact trouvées.');
-    else if (moinsCher != null) sections.Prix.push(`Le prix le plus bas trouvé est de ${fmt(moinsCher)}.`);
-  } else nonVerifie.push('prix habituel (annonces comparables insuffisantes)');
-  // Photos
-  if (!photos.length) { score -= 2; alerte = true;
-    sections.Photos.push('Aucune photo lisible : impossible d’évaluer l’état ; demandez des photos réelles avant toute décision.');
-  } else {
-    if (formePhoto.statut === 'contradiction') { alerte = true; score -= 3;
-      sections.Photos.push('' + formePhoto.raison + ' : la photo ne semble pas correspondre au produit annoncé : prudence.');
-    } else if (formePhoto.statut === 'forme-suspecte') { alerte = true; score -= 2;
-      sections.Photos.push('' + formePhoto.raison + ' : vérifiez que la photo montre bien le produit annoncé, pas un téléphone ou une boîte de jeu.');
-    } else if (formePhoto.statut === 'coherent') { score += 1;
-      sections.Photos.push(formePhoto.raison + ' : cohérent avec le titre (forme et type uniquement ; modèle exact non lisible sur la photo).');
-    } else nonVerifie.push('forme du produit sur la photo (' + formePhoto.raison + ')');
-    sections.Photos.push(`${photos.length} photo${photos.length > 1 ? 's' : ''} dans l’annonce, ${analysePhotos.lisibles} examinée${analysePhotos.lisibles > 1 ? 's' : ''} sur l’appareil (netteté, lumière, doublons).`);
-    if (photos.length >= 4) { score += 1; sections.Photos.push('Plusieurs photos : élément positif, le vendeur montre l’objet sous plusieurs angles.'); }
-    if (photos.length === 1) { score -= 1; sections.Photos.push('Une seule photo : demandez les autres faces, l’écran allumé et les défauts en gros plan.'); }
-    if (analysePhotos.floues) { score -= 1; sections.Photos.push(`${analysePhotos.floues} photo(s) floue(s) ou très lisse(s) : l’état réel peut être masqué.`); }
-    if (analysePhotos.sombres) sections.Photos.push(`${analysePhotos.sombres} photo(s) sombre(s) : défauts difficiles à voir.`);
-    if (analysePhotos.petites) sections.Photos.push(`${analysePhotos.petites} photo(s) en basse résolution : agrandissement impossible sur les détails.`);
-    if (analysePhotos.doublons) { score -= 1; sections.Photos.push('Photos en double dans l’annonce.'); }
-    if (!analysePhotos.lisibles) nonVerifie.push('photos (site qui bloque leur lecture) : à vérifier visuellement');
-    else nonVerifie.push('défauts fins sur les photos (rayures, usure) : mesurés uniquement en netteté et lumière, à confirmer visuellement en agrandissant les photos');
-  }
-  // Cohérence titre / description / état
-  const motsTitre = tokensTitre(a.titre).filter(w => w.length >= 3 || /\d/.test(w));
-  if (description) {
-    const equivalents = { playstation: ['playstation','ps5','ps4','ps3'], ps5: ['ps5','playstation 5'], ps4: ['ps4','playstation 4'] };
-    const presents = motsTitre.filter(w => descSans.includes(w)
-      || (equivalents[w] || []).some(e => descSans.includes(e)));
-    if (motsTitre.length && presents.length / motsTitre.length < 0.35) {
-      score -= 2; alerte = true;
-      sections.Description.push('La description ne concerne presque pas le produit du titre : copie ou annonce trompeuse possible.');
-    }
-    if (description.length < 60) { score -= 1;
-      sections.Description.push(`Description très courte (${description.length} caractères) : état, défauts et accessoires non précisés : posez vos questions avant de vous déplacer.`);
-    } else if (description.length > 300) { score += 1;
-      sections.Description.push('Description détaillée : le vendeur prend le temps d’expliquer, ce qui est un élément positif.');
-    }
-    const defautBrut = descSans.match(DEFAUTS_MENTIONNES);
-    const defaut = defautBrut && !/(aucun|pas de|sans aucun|zero) [^.,;]{0,20}$/.test(descSans.slice(0, defautBrut.index))
-      ? defautBrut : null;
-    if (defaut) {
-      const etatAnnonce = sansAccents(a.etat || page.etat || '');
-      if (/(comme neuf|parfait|excellent|tres bon)/.test(etatAnnonce + ' ' + descSans.slice(0, 120))) {
-        score -= 2;
-        sections.Description.push(`État annoncé excellent, mais la description mentionne « ${defaut[0]} » : contradiction à éclaircir avec le vendeur.`);
-      } else sections.Description.push(`Défaut signalé dans la description : « ${defaut[0]} ». Vérifiez que le prix en tient compte.`);
-    }
-    for (const [re, libelle] of SIGNAUX_ARNAQUE) {
-      if (re.test(descSans)) { alerte = true; score -= 4;
-        sections.Description.push(`Signal de fraude possible : ${libelle}. Utilisez uniquement le paiement sécurisé de la plateforme.`);
-      }
-    }
-    if (/facture|garantie|boite d origine|accessoires (complets|inclus)/.test(descSans)) {
-      score += 1; sections.Description.push('Facture, garantie ou accessoires complets mentionnés : demandez à les voir.');
-    }
-  } else nonVerifie.push('description (non lisible sur la page)');
-  // Vendeur
-  const infosVendeur = [];
-  if (vendeur.nom) infosVendeur.push(`« ${vendeur.nom} »`);
-  if (vendeur.type) infosVendeur.push(vendeur.type);
-  if (vendeur.membreDepuis) infosVendeur.push(`membre depuis ${vendeur.membreDepuis}`);
-  if (vendeur.note != null) infosVendeur.push(`note ${String(vendeur.note).replace('.', ',')}/5${vendeur.nbAvis != null ? ` (${vendeur.nbAvis} avis)` : ''}`);
-  if (vendeur.nbAnnonces != null) infosVendeur.push(`${vendeur.nbAnnonces} annonce(s)`);
-  if (infosVendeur.length) {
-    sections.Vendeur.push('Profil lu sur la page : ' + infosVendeur.join(', ') + '.');
-    if (vendeur.note != null && vendeur.nbAvis >= 5 && vendeur.note >= 4.5) { score += 2;
-      sections.Vendeur.push('Vendeur bien noté avec plusieurs avis : élément rassurant.'); }
-    if (vendeur.note != null && vendeur.note < 3.5 && vendeur.nbAvis >= 3) { score -= 2; alerte = true;
-      sections.Vendeur.push('Note du vendeur basse : lisez les avis négatifs avant de conclure.'); }
-    const recent = String(vendeur.membreDepuis || '').match(/^(\d+)\s*(jours?|mois)$/);
-    if (recent && (recent[2].startsWith('jour') && Number(recent[1]) <= 30
-        || recent[2] === 'mois' && Number(recent[1]) <= 1)) { score -= 1;
-      sections.Vendeur.push('Compte vendeur très récent : prudence, vérifiez l’objet en personne et utilisez le paiement sécurisé.'); }
-    if (vendeur.nbAnnonces != null && vendeur.nbAnnonces > 100 && vendeur.type !== 'professionnel')
-      sections.Vendeur.push('Nombreuses annonces pour un particulier : probablement un revendeur ; négociez comme avec un professionnel.');
-  } else nonVerifie.push('profil du vendeur (ancienneté et avis non lisibles sur la page)');
-  // Annonce : date, lieu, livraison, statut, doublons
-  const statut = a.statutAchat || page.statutAchat;
-  if (statut) { alerte = statut !== 'vendu' ? alerte : true; score -= 3;
-    sections.Annonce.push(`Statut sur la plateforme : ${LIBELLES_STATUT_ACHAT[statut] || statut}. ${statut === 'vendu' ? 'Article déjà vendu.' : 'Un autre acheteur est en cours d’achat : décidez rapidement, sans payer hors plateforme.'}`);
-  }
-  const publie = a.publieLe || page.publieLe;
-  if (publie) sections.Annonce.push(`Publiée : ${String(publie).slice(0, 40)}.`);
-  else nonVerifie.push('date de publication');
-  const lieu = a.lieu || page.lieu;
-  if 
+  if (hsAnnonce.hs) sections.Description.push(`Hors service / pour pièces (« ${hsAnnonce.motif} ») :

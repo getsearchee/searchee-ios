@@ -1,4 +1,20 @@
-otifications',r.sonNotif)}
+re (séparées par des virgules)',r.plateformesExclues,'maxlength="160"')}
+    </section>
+    <section class="section-reglages"><h3>Mes tailles</h3>
+      <p class="aide">Choisissez vos tailles : sur les recherches de vêtements et de chaussures, Searchee n’affichera que ces tailles. Les annonces qui ne précisent pas la taille resteront affichées, avec la mention « taille non précisée ». Sans choix, toutes les tailles s’affichent.</p>
+      <p class="champ-reglage"><span>Taille de vêtements</span></p>
+      <div class="tailles-choix" role="group" aria-label="Tailles de vêtements préférées">
+        ${['XS','S','M','L','XL','XXL','36','38','40','42','44','46'].map(v =>
+          `<label class="taille-chip"><input type="checkbox" name="taillesPreferees" value="${v}"${(r.taillesPreferees||[]).includes(v) ? ' checked' : ''}><span>${v}</span></label>`).join('')}
+      </div>
+      <p class="champ-reglage"><span>Pointure de chaussures</span></p>
+      <div class="tailles-choix" role="group" aria-label="Pointures préférées">
+        ${['36','37','38','39','40','41','42','42,5','43','44','44,5','45','46','47'].map(v =>
+          `<label class="taille-chip"><input type="checkbox" name="pointuresPreferees" value="${v}"${(r.pointuresPreferees||[]).includes(v) ? ' checked' : ''}><span>${v}</span></label>`).join('')}
+      </div>
+    </section>
+    <section class="section-reglages"><h3>Notifications</h3>
+      ${interrupteur('sonNotif','Son des notifications',r.sonNotif)}
       ${interrupteur('vibrationNotif','Vibration des notifications',r.vibrationNotif)}
       <div class="duo-reglages">
       <label class="champ-reglage"><span>Heures calmes, début</span><input name="heuresCalmesDebut" type="time" value="${esc(r.heuresCalmesDebut||'')}"></label>
@@ -1218,6 +1234,8 @@ otifications',r.sonNotif)}
         actuel.prixMaxDefaut = String(data.get('prixMaxDefaut') || '');
         actuel.etatMin = String(data.get('etatMin') || '');
         actuel.plateformesExclues = String(data.get('plateformesExclues') || '').slice(0,160);
+        actuel.taillesPreferees = data.getAll('taillesPreferees').map(String).slice(0, 20);
+        actuel.pointuresPreferees = data.getAll('pointuresPreferees').map(String).slice(0, 20);
         actuel.sonNotif = data.get('sonNotif') === 'on';
         actuel.vibrationNotif = data.get('vibrationNotif') === 'on';
         actuel.heuresCalmesDebut = String(data.get('heuresCalmesDebut') || '');
@@ -1280,24 +1298,4 @@ otifications',r.sonNotif)}
     engrenage.className = 'btn-parametres';
     engrenage.setAttribute('aria-label', t('parametres'));
     engrenage.title = t('parametres');
-    engrenage.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
-    document.body.appendChild(engrenage);
-    }
-    // Première ouverture (app + extension) : configuration de base,
-    // toujours skippable, modifiable ensuite dans les paramètres.
-    const r0 = reglages();
-    const demandeConfig = new URLSearchParams(location.search).get('config') === '1';
-    const adminLibre = window.SearcheePlus?.adminActif?.() === true;
-    if (estPopup()) {
-      if (!adminLibre && (!r0.configure || (r0.configVersion || 0) < 4 || !r0.email))
-        setTimeout(ouvrirConfigOnglet, 350);
-    } else if ((demandeConfig || (!adminLibre && (!r0.configure
-        || (r0.configVersion || 0) < 4 || !r0.email)))
-        && /(index\.html|\/)$/.test(location.pathname))
-      setTimeout(() => ouvrirPanneau(true), 350);
-    else {
-      let aVoir = false;
-      try { aVoir = localStorage.getItem('searchee-tutoriel-vu') !== '1'
-        && (localStorage.getItem('searchee-tutoriel-a-voir') === '1'
-          || r0.configure); } catch {}
-  
+    engrenage.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8

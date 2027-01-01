@@ -206,7 +206,10 @@
     plateformesExclues: '', sonNotif: true, vibrationNotif: true,
     heuresCalmesDebut: '', heuresCalmesFin: '', affichage: 'grille',
     taillePhotos: 'normale', texteGrand: false, contrasteRenforce: false,
-    animationsReduites: false, boutonsGrands: false, lectureSimplifiee: false };
+    animationsReduites: false, boutonsGrands: false, lectureSimplifiee: false,
+    // 4.9.23 : tailles préférées (vêtements / chaussures), appliquées
+    // par défaut sur ces recherches ; vide = toutes les tailles.
+    taillesPreferees: [], pointuresPreferees: [] };
   function reglages() {
     try {
       return { ...DEFAUTS,
@@ -407,7 +410,4 @@
       ${champSelect('modeRemise','Livraison ou main propre',`<option value="les-deux"${r.modeRemise==='les-deux'?' selected':''}>Les deux</option><option value="livraison"${r.modeRemise==='livraison'?' selected':''}>Livraison seulement</option><option value="main-propre"${r.modeRemise==='main-propre'?' selected':''}>Main propre seulement</option>`)}
       <div class="duo-reglages">${champNombre('prixMaxDefaut','Prix max par défaut (€)',r.prixMaxDefaut,'min="0" inputmode="numeric"')}
       ${champSelect('etatMin','État minimum',`<option value=""${!r.etatMin?' selected':''}>Tous les états</option><option value="bon"${r.etatMin==='bon'?' selected':''}>Bon état et mieux</option><option value="tres-bon"${r.etatMin==='tres-bon'?' selected':''}>Très bon état et mieux</option><option value="comme-neuf"${r.etatMin==='comme-neuf'?' selected':''}>Comme neuf / neuf</option>`)}</div>
-      ${champTexte('plateformesExclues','Plateformes à exclure (séparées par des virgules)',r.plateformesExclues,'maxlength="160"')}
-    </section>
-    <section class="section-reglages"><h3>Notifications</h3>
-      ${interrupteur('sonNotif','Son des n
+      ${champTexte('plateformesExclues','Plateformes à exclu

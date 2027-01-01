@@ -1,4 +1,24 @@
-    if (aVoir) tutorielApresConfig();
+" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>';
+    document.body.appendChild(engrenage);
+    }
+    // Première ouverture (app + extension) : configuration de base,
+    // toujours skippable, modifiable ensuite dans les paramètres.
+    const r0 = reglages();
+    const demandeConfig = new URLSearchParams(location.search).get('config') === '1';
+    const adminLibre = window.SearcheePlus?.adminActif?.() === true;
+    if (estPopup()) {
+      if (!adminLibre && (!r0.configure || (r0.configVersion || 0) < 4 || !r0.email))
+        setTimeout(ouvrirConfigOnglet, 350);
+    } else if ((demandeConfig || (!adminLibre && (!r0.configure
+        || (r0.configVersion || 0) < 4 || !r0.email)))
+        && /(index\.html|\/)$/.test(location.pathname))
+      setTimeout(() => ouvrirPanneau(true), 350);
+    else {
+      let aVoir = false;
+      try { aVoir = localStorage.getItem('searchee-tutoriel-vu') !== '1'
+        && (localStorage.getItem('searchee-tutoriel-a-voir') === '1'
+          || r0.configure); } catch {}
+      if (aVoir) tutorielApresConfig();
     }
   }
   if (document.readyState === 'loading')

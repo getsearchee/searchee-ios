@@ -1321,6 +1321,24 @@ const COULEURS_FILTRE = [
 ];
 const MATIERES_FILTRE = ['cuir','velours','tissu','lin','coton','laine','bois massif','bois','chene','noyer','erable','metal','verre','marbre','rotin','cannage','plastique','ceramique'];
 const MARQUES_FILTRE = ['Sony','Microsoft','Nintendo','Apple','Samsung','Soundcore','Anker','Logitech','SteelSeries','Razer','Bose','JBL','Dyson','Philips','HP','Canon','Epson','Brother','Lexmark','Lenovo','Asus','Dell','Xiaomi','Garmin','Ikea','Peugeot','Renault','Citroen','Volkswagen','Toyota'];
+
+// --- 4.9.23 : gestion de la taille (vêtements et chaussures) ---
+// Thomas : les sneakers/vêtements sans taille, ce n'est pas mis au
+// point. On détecte la catégorie aussi sur les modèles connus
+// (« Nike Dunk », « Jordan 1 », « Samba »…) et les articles courants,
+// on extrait la taille seulement quand l'annonce la dit vraiment
+// (jamais inventée), et le filtre taille/pointure est toujours
+// proposé pour ces recherches, même avec peu de valeurs connues.
+const RE_CHAUSSURES = /\b(chaussures?|baskets?|sneakers?|bottes?|bottines?|sandales?|mocassins?|escarpins?|talons?|derbies|richelieus?|pointure|nike dunk|dunk low|dunk high|air force|air jordan|jordan \d|new balance (530|550|574|9060|2002|990)|adidas (samba|gazelle|campus|superstar|stan smith|ultraboost)|samba og|converse|vans (old skool|authentic|sk8)|puma (suede|rs x|palermo)|asics gel|salomon xt|hoka (clifton|bondi)|on cloud|reebok (club c|classic leather)|dr martens|timberland (boots?|bottes?))\b/;
+const RE_VETEMENT = /\b(vetements?|robes?|pantalons?|vestes?|manteaux?|jeans?|t shirts?|tee shirts?|pulls?|sweats?|hoodies?|jupes?|chemises?|shorts?|maillots?|doudounes?|blousons?|costumes?|tailleurs?|leggings?|polos?|gilets?|cardigans?|parkas?|trenchs?|combinaisons?|pyjamas?|soutien gorge|gants?|bonnets?|echarpes?|ceintures?|chaussettes?|sous vetements?|lingerie|smoking|impermeables?|coupe vent|survetements?|jogging|bermudas?|corsaires?|tuniques?|debardeurs?|crop top|body)\b/;
+function categorieTaille(q = '') {
+  const qs = ' ' + sansAccents(q).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  if (RE_CHAUSSURES.test(qs)) return 'pointure';
+  if (RE_VETEMENT.test(qs)) return 'taille';
+  return null;
+}
+const POINTURES_STANDARD = ['36','37','38','39','40','41','42','42,5','43','44','44,5','45','46','47'];
+const TAILLES_STANDARD = ['XS','S','M','L','XL','XXL','36','38','40','42','44','46'];
 function titreSans(a){ return ' ' + sansAccents([a.titre,a.etat,a.lieu].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g,' ') + ' '; }
 function extraireAttributs(a, q=''){
   const t = titreSans(a), qs = sansAccents(q), at = {};
@@ -1350,14 +1368,45 @@ function extraireAttributs(a, q=''){
     for (const m of t.matchAll(/\b(\d{2,3})\s*x\s*(\d{2,3})\b(?!\s*cm)/g))
       if (+m[1] >= 50 && +m[2] >= 50) ajout('dimensions', m[1]+' × '+m[2]+' cm');
   for (const m of t.matchAll(/\b([1-6])\s*places?\b/g)) ajout('places', m[1]+' places');
-  if (/(chaussure|basket|sneaker)/.test(qs)) {
-    for (const m of t.matchAll(/\b(?:pointure|taille|eu)\s*(3[5-9]|4[0-9]|5[0-2])(?:[.,](5))?\b/g))
+  const catTaille = categorieTaille(q);
+  if (catTaille === 'pointure') {
+    for (const m of t.matchAll(/\b(?:pointure|taille|eu|fr)\s*(3[5-9]|4[0-9]|5[0-2])(?:[.,](5))?\b/g))
       ajout('pointure', m[1]+(m[2]?',5':''));
-    const fin = t.trim().match(/\b(3[5-9]|4[0-9]|5[0-2])(?:[.,](5))?$/);
-    if (fin) ajout('pointure', fin[1]+(fin[2]?',5':''));
+    // Plage ou double pointure annoncée (« 40 41 », « 42/43 » devenu
+    // « 42 43 » après normalisation) : les deux sont proposées.
+    for (const m of t.matchAll(/\b(3[6-9]|4[0-9]|5[0-2])\s+(3[6-9]|4[0-9]|5[0-2])\b/g))
+      if (Math.abs(+m[1] - +m[2]) <= 2) { ajout('pointure', m[1]); ajout('pointure', m[2]); }
+    // Pointure seule en fin de titre (« Nike Dunk Low Panda 42 »,
+    // « Samba 42 5 » pour 42,5) : très fréquent sur Vinted/Leboncoin.
+    const fin = t.trim().match(/\b(3[5-9]|4[0-9]|5[0-2])(?:\s(5))?$/);
+    if (fin && !at.pointure) ajout('pointure', fin[1]+(fin[2]?',5':''));
+    // Pointure seule juste avant un mot d'état (« Dunk 42 neuf »).
+    if (!at.pointure) {
+      const avant = t.match(/\b(3[6-9]|4[0-9]|5[0-2])\s+(neuf|neuve|neuves|occasion|tres bon etat|bon etat|comme neuf)\b/);
+      if (avant) ajout('pointure', avant[1]);
+    }
   }
-  if (/(vetement|robe|pantalon|veste|manteau|jean|t shirt|pull|sweat|jupe)/.test(qs)) {
-    for (const m of t.matchAll(/\btaille\s*(xs|s|m|l|xl|xxl|3[4-9]|4[0-8])\b/g)) ajout('taille', m[1].toUpperCase());
+  if (catTaille === 'taille') {
+    for (const m of t.matchAll(/\btaille\s*(xxs|xs|s|m|l|xl|xxl|xxxl|3[4-9]|4[0-9]|5[0-6])\b/g))
+      ajout('taille', m[1].toUpperCase());
+    // « T.38 », « T38 » devenu « t 38 ».
+    for (const m of t.matchAll(/\bt\s(3[4-9]|4[0-9]|5[0-6])\b/g)) ajout('taille', m[1]);
+    // Jean : W32 L32 / 32/32 devenu « w32 l32 » ou « 32 32 ».
+    for (const m of t.matchAll(/\bw\s?(2[4-9]|3[0-9]|4[0-4])\b/g)) ajout('taille', 'W' + m[1]);
+    // Taille lettre seule en fin de titre ou avant l'état
+    // (« Pull Nike M », « Robe Zara S neuf »).
+    const finL = t.trim().match(/\b(xxs|xs|s|m|l|xl|xxl|xxxl)$/);
+    if (finL && !at.taille) ajout('taille', finL[1].toUpperCase());
+    if (!at.taille) {
+      const avantL = t.match(/\b(xxs|xs|xl|xxl|xxxl)\s+(neuf|neuve|occasion|tres bon etat|bon etat|comme neuf)\b/);
+      if (avantL) ajout('taille', avantL[1].toUpperCase());
+    }
+    // Taille nombre seule en fin de titre (« Robe Zara 38 »), hors jean
+    // déjà en W : seulement si aucune taille lettre/W trouvée.
+    if (!at.taille) {
+      const finN = t.trim().match(/\b(3[4-9]|4[0-9]|5[0-6])$/);
+      if (finN) ajout('taille', finN[1]);
+    }
   }
   const vehicule = /(voiture|peugeot|renault|citroen|volkswagen|toyota|moto|bateau|voilier|scooter|velo electrique|trottinette)/.test(qs)
     || ['AutoScout24','La Centrale'].includes(a.plateforme);
@@ -1378,8 +1427,9 @@ const LIBELLES_FILTRES = { couleur:'Couleur', stockage:'Stockage', ecran:'Taille
 function filtresIntelligents(annonces, q='', mode='occasion'){
   const qs = sansAccents(q);
   const permis = (id) => {
-    if (id==='pointure') return /(chaussure|basket|sneaker|botte|sandale)/.test(qs);
-    if (id==='taille') return /(vetement|robe|pantalon|veste|manteau|jean|pull|sweat|jupe|chemise|casque|gant|bague|selle|ski|surf)/.test(qs);
+    if (id==='pointure') return categorieTaille(q) === 'pointure';
+    if (id==='taille') return categorieTaille(q) === 'taille'
+      || /(casque|bague|selle|ski|surf)/.test(qs);
     if (id==='places') return /(canape|sofa|tente|siege|voiture|table)/.test(qs);
     if (id==='dimensions') return /(canape|sofa|table|bureau|armoire|buffet|commode|lit|matelas|tapis|aquarium|surf|ski|voilier|bateau|piano|chaise|fauteuil|lampe|miroir)/.test(qs);
     if (id==='matiere') return /(canape|sofa|fauteuil|chaise|table|meuble|buffet|commode|armoire|bureau|veste|manteau|sac|bague|bijou|selle|robe|tapis|chaussure)/.test(qs);
@@ -1394,31 +1444,45 @@ function filtresIntelligents(annonces, q='', mode='occasion'){
   const ordre0 = mode==='neuf'
     ? ['marchand','pays','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','technologie','marque','carburant','annee']
     : ['plateforme','couleur','stockage','ecran','edition','capacite','batterie','matiere','dimensions','places','pointure','taille','carburant','annee','technologie','marque'];
-  const ordre = ordre0.filter(permis);
+  let ordre = ordre0.filter(permis);
+  // 4.9.23 : la taille/pointure passe en premier quand elle concerne
+  // la recherche, c'est le critère qui décide pour ces produits.
+  const catTailleF = categorieTaille(q);
+  if (catTailleF) ordre = [catTailleF, ...ordre.filter(id => id !== catTailleF)];
   const out = [];
   for (const id of ordre){
     const compte = new Map();
     for (const a of annonces) for (const v of (a.attributs?.[id] || [])) compte.set(v, (compte.get(v)||0)+1);
     // Présent seulement si les résultats offrent un vrai choix.
-    if (compte.size < 2) continue;
+    // Exception taille/pointure : toujours proposé pour ces
+    // recherches, avec les tailles courantes même à 0 annonce
+    // précise (les annonces sans taille restent affichées).
+    const estTaille = id === catTailleF;
+    if (compte.size < 2 && !estTaille) continue;
+    if (estTaille)
+      for (const v of (id === 'pointure' ? POINTURES_STANDARD : TAILLES_STANDARD))
+        if (!compte.has(v)) compte.set(v, 0);
     if (id==='marque' && identiteRecherche(q).precise) continue;
     if (id==='edition' && [...compte.values()].filter(n=>n>=2).length < 1) continue;
     let valeurs = [...compte.entries()].map(([valeur,nb])=>({valeur,nb}));
     // 4.3.9 : pas de mur de valeurs uniques quand il y a beaucoup
     // de résultats (filtre illisible, choix sans intérêt).
-    if (annonces.length >= 20 && valeurs.length > 6)
+    if (annonces.length >= 20 && valeurs.length > 6 && !estTaille)
       valeurs = valeurs.filter(v => v.nb >= 2);
     if (valeurs.length < 2) continue;
     const NUMERIQUES = ['stockage','ecran','capacite','batterie','annee','pointure','places','dimensions'];
     const nombreDe = (v) => { const n = String(v).match(/[\d]+(?:[.,]\d+)?/);
       let x = n ? parseFloat(n[0].replace(',','.')) : 0;
       if (/\bTo\b/.test(v)) x *= 1000; if (/\bL\b/.test(v)) x *= 1000; return x; };
+    const RANG_TAILLE = { XXS:0, XS:1, S:2, M:3, L:4, XL:5, XXL:6, XXXL:7 };
     valeurs = valeurs
-      .sort((x,y)=> NUMERIQUES.includes(id)
+      .sort((x,y)=> id === 'taille'
+        ? ((RANG_TAILLE[x.valeur] ?? 10 + nombreDe(x.valeur)) - (RANG_TAILLE[y.valeur] ?? 10 + nombreDe(y.valeur)))
+        : NUMERIQUES.includes(id)
         ? nombreDe(x.valeur)-nombreDe(y.valeur) || y.nb-x.nb
         : y.nb-x.nb || String(x.valeur).localeCompare(String(y.valeur),'fr',{numeric:true}))
-      .slice(0, ['plateforme','marchand','pays'].includes(id) ? 80 : 14); // Site/Marchand/Pays : jamais tronqués
-    if (valeurs.reduce((n,v)=>n+v.nb,0) >= 2) out.push({ id, label: LIBELLES_FILTRES[id], valeurs, nbTotal: annonces.length });
+      .slice(0, ['plateforme','marchand','pays'].includes(id) ? 80 : estTaille ? 24 : 14); // Site/Marchand/Pays : jamais tronqués
+    if (estTaille || valeurs.reduce((n,v)=>n+v.nb,0) >= 2) out.push({ id, label: LIBELLES_FILTRES[id], valeurs, nbTotal: annonces.length });
   }
   return out.slice(0,10);
 }
@@ -1429,45 +1493,4 @@ function etatElectronique(qSans){
   const tres = (r)=>({niveau:'tres-vieux', texte:'Très vieux / obsolète : '+r});
   const date = (r)=>({niveau:'commence-dater', texte:'Commence à dater : '+r});
   const bien = (r)=>({niveau:'encore-bien', texte:'Encore bien aujourd’hui : '+r});
-  if (/\b(ps1|ps2|ps3|playstation [123]|xbox 360|wii|game ?boy|ps vita|nintendo ds|3ds)\b/.test(qSans))
-    return tres('génération remplacée depuis longtemps : les jeux et services récents ne sont plus pris en charge. À réserver au rétro, et non comme machine principale.');
-  if (/\b(ps4|playstation 4|xbox one)\b/.test(qSans))
-    return date('la PS5 et les Xbox Series ont pris la relève ; les nouveautés y arrivent en priorité. Elle reste très adaptée pour accéder à un large catalogue à prix réduit.');
-  if (/\b(ps5|playstation 5|xbox series|switch 2)\b/.test(qSans))
-    return bien('génération actuelle ou récente : les jeux et services actuels sont conçus pour elle.');
-  if (/switch (lite|oled)?\b/.test(qSans) && /nintendo|switch/.test(qSans))
-    return date('la Switch 2 est disponible : la première Switch conserve un catalogue très important, mais les nouveautés migreront progressivement.');
-  const iphone = qSans.match(/iphone\s*(\d{1,2})\b/);
-  if (iphone){ const n=+iphone[1];
-    if (n<=10) return tres('plusieurs générations de retard : écran, photo et batterie sont nettement en retrait par rapport aux modèles actuels, et les applications finissent par ne plus être prises en charge.');
-    if (n<=13) return date('des modèles plus récents ont pris la relève ; photo et batterie sont en retrait. Il reste utilisable au quotidien si la batterie est en bon état.');
-    return bien('modèle récent, encore largement adapté à un usage quotidien.');
-  }
-  const galaxy = qSans.match(/galaxy s(\d{1,2})\b/);
-  if (galaxy){ const n=+galaxy[1];
-    if (n<=10) return tres('plusieurs générations de retard : mises à jour et photo sont nettement en retrait par rapport aux modèles actuels.');
-    if (n<=21) return date('des modèles plus récents ont pris la relève. Il reste utilisable si la batterie et l’écran sont en bon état.');
-    return bien('modèle récent, encore largement adapté.');
-  }
-  if (/\b(airpods (1|2)|airpods premiere|airpods deuxieme)\b/.test(qSans))
-    return tres('la batterie des écouteurs est souvent usée à cet âge, et les modèles plus récents sont nettement supérieurs en son et en autonomie.');
-  if (/\b(soundcore p41i|soundcore|anker)\b/.test(qSans) && /\bp41i\b/.test(qSans))
-    return bien('modèle récent d’écouteurs sans fil, sans obsolescence : vérifiez l’autonomie annoncée et l’état du boîtier.');
-  if (/apex pro|g915|g pro x|blackwidow|huntsman/.test(qSans)) return bien('clavier gaming récent, sans obsolescence : la génération (Gen 3 pour l’Apex Pro TKL) et la disposition des touches comptent davantage que l’âge.');
-  const annee = qSans.match(/\b(20[0-2]\d)\b/);
-  if (annee && /(macbook|imac|iphone|ipad|pc portable|ordinateur)/.test(qSans)){ const y=+annee[1];
-    if (y<=2018) return tres('machine ancienne : les mises à jour, la batterie et la connectique finissent par limiter l’usage.');
-    if (y<=2021) return date('des modèles plus récents ont pris la relève ; batterie et performances sont en retrait.');
-    return bien('modèle récent, encore adapté.');
-  }
-  return null;
-}
-const DESCRIPTIONS_CONNUES = [
-  [/\bps4\b|playstation 4/, 'Console de salon Sony, très large catalogue de jeux à prix réduit en occasion. Vérifiez si la manette est incluse, ainsi que la capacité du disque et le bruit du ventilateur.'],
-  [/\bps5\b|playstation 5/, 'Console de salon Sony de génération actuelle, jeux récents et chargement rapide. Vérifiez s’il s’agit de la version avec lecteur de disque ou digitale, et si la manette est incluse.'],
-  [/xbox series s/, 'Console Microsoft compacte, pensée pour le dématérialisé et le Game Pass. Sans lecteur de disque : les jeux sont téléchargés.'],
-  [/xbox series x/, 'Console Microsoft la plus puissante de sa génération, avec lecteur de disque. Vérifiez la manette et la capacité de stockage.'],
-  [/switch lite/, 'Nintendo Switch portable uniquement, manettes intégrées. Idéale en voyage, mais sans jeu sur téléviseur.'],
-  [/switch oled/, 'Nintendo Switch avec un écran OLED de meilleure qualité, portable et sur téléviseur. Vérifiez les Joy-Con et le dock.'],
-  [/nintendo switch/, 'Console Nintendo portable et sur téléviseur, très large catalogue familial. Vérifiez les Joy-Con, le dock et l’état de l’écran.'],
-  [/apex pro tkl/, 'Clavier gaming SteelSeries Apex Pro TKL, format compact sans pavé numérique, switches magnétiques OmniPoint réglables. Vérifiez s’il s’agit de la Gen 3 ou de l’ancien modèle 2023, sans f
+  if (/\b(ps1|ps2|ps3|playstation [123]|xbox 3

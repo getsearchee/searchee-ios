@@ -1,4 +1,64 @@
-  const sansPosition = liste.filter((it) =>
+r.isFinite(Number(p.longitude))) return null;
+    if (Date.now() - Number(p.quand || 0) > 24 * 3600 * 1000) return null;
+    return { latitude: Number(p.latitude), longitude: Number(p.longitude),
+      precision: Number(p.precision) || null, quand: Number(p.quand) || 0 };
+  };
+  const garderPositionCarte = (latitude, longitude, precision) => {
+    try { localStorage.setItem('searchee-derniere-position', JSON.stringify(
+      { latitude, longitude, precision: precision || null, quand: Date.now() })); } catch {}
+  };
+  function centreConnuCarte(r, ville) {
+    if (r.latitude && r.longitude)
+      return { latitude: Number(r.latitude), longitude: Number(r.longitude) };
+    const cache = lire('searchee-carte-centre', null);
+    if (cache?.ville === ville && cache.latitude) return cache;
+    return ville ? null : dernierePositionCarte();
+  }
+  function cartePointsHtml(r, ville, rayon, liste) {
+    const centre = centreConnuCarte(r, ville);
+    if (!centre) return `<div class="carte-zone carte-sans-centre">
+      <p class="carte-etat">Écrivez votre ville ou touchez « Ma position » :
+      les points des magasins et vide-greniers apparaîtront ici.</p></div>`;
+    const cleVue = ville + '|' + rayon + '|' + centre.latitude.toFixed(3);
+    if (!vueCarte || vueCarte.cle !== cleVue) {
+      const zoom = rayon <= 5 ? 13 : rayon <= 15 ? 12 : rayon <= 40 ? 11
+        : rayon <= 100 ? 10 : 9;
+      vueCarte = { lat: centre.latitude, lon: centre.longitude, zoom, cle: cleVue };
+    }
+    const { zoom } = vueCarte;
+    const c = projCarte(vueCarte.lat, vueCarte.lon, zoom);
+    const gauche = c.x - 1.5, haut = c.y - 1; // vue : 3 tuiles x 2
+    let tuiles = '';
+    for (let ty = Math.floor(haut); ty < haut + 2; ty++)
+      for (let tx = Math.floor(gauche); tx < gauche + 3; tx++) {
+        const n = 2 ** zoom, x = ((tx % n) + n) % n;
+        if (ty < 0 || ty >= n) continue;
+        const sous = 'abcd'[(x + ty) % 4];
+        tuiles += `<img class="carte-tuile" alt="" draggable="false"
+          src="https://${sous}.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${ty}.png"
+          onerror="this.onerror=null;this.src='https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${x}'"
+          style="left:${(tx - gauche) / 3 * 100}%;top:${(ty - haut) / 2 * 100}%">`;
+      }
+    let points = '', poses = 0;
+    liste.forEach((it, i) => {
+      if (it.latitude == null || it.longitude == null) return;
+      const m = projCarte(Number(it.latitude), Number(it.longitude), zoom);
+      const px = (m.x - gauche) / 3 * 100, py = (m.y - haut) / 2 * 100;
+      if (px < -4 || px > 104 || py < -6 || py > 106) return;
+      poses++;
+      const genre = filtreCarte === 'favoris' ? 'favori'
+        : it.type === 'magasin' ? 'magasin' : 'vide-grenier';
+      points += `<button type="button" class="carte-point ${genre}"
+        data-carte-point="${i}" style="left:${px}%;top:${py}%"
+        title="${esc(it.titre)}" aria-label="Voir la fiche : ${esc(it.titre)}">
+        <span aria-hidden="true"></span></button>`;
+    });
+    const moi = projCarte(centre.latitude, centre.longitude, zoom);
+    const mx = (moi.x - gauche) / 3 * 100, my = (moi.y - haut) / 2 * 100;
+    const pointMoi = (mx >= 0 && mx <= 100 && my >= 0 && my <= 100)
+      ? `<span class="carte-point-moi" style="left:${mx}%;top:${my}%"
+          title="Vous" aria-hidden="true"></span>` : '';
+    const sansPosition = liste.filter((it) =>
       it.latitude == null || it.longitude == null).length;
     return `<div class="carte-zone carte-osm" data-carte-osm>
       <div class="carte-tuiles">${tuiles}</div>${pointMoi}${points}

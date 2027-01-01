@@ -301,6 +301,21 @@ function carte(a, etiquette, rang = 99) {
     `<span>${esc(a.lieu || 'Lieu non précisé')}</span>`,
     a.incluseAussi ? `<span>Incluse aussi : ${esc(a.incluseAussi)}</span>` : '',
     a.etat ? `<span>${esc(a.etat)}</span>` : '',
+    ...(() => {
+      // 4.9.23 : taille/pointure lue dans l'annonce, affichée telle
+      // quelle ; si un filtre taille ou les tailles préférées sont
+      // actifs et que l'annonce ne précise rien, on le dit sobrement.
+      const cat = window.SearcheeMoteur?.categorieTaille?.(dernier?.recherche || '');
+      if (!cat) return [];
+      const connues = a.attributs?.[cat] || [];
+      const lib = cat === 'pointure' ? 'Pointure' : 'Taille';
+      if (connues.length) return [`<span>${lib} ${esc(connues.join(' / '))}</span>`];
+      const r = window.SearcheeI18n?.reglages() || {};
+      const prefs = cat === 'pointure' ? r.pointuresPreferees : r.taillesPreferees;
+      const filtreActif = filtresDynamiques[cat] && filtresDynamiques[cat] !== '__toutes__';
+      return (filtreActif || (Array.isArray(prefs) && prefs.length))
+        ? [`<span>${lib} non précisée</span>`] : [];
+    })(),
     a.stock && a.stock !== 'Rupture de stock' ? `<span class="stock-neuf stock-${esc(a.stock === 'En stock' ? 'ok' : a.stock === 'Précommande' ? 'precommande' : 'limite')}">${esc(a.stock)}</span>` : '',
     a.neuf && a.pays && a.paysCode !== 'FR' ? `<span class="pays-neuf">${DRAPEAUX_PAYS[a.paysCode] || ''} ${esc(a.pays)}</span>` : '',
     a.fraisLivraison === 0 ? '<span>Livraison gratuite</span>'
@@ -757,7 +772,26 @@ function appliquerFiltres(liste) {
     .filter((a, i, arr) => arr.findIndex(x => x.url === a.url) === i)
     .filter(a => !prixMin || (a.prix != null && a.prix >= prixMin))
     .filter(a => !prixMax || (a.prix != null && a.prix <= prixMax))
-    .filter(a => Object.entries(filtresDynamiques).every(([id,v]) => !v || (a.attributs?.[id] || []).includes(v)))
+    .filter(a => Object.entries(filtresDynamiques).every(([id,v]) => {
+      if (!v || v === '__toutes__') return true;
+      const vals = a.attributs?.[id] || [];
+      // Taille/pointure : une autre taille connue est écartée, une
+      // taille non précisée reste affichée (et signalée sur la carte).
+      if (id === 'taille' || id === 'pointure')
+        return !vals.length || vals.includes(v);
+      return vals.includes(v);
+    }))
+    // 4.9.23 : tailles préférées des Paramètres, appliquées par
+    // défaut sur les recherches vêtements/chaussures, sauf si
+    // l'utilisateur choisit autre chose (ou « Toutes ») dans les filtres.
+    .filter(a => {
+      const cat = window.SearcheeMoteur?.categorieTaille?.(dernier?.recherche || '');
+      if (!cat || filtresDynamiques[cat]) return true;
+      const prefs = cat === 'pointure' ? reglages.pointuresPreferees : reglages.taillesPreferees;
+      if (!Array.isArray(prefs) || !prefs.length) return true;
+      const vals = a.attributs?.[cat] || [];
+      return !vals.length || vals.some(v => prefs.includes(v));
+    })
     .filter(a => !etat || etatNormalise(a.etat) === etat)
     .filter(a => !recence || (ageJours(a.publieLe) != null && ageJours(a.publieLe) <= recence))
     .filter(a => !livraison || a.livraison)
@@ -926,16 +960,28 @@ function afficherResultats() {
   // Filtres intelligents adaptés au produit, présents seulement si les
   // résultats offrent un vrai choix (couleur, stockage, pays…).
   const defsFiltres = data.filtresIntelligents || [];
-  const sig = (modeNeuf?'neuf|':'') + data.recherche + '|' + defsFiltres.map(d=>d.id+':'+d.valeurs.map(v=>v.valeur+'('+v.nb+')').join(',')).join('|');
+  const reglagesFiltres = window.SearcheeI18n?.reglages() || {};
+  const sig = (modeNeuf?'neuf|':'') + data.recherche + '|' + defsFiltres.map(d=>d.id+':'+d.valeurs.map(v=>v.valeur+'('+v.nb+')').join(',')).join('|')
+    + '|prefs:' + [...(reglagesFiltres.taillesPreferees||[]), ...(reglagesFiltres.pointuresPreferees||[])].join(',');
   if (sig !== signatureFiltres) {
     signatureFiltres = sig;
     for (const id of Object.keys(filtresDynamiques))
-      if (!defsFiltres.some(d=>d.id===id && d.valeurs.some(v=>v.valeur===filtresDynamiques[id]))) delete filtresDynamiques[id];
+      if (filtresDynamiques[id] !== '__toutes__'
+          && !defsFiltres.some(d=>d.id===id && d.valeurs.some(v=>v.valeur===filtresDynamiques[id]))) delete filtresDynamiques[id];
+    const catTailleUI = window.SearcheeMoteur?.categorieTaille?.(data.recherche || '');
+    const prefsUI = catTailleUI === 'pointure' ? reglagesFiltres.pointuresPreferees
+      : catTailleUI === 'taille' ? reglagesFiltres.taillesPreferees : null;
+    const notePrefs = (catTailleUI && Array.isArray(prefsUI) && prefsUI.length
+        && !filtresDynamiques[catTailleUI])
+      ? `<p class="aide">Vos ${catTailleUI === 'pointure' ? 'pointures' : 'tailles'} préférées (${esc(prefsUI.join(', '))}) sont appliquées. Les annonces sans ${catTailleUI === 'pointure' ? 'pointure' : 'taille'} précisée restent affichées. Modifiez-les dans les Paramètres, ou choisissez « Toutes » ci-dessus.</p>` : '';
     $('#filtres-intelligents').innerHTML = defsFiltres.map(d =>
       `<label>${esc(d.label)} <select data-filtre-dyn="${esc(d.id)}" aria-label="Filtrer par ${esc(d.label.toLowerCase())}">` +
-      `<option value="">Tout (${data.annonces.length})</option>` +
+      ((d.id === 'taille' || d.id === 'pointure')
+        ? `<option value="">${(d.id === catTailleUI && Array.isArray(prefsUI) && prefsUI.length) ? 'Mes tailles préférées' : 'Toutes'} (${data.annonces.length})</option>`
+          + `<option value="__toutes__"${filtresDynamiques[d.id]==='__toutes__'?' selected':''}>Toutes les tailles</option>`
+        : `<option value="">Tout (${data.annonces.length})</option>`) +
       d.valeurs.map(v=>`<option value="${esc(v.valeur)}"${filtresDynamiques[d.id]===v.valeur?' selected':''}>${esc(v.valeur)} (${v.nb})</option>`).join('') +
-      '</select></label>').join('');
+      '</select></label>').join('') + notePrefs;
     for (const sel of document.querySelectorAll('[data-filtre-dyn]'))
       sel.addEventListener('change', () => { filtresDynamiques[sel.dataset.filtreDyn] = sel.value; afficherResultats(); });
   }
@@ -1255,9 +1301,9 @@ function familleDepuisTextePhoto(t) {
   if (/matelas|chaise|fauteuil|canape|table basse|table a manger|table de|table ronde|table rectangulaire|bureau|commode|armoire|buffet|etagere|bibliotheque|vitrine|secretaire|banquette|tabouret|chevet|paravent|meuble|console d.entree|console en bois|console marbre|\blit\b|sommiers?|tete de lit|dressing|penderie|coiffeuse|guéridon|gueridon/.test(t)) return 'meuble';
   if (/machine a laver|lave-linge|lave linge|seche-linge|lave-vaisselle|refrigerateur|frigo|congelateur|\bfour\b|micro-ondes|micro ondes|aspirateur|cafetiere|machine a cafe|nespresso|bouilloire|grille-pain|robot cuisine|robot menager|plaque de cuisson|hotte|cave a vin|climatiseur|radiateur electrique|batterie de cuisine|airfryer|friteuse/.test(t)) return 'electromenager';
   if (/\bvelo\b|trottinette|draisienne/.test(t)) return 'velo';
-  if (/baskets?|sneakers?|chaussures?|bottes?|talons|mocassins|escarpins|sandales/.test(t)) return 'chaussures';
+  if (/baskets?|sneakers?|chaussures?|bottes?|talons|mocassins|escarpins|sandales|nike dunk|dunk low|air force|air jordan|jordan \d|adidas samba|samba|converse|new balance (530|550|574|9060)/.test(t)) return 'chaussures';
   if (/sac a main|sacoche|valise|maroquinerie|portefeuille/.test(t)) return 'sac';
-  if (/\brobe\b|manteau|\bjean\b|\bpull\b|veste|pantalon|chemise|\bjupe\b|\bshort\b|maillot|doudoune|parka|tailleur|costume|blouson|sweat|t-shirt|tee-shirt/.test(t)) return 'vetement';
+  if (/\brobe\b|manteau|\bjean\b|\bpull\b|veste|pantalon|chemise|\bjupe\b|\bshort\b|maillot|doudoune|parka|tailleur|costume|blouson|sweat|t-shirt|tee-shirt|hoodie|legging|polo|gilet|cardigan|trench|combinaison|pyjama|jogging|bermuda|tunique|debardeur/.test(t)) return 'vetement';
   if (/guitare|piano|violon|violoncelle|synthe|synthetiseur|\bampli\b|trompette|saxophone|clarinette|flute|ukulele|mandoline|accordeon/.test(t)) return 'instrument';
   if (/lego|playmobil|\bjouet\b|peluche|puzzle|console de jeu/.test(t)) return 'jouet';
   if (/\blivre\b|\bbd\b|bande dessinee|manga|\broman\b|encyclopedie|dictionnaire/.test(t)) return 'livre';
@@ -1454,7 +1500,7 @@ function questionPhoto(id) {
            etat('Usure visible', 0.75), etat('Taches ou trous', 0.45), saisPas()])];
         if (!/taille\s*(xs|s|m|l|xl|xxl|\d{2})\b/.test(n)) etapes.push(etape(
           'Quelle est sa taille ?',
-          ['XS', 'S', 'M', 'L', 'XL'].map((x) => variante('Taille ' + x, 'taille ' + x)).concat(saisPas())));
+          ['XS', 'S', 'M', 'L', 'XL', 'XXL'].map((x) => variante('Taille ' + x, 'taille ' + x)).concat(saisPas())));
         return etapes;
       }
       case 'chaussures': {
@@ -1462,7 +1508,7 @@ function questionPhoto(id) {
           [etat('Comme neuves', 1.1), etat('Bon état', 1),
            etat('Semelles usées', 0.65), etat('Abîmées', 0.45), saisPas()])];
         if (!/\b(3[6-9]|4[0-7])\b/.test(n)) etapes.push(etape('Quelle est la pointure ?',
-          ['38', '40', '42', '44', '46'].map((x) => variante('Pointure ' + x, x)).concat(saisPas())));
+          ['38', '40', '41', '42', '43', '44', '46'].map((x) => variante('Pointure ' + x, 'pointure ' + x)).concat(saisPas())));
         return etapes;
       }
       case 'sac':

@@ -302,3 +302,11 @@ textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 
 .banniere-serveur-jauge{flex:1 1 100%;height:.55rem;border-radius:999px;background:rgba(0,0,0,.25);overflow:hidden}
 .banniere-serveur-jauge-barre{height:100%;width:0;border-radius:999px;background:#111;transition:width .25s ease}
+
+/* 4.9.23 : choix des tailles préférées dans les Paramètres */
+.tailles-choix{display:flex;flex-wrap:wrap;gap:.45rem;margin:.35rem 0 .9rem}
+.taille-chip{cursor:pointer}
+.taille-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.taille-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:2.6rem;min-height:2.4rem;padding:.35rem .7rem;border:var(--filet);border-radius:999px;font-weight:600}
+.taille-chip input:checked+span{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.taille-chip input:focus-visible+span{box-shadow:0 0 0 3px rgb(var(--accent-rgb)/.35)}

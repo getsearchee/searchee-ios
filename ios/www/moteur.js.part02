@@ -1,4 +1,49 @@
-|estimation|transport|demenagement)\b/.test(qSans)
+t », « iPhone coque seule », « Switch disque de jeu
+  // uniquement », « service de réparation » après le produit.
+  const qContient = (mot) => new RegExp('\\b' + mot + '\\b').test(qSans);
+  if (cherche !== 'services' && !qContient('reparation')
+      && /\b(service de reparation|depannage a domicile|reparation a domicile|reparation express|prestation a domicile|service apres vente|atelier de reparation)\b/.test(t))
+    return 'services';
+  if (cherche !== 'jeux' && !qContient('jeu') && !qContient('societe') && !qContient('jogo') && !qContient('gra')
+      && (/^jeu\b/.test(tete) && !/^jeu de societe\b/.test(tete)
+        || /\b(jeu|disque de jeu|cartouche de jeu|jogo|gra)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
+        || /^(jogo para|gra na)\b/.test(tete)))
+    return 'jeux';
+  if (cherche !== 'pieces'
+      && /\b(notice|manuel|documentation|livret|emballage|boite|boitier|etui de charge|coque de charge|carton|packaging|estojo|dalle|moteur|ecouteur|carte mere|pieces detachees|cartouche|disque de jeu)\b[^,]{0,35}\b(uniquement|seule?|vide|only|empty|apenas|tylko|sans produit|sans appareil|sans ecouteurs)\b/.test(t)
+      && !/\b(avec|inclus|incluse|fourni|fournie)\b[^,]{0,25}\b(boite|notice|manuel)\b(?![^,]{0,20}\b(vide|uniquement)\b)/.test(t))
+    return 'pieces';
+  if (cherche !== 'accessoires'
+      && (/\b(coque|housse|accessoire|accessoires|chargeur|cable|adaptateur|capa|pokrowiec|sacoche|protection ecran|pochette|support)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
+        || /^pour\b[^:]{0,40}:\s*(housse|coque|chargeur|cable|etui|protection)\b/.test(tete))
+      && !qContient('coque') && !qContient('housse') && !qContient('chargeur'))
+    return 'accessoires';
+  if (cherche !== 'pieces'
+      && (/^(notice|manuel|mode d emploi|manual|anleitung|libretto|boite vide|boite seule|emballage vide|empty box|leerkarton|caja vacia|scatola vuota|boitier seul|etui seul|nur gehause|solo custodia|piece detachee|pieces detachees|pieces|ecran de remplacement|batterie de remplacement|carte mere|spare part|ersatzteil|repuesto|ricambio|un seul ecouteur|ecouteur droit|ecouteur gauche|right earbud|left earbud|nur rechter kopfhorer|auricular derecho solo|auricular izquierdo solo|auricular esquerdo|auricular direito|sluchawka|caixa vazia|puste pudelko|estojo|instrukcja|peca de reposicao|czesc zamienna|livret|documentation)\b/.test(tete)
+        || /\b(boite|boitier|etui)\b[^,]{0,40}\bsans (produit|ecouteurs|les ecouteurs)\b/.test(t)
+        || /\b(notice|manuel)\b[^,]{0,40}\b(seule?|uniquement|sans produit)\b/.test(t))
+      && qTete !== teteMot)
+    return 'pieces';
+  if (cherche !== 'accessoires' && qTete !== teteMot
+      && /^(coque|housse|etui|protection ecran|film de protection|support|case for|hulle fur|huelle fuer|funda para|custodia per|hoesje|capa para|etui para|pokrowiec|futeral|sacoche|range-cables|chargeur|cable|adaptateur|charger|ladegerat|cargador|caricatore|carregador|ladowarka|bloc chargeur|station de charge|pochette|protege)\b/.test(tete))
+    return 'accessoires';
+  if (cherche !== 'jeux' && /^(jeu pour|jeux pour|disque de jeu|game for|spiel fur)\b/.test(tete))
+    return 'jeux';
+  if (cherche !== 'consommables' && qTete !== 'cartouche'
+      && /^cartouche\b/.test(tete))
+    return 'consommables';
+  // 3.7.0 (1000 recherches thèmes ultra différents) : une représentation
+  // de l'objet n'est pas l'objet. Affiche, miniature, maquette, jouet
+  // imitation, photo encadrée, autocollant, vêtement imprimé, décoration
+  // seule : voisins, sauf si c'est exactement ce qui est cherché.
+  const qRepresentation = /\b(affiche|poster|miniature|maquette|replique|imitation|jouet|autocollant|sticker|decoration|decoratif|photo encadree|t shirt|tee shirt)\b/.test(qSans);
+  if (!qRepresentation && (/^(affiche|poster|photo encadree|miniature|maquette|replique miniature|replique|jouet imitation|jouet|autocollant|sticker|t[- ]shirt imprime|tee[- ]shirt imprime|sweat imprime|mug imprime|tasse imprimee)\b/.test(tete)
+      || /\b(decoration seulement|pour decoration|decoration vitrine|gonflable decoratif|objet decoratif uniquement|replique miniature|miniature de collection)\b/.test(t)
+      || /\b(miniature|maquette|replique|imitation)\b[^,]{0,30}\b(uniquement|seule?|only)\b/.test(t)))
+    return 'voisins';
+  // Service autour de l'objet : expertise, estimation, transport,
+  // location en suffixe, cours. Sauf recherche de ce service.
+  if (cherche !== 'services' && !/\b(location|louer|cours|expertise|estimation|transport|demenagement)\b/.test(qSans)
       && (/^(expertise|estimation|service de transport|transport de|location de|cours de|cours pour|formation a)\b/.test(tete)
         || /\b(en location|a louer|location week end|location a la journee|location longue duree)\b/.test(t)))
     return 'services';
@@ -419,12 +464,105 @@ function analyserVariantes(q) {
       ...[128, 256, 512].map(go => ({ label: go + ' Go', requete: base,
         filtre: '\\b' + go + ' ?(go|gb)\\b' })),
     ]};
-  if (/\bairpods\b/.test(qSans) && !/(pro|max|4|3|2|coque|etui)/.test(qSans))
-    return { question: 'Quels AirPods ?', options: [
-      tout('Tous les AirPods', ['AirPods 4', 'AirPods Pro 2', 'AirPods Max', 'AirPods 3']),
-      { label: 'AirPods 4', requete: 'AirPods 4' },
+  // 4.9.23 : « AirPod » au singulier (et « air pods ») doit aussi
+  // déclencher la question du modèle, comme toute la tech à variantes.
+  if (/\bair ?pods? pro\b/.test(qSans) && !/(pro ?[123]|coque|etui)/.test(qSans)
+      && !/(coque|etui|boitier seul)/.test(qSans))
+    return { question: 'Quels AirPods Pro ?', options: [
+      tout('Tous les AirPods Pro', ['AirPods Pro 3', 'AirPods Pro 2', 'AirPods Pro']),
+      { label: 'AirPods Pro 3', requete: 'AirPods Pro 3' },
       { label: 'AirPods Pro 2', requete: 'AirPods Pro 2' },
+      { label: 'AirPods Pro 1', requete: 'AirPods Pro 1' },
+    ]};
+  if (/\bair ?pods?\b/.test(qSans) && !/(pro|max|\b[234]\b|coque|etui)/.test(qSans))
+    return { question: 'Quels AirPods ?', options: [
+      tout('Tous les AirPods', ['AirPods 4', 'AirPods Pro 3', 'AirPods Pro 2', 'AirPods Max', 'AirPods 3']),
+      { label: 'AirPods 4', requete: 'AirPods 4' },
+      { label: 'AirPods Pro', requete: 'AirPods Pro' },
       { label: 'AirPods Max', requete: 'AirPods Max' },
+      { label: 'AirPods 3', requete: 'AirPods 3' },
+    ]};
+  const galaxy = qSans.match(/\bgalaxy s(\d{1,2})\b/);
+  if (galaxy && !/(ultra|plus|fe|coque|etui|ecran|batterie)/.test(qSans))
+    return { question: `Quel Galaxy S${galaxy[1]} ?`, options: [
+      tout(`Tous les Galaxy S${galaxy[1]}`,
+        [`Galaxy S${galaxy[1]}`, `Galaxy S${galaxy[1]} Ultra`, `Galaxy S${galaxy[1]}+`]),
+      { label: `Galaxy S${galaxy[1]}`, requete: `Galaxy S${galaxy[1]}` },
+      { label: `Galaxy S${galaxy[1]} Ultra`, requete: `Galaxy S${galaxy[1]} Ultra` },
+      { label: `Galaxy S${galaxy[1]}+`, requete: `Galaxy S${galaxy[1]} Plus` },
+    ]};
+  const pixel = qSans.match(/\bpixel (\d{1,2})\b/);
+  if (pixel && !/(pro|xl|\ba\b|coque|etui|ecran|batterie)/.test(qSans))
+    return { question: `Quel Pixel ${pixel[1]} ?`, options: [
+      tout(`Tous les Pixel ${pixel[1]}`,
+        [`Pixel ${pixel[1]}`, `Pixel ${pixel[1]} Pro`, `Pixel ${pixel[1]}a`]),
+      { label: `Pixel ${pixel[1]}`, requete: `Pixel ${pixel[1]}` },
+      { label: `Pixel ${pixel[1]} Pro`, requete: `Pixel ${pixel[1]} Pro` },
+      { label: `Pixel ${pixel[1]}a`, requete: `Pixel ${pixel[1]}a` },
+    ]};
+  if (/\bipad\b/.test(qSans) && !/(air|pro|mini|generation|gen \d|coque|etui|clavier)/.test(qSans))
+    return { question: 'Quel iPad ?', options: [
+      tout('Tous les iPad', ['iPad Air', 'iPad Pro', 'iPad mini', 'iPad']),
+      { label: 'iPad', requete: 'iPad' },
+      { label: 'iPad Air', requete: 'iPad Air' },
+      { label: 'iPad Pro', requete: 'iPad Pro' },
+      { label: 'iPad mini', requete: 'iPad mini' },
+    ]};
+  if (/\bmacbook\b/.test(qSans) && !/(air|pro|coque|housse|chargeur)/.test(qSans))
+    return { question: 'Quel MacBook ?', options: [
+      tout('Tous les MacBook', ['MacBook Air', 'MacBook Pro']),
+      { label: 'MacBook Air', requete: 'MacBook Air' },
+      { label: 'MacBook Pro', requete: 'MacBook Pro' },
+    ]};
+  if (/apple watch/.test(qSans) && !/(series|ultra|\bse\b|bracelet|coque)/.test(qSans))
+    return { question: 'Quelle Apple Watch ?', options: [
+      tout('Toutes les Apple Watch', ['Apple Watch Series', 'Apple Watch Ultra', 'Apple Watch SE']),
+      { label: 'Apple Watch Series', requete: 'Apple Watch Series' },
+      { label: 'Apple Watch Ultra', requete: 'Apple Watch Ultra' },
+      { label: 'Apple Watch SE', requete: 'Apple Watch SE' },
+    ]};
+  if (/\bconsole\b/.test(qSans) && !/(ps5|ps4|playstation|xbox|switch|manette|jeu)/.test(qSans))
+    return { question: 'Quelle console ?', options: [
+      tout('Toutes les consoles', ['PS5', 'Xbox Series X', 'Nintendo Switch']),
+      { label: 'PS5', requete: 'PS5' },
+      { label: 'Xbox Series', requete: 'Xbox Series X' },
+      { label: 'Nintendo Switch', requete: 'Nintendo Switch' },
+    ]};
+  if (/^(smartphone|telephone|téléphone)\b/.test(qSans.trim())
+      && !/(iphone|galaxy|pixel|samsung|xiaomi|coque)/.test(qSans))
+    return { question: 'Quel smartphone ?', options: [
+      tout('Tous les smartphones', ['iPhone', 'Samsung Galaxy', 'Google Pixel']),
+      { label: 'iPhone', requete: 'iPhone' },
+      { label: 'Samsung Galaxy', requete: 'Samsung Galaxy' },
+      { label: 'Google Pixel', requete: 'Google Pixel' },
+    ]};
+  if (/^casque\b/.test(qSans.trim()) && !/(moto|velo|ski|gaming|bluetooth|sans fil|filaire|sony|bose|apple|airpods)/.test(qSans))
+    return { question: 'Quel casque ?', options: [
+      tout('Tout'),
+      { label: 'Sans fil', requete: base, filtre: '(sans fil|bluetooth|wireless)' },
+      { label: 'Réduction de bruit', requete: base, filtre: '(reduction de bruit|anc|antibruit)' },
+      { label: 'Gaming', requete: base, filtre: '(gaming|micro|ps5|xbox|pc)' },
+      { label: 'Filaire', requete: base, filtre: '(filaire|jack|usb)' },
+    ]};
+  if (/^ecouteurs?\b/.test(qSans.trim()) && !/(sans fil|bluetooth|filaire|airpods|galaxy buds|pixel buds)/.test(qSans))
+    return { question: 'Quels écouteurs ?', options: [
+      tout('Tout'),
+      { label: 'Sans fil', requete: base, filtre: '(sans fil|bluetooth|wireless|true wireless)' },
+      { label: 'Réduction de bruit', requete: base, filtre: '(reduction de bruit|anc|antibruit)' },
+      { label: 'Filaires', requete: base, filtre: '(filaire|jack|usb c|lightning)' },
+    ]};
+  if (/^(tv|televiseur|television)\b/.test(qSans.trim()) && !/(oled|qled|led|\d{2,3} pouces|coque)/.test(qSans))
+    return { question: 'Quelle TV ?', options: [
+      tout('Tout'),
+      { label: 'OLED', requete: base, filtre: '\\boled\\b' },
+      { label: 'QLED', requete: base, filtre: '\\bqled\\b' },
+      { label: 'LED', requete: base, filtre: '\\bled\\b' },
+    ]};
+  if (/galaxy buds/.test(qSans) && !/(pro|fe|\b[234]\b|coque|etui)/.test(qSans))
+    return { question: 'Quels Galaxy Buds ?', options: [
+      tout('Tous les Galaxy Buds', ['Galaxy Buds Pro', 'Galaxy Buds']),
+      { label: 'Galaxy Buds Pro', requete: 'Galaxy Buds Pro' },
+      { label: 'Galaxy Buds', requete: 'Galaxy Buds' },
     ]};
   if (/(clavier|keyboard)/.test(qSans) && !/(azerty|qwerty)/.test(qSans)
       && !/(coque|etui|housse|touches|keycaps)/.test(qSans))
@@ -1176,176 +1314,3 @@ function parseJsonLdNeuf(text, plateforme, base) {
   const visiter = (n) => {
     if (!n || typeof n !== 'object' || out.length >= 30) return;
     if (Array.isArray(n)) { n.forEach(visiter); return; }
-    if (n['@type'] === 'Product' && n.name) {
-      const offres = Array.isArray(n.offers) ? n.offers : (n.offers ? [n.offers] : []);
-      for (const offre of offres) {
-        const prix = prixFr(String(offre?.price ?? offre?.lowPrice ?? ''),
-          offre?.priceCurrency || n.priceCurrency || null);
-        if (!prix) continue;
-        const urlBrute = offre.url || n.url || base;
-        out.push(offreNeuve({ titre: n.name, description: n.description || '',
-          prix, plateforme, deviseDetectee: offre?.priceCurrency || n.priceCurrency || null,
-          url: String(urlBrute).startsWith('http') ? urlBrute : base + urlBrute,
-          photo: Array.isArray(n.image) ? n.image[0] : (n.image || null),
-          stock: stockDepuisAvailability(offre.availability),
-          livraison: true, livraisonTexte: 'Livraison possible' }));
-      }
-    }
-    Object.values(n).forEach(visiter);
-  };
-  blocsJsonLd(text).forEach(visiter);
-  return out;
-}
-// --- Lecture générique (1.4.0) : tout internet lisible, pas que quelques
-// sites. JSON-LD, __NEXT_DATA__, cartes génériques lien+prix. Jamais de
-// prix inventé : sans prix lu dans la page, pas d'offre.
-function urlAbsolue(href, base) {
-  try { return new URL(decode(href), base).href.split('#')[0]; } catch { return null; }
-}
-function parseNextDataNeuf(text, plateforme, base) {
-  const out = [], vus = new Set();
-  const data = nextData(text);
-  if (!data) return out;
-  const visiter = (n, prof) => {
-    if (!n || typeof n !== 'object' || prof > 12 || out.length >= 30) return;
-    if (Array.isArray(n)) { n.forEach(x => visiter(x, prof + 1)); return; }
-    const titre = n.name || n.title || n.productName || n.label;
-    const prixBrut = n.price ?? n.currentPrice ?? n.salePrice ?? n.priceValue
-      ?? n.offers?.price ?? n.offers?.lowPrice;
-    const deviseN = n.priceCurrency || n.currency || n.currencyCode
-      || n.offers?.priceCurrency || null;
-    const prix = typeof prixBrut === 'number' ? prixBrut
-      : (typeof prixBrut === 'string' ? prixFr(prixBrut, deviseN) : null);
-    const href = n.url || n.href || n.link || n.productUrl || n.permalink;
-    if (titre && prix > 1 && href && typeof titre === 'string' && titre.length > 3) {
-      const url = urlAbsolue(String(href), base);
-      if (url && !vus.has(url)) {
-        vus.add(url);
-        const img = n.image || n.imageUrl || n.thumbnail || n.picture;
-        out.push(offreNeuve({ titre, prix, plateforme, url, deviseDetectee: deviseN,
-          photo: typeof img === 'string' ? img : (img?.url || img?.src || null),
-          segment: JSON.stringify(n).slice(0, 800) }));
-      }
-    }
-    Object.values(n).forEach(x => visiter(x, prof + 1));
-  };
-  visiter(data, 0);
-  return out;
-}
-function parseGeneriqueNeuf(text, plateforme, base) {
-  const out = [], vus = new Set();
-  // Ancres produit : titre (texte, alt, title) + prix € dans les 2500
-  // caractères qui suivent, dans la même carte.
-  const re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]{0,1200}?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(text)) && out.length < 40) {
-    const href = decode(m[1]);
-    if (!href || href.startsWith('#') || href.startsWith('javascript')
-        || /\/(panier|cart|compte|account|login|connexion|aide|help|contact|blog|avis|review)/i.test(href)) continue;
-    const url = urlAbsolue(href, base);
-    if (!url || vus.has(url)) continue;
-    const interieur = m[2];
-    const avant = text.slice(Math.max(0, m.index - 1800), m.index);
-    const titre = textePropre((interieur.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1]
-      || (m[0].match(/\btitle="([^"]{4,})"/) || [])[1]
-      || (m[0].match(/aria-label="([^"]{4,})"/) || [])[1]
-      || interieur
-      || ([...avant.matchAll(/<img[^>]+alt="([^"]{4,})"/g)].pop() || [])[1] || '');
-    if (!titre || titre.length < 4 || titre.length > 180) continue;
-    let titreFinal = titre;
-    if (!/[a-zà-ÿ]{3,}/i.test(titre) || /^[\d\s.,€()]+$/.test(titre)) {
-      const seg = text.slice(m.index, m.index + 3500);
-      titreFinal = textePropre((seg.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
-        || (seg.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1] || '');
-      if (!titreFinal || !/[a-zà-ÿ]{3,}/i.test(titreFinal)) continue;
-    }
-    if (/^(voir|acheter|ajouter|en savoir|détails|details|comparer|accueil|menu)/i.test(titre)) continue;
-    const segment = text.slice(m.index, m.index + 6500);
-    const { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(segment);
-    if (!prix || prix < 2) continue;
-    vus.add(url);
-    out.push(offreNeuve({ titre: titreFinal, prix, plateforme, url, segment, deviseDetectee,
-      photo: (segment.match(/<img[^>]+(?:src|data-src)="([^"]+)"/) || [])[1]?.replace(/&amp;/g, '&') || null }));
-  }
-  return out;
-}
-// Filet recherche web : résultats Bing / DuckDuckGo / Qwant avec prix lu
-// dans le titre ou l'extrait. Étiquette « via recherche web », marchand =
-// domaine du résultat. Aucun prix deviné.
-function parseRechercheWeb(text, moteur) {
-  const out = [], vus = new Set();
-  const blocs = text.split(/<li class="b_algo"|<div class="result[^"]*"|<article[^>]*>/).slice(1, 31);
-  for (const bloc of blocs) {
-    const lien = bloc.match(/href="(https?:\/\/[^"]+)"/);
-    if (!lien) continue;
-    let url = decode(lien[1]);
-    const uddg = url.match(/[?&]uddg=([^&]+)/);
-    if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch { /* garde */ } }
-    let hote = '';
-    try { hote = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
-    if (/(bing|duckduckgo|qwant|google|youtube|wikipedia|facebook|instagram|tiktok|pinterest)\./.test(hote)) continue;
-    if (vus.has(url)) continue;
-    const titre = textePropre((bloc.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
-      || (bloc.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/) || [])[1] || '');
-    const extrait = textePropre(bloc).slice(0, 600);
-    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(titre + ' ' + extrait);
-    // « kr » seul est ambigu (SEK/DKK/NOK) : le domaine tranche, sinon
-    // on ne publie pas un prix en euros inventé.
-    if (prix && !deviseDetectee && /\bkr\b/i.test(titre + ' ' + extrait)) {
-      deviseDetectee = /\.se$/.test(hote) ? 'SEK' : /\.dk$/.test(hote) ? 'DKK'
-        : /\.no$/.test(hote) ? 'NOK' : null;
-      if (!deviseDetectee) continue;
-    }
-    if (!titre || !prix) continue;
-    vus.add(url);
-    out.push(offreNeuve({ titre, description: extrait, prix, url, deviseDetectee,
-      plateforme: hote + ' (via ' + moteur + ')', segment: extrait,
-      livraison: null, livraisonTexte: null, stock: null }));
-  }
-  return out;
-}
-function parseAmazon(text, plateforme = 'Amazon France', base = 'https://www.amazon.fr') {
-  const out = [], vus = new Set();
-  for (const morceau of text.split(/data-component-type="s-search-result"/).slice(1, 41)) {
-    const seg = morceau.slice(0, 12000);
-    const lien = seg.match(/href="(\/[^"]*\/dp\/[A-Z0-9]{10}[^"]*)"/)
-      || seg.match(/href="(\/dp\/[A-Z0-9]{10}[^"]*)"/);
-    const titre = textePropre((seg.match(/<h2[^>]*>[\s\S]*?<span[^>]*>([^<]+)<\/span>/) || [])[1]
-      || (seg.match(/<img[^>]+alt="([^"]+)"/) || [])[1] || '');
-    const horsEcran = (seg.match(/class="a-offscreen">([^<]+)</) || [])[1];
-    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(horsEcran || '');
-    if (!prix) {
-      // Prix visuel Amazon : symbole, partie entière, centimes en exposant
-      // (« kr » + « 2,037 » + « 20 ») — jamais le petit prix d'à côté.
-      const entier = (seg.match(/class="a-price-whole">([\d\s.,']+)</) || [])[1];
-      const centimes = (seg.match(/class="a-price-fraction">(\d{1,2})</) || [])[1];
-      const symbole = (seg.match(/class="a-price-symbol">([^<]+)</) || [])[1]?.trim();
-      if (entier) {
-        const basePrix = prixFr(entier, symbole === 'kr' ? 'SEK' : null);
-        prix = basePrix != null ? basePrix + (centimes ? Number(centimes) / 100 : 0) : null;
-        deviseDetectee = DEVISE_SYMBOLE[symbole] ?? null;
-      }
-    }
-    if (!prix) ({ prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(seg));
-    if (!lien || !titre || !prix) continue;
-    const url = base + decode(lien[1]).split('?')[0].split('/ref=')[0];
-    if (vus.has(url)) continue;
-    vus.add(url);
-    out.push(offreNeuve({ titre, prix, plateforme, url, segment: seg, deviseDetectee,
-      photo: (seg.match(/<img[^>]+src="([^"]+)"/) || [])[1] || null }));
-  }
-  return out;
-}
-const MARCHANDS_NEUF = {
-  // Comparateurs : ils regardent des centaines de marchands d'un coup.
-  idealo: { nom: 'Idealo', visite: true, url: q => `https://www.idealo.fr/prixcomparatif/chercher.html?q=${encodeURIComponent(q)}`, base: 'https://www.idealo.fr' },
-  ledenicheur: { nom: 'LeDénicheur', visite: true, url: q => `https://www.ledenicheur.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.ledenicheur.fr' },
-  kelkoo: { nom: 'Kelkoo', visite: true, url: q => `https://www.kelkoo.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.kelkoo.fr' },
-  twenga: { nom: 'Twenga', visite: true, url: q => `https://www.twenga.fr/search/?q=${encodeURIComponent(q)}`, base: 'https://www.twenga.fr' },
-  bingshopping: { nom: 'Bing Shopping', url: q => `https://www.bing.com/shop?q=${encodeURIComponent(q)}&setlang=fr&cc=FR`, base: 'https://www.bing.com' },
-  // Grands marchands FR (visite réelle si la lecture directe bloque).
-  amazon: { nom: 'Amazon France', pays: 'France', paysCode: 'FR', visite: true, parse: parseAmazon, url: q => `https://www.amazon.fr/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.fr' },
-  cdiscount: { nom: 'Cdiscount', visite: true, url: q => `https://www.cdiscount.com/search/10/${encodeURIComponent(q)}.html`, base: 'https://www.cdiscount.com' },
-  fnac: { nom: 'Fnac', visite: true, url: q => `https://www.fnac.com/SearchResult/ResultList.aspx?SCat=0%211&Search=${encodeURIComponent(q)}`, base: 'https://www.fnac.com' },
-  darty: { nom: 'Darty', visite: true, url: q => `https://www.darty.com/nav/recherche?text=${encodeURIComponent(q)}`, base: 'https://www.darty.com' },
-  boulanger: { nom: '

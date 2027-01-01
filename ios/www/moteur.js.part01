@@ -1,4 +1,45 @@
-il ou filaire, et la disposition AZERTY ou QWERTY.'],
+60|wii|game ?boy|ps vita|nintendo ds|3ds)\b/.test(qSans))
+    return tres('génération remplacée depuis longtemps : les jeux et services récents ne sont plus pris en charge. À réserver au rétro, et non comme machine principale.');
+  if (/\b(ps4|playstation 4|xbox one)\b/.test(qSans))
+    return date('la PS5 et les Xbox Series ont pris la relève ; les nouveautés y arrivent en priorité. Elle reste très adaptée pour accéder à un large catalogue à prix réduit.');
+  if (/\b(ps5|playstation 5|xbox series|switch 2)\b/.test(qSans))
+    return bien('génération actuelle ou récente : les jeux et services actuels sont conçus pour elle.');
+  if (/switch (lite|oled)?\b/.test(qSans) && /nintendo|switch/.test(qSans))
+    return date('la Switch 2 est disponible : la première Switch conserve un catalogue très important, mais les nouveautés migreront progressivement.');
+  const iphone = qSans.match(/iphone\s*(\d{1,2})\b/);
+  if (iphone){ const n=+iphone[1];
+    if (n<=10) return tres('plusieurs générations de retard : écran, photo et batterie sont nettement en retrait par rapport aux modèles actuels, et les applications finissent par ne plus être prises en charge.');
+    if (n<=13) return date('des modèles plus récents ont pris la relève ; photo et batterie sont en retrait. Il reste utilisable au quotidien si la batterie est en bon état.');
+    return bien('modèle récent, encore largement adapté à un usage quotidien.');
+  }
+  const galaxy = qSans.match(/galaxy s(\d{1,2})\b/);
+  if (galaxy){ const n=+galaxy[1];
+    if (n<=10) return tres('plusieurs générations de retard : mises à jour et photo sont nettement en retrait par rapport aux modèles actuels.');
+    if (n<=21) return date('des modèles plus récents ont pris la relève. Il reste utilisable si la batterie et l’écran sont en bon état.');
+    return bien('modèle récent, encore largement adapté.');
+  }
+  if (/\b(airpods (1|2)|airpods premiere|airpods deuxieme)\b/.test(qSans))
+    return tres('la batterie des écouteurs est souvent usée à cet âge, et les modèles plus récents sont nettement supérieurs en son et en autonomie.');
+  if (/\b(soundcore p41i|soundcore|anker)\b/.test(qSans) && /\bp41i\b/.test(qSans))
+    return bien('modèle récent d’écouteurs sans fil, sans obsolescence : vérifiez l’autonomie annoncée et l’état du boîtier.');
+  if (/apex pro|g915|g pro x|blackwidow|huntsman/.test(qSans)) return bien('clavier gaming récent, sans obsolescence : la génération (Gen 3 pour l’Apex Pro TKL) et la disposition des touches comptent davantage que l’âge.');
+  const annee = qSans.match(/\b(20[0-2]\d)\b/);
+  if (annee && /(macbook|imac|iphone|ipad|pc portable|ordinateur)/.test(qSans)){ const y=+annee[1];
+    if (y<=2018) return tres('machine ancienne : les mises à jour, la batterie et la connectique finissent par limiter l’usage.');
+    if (y<=2021) return date('des modèles plus récents ont pris la relève ; batterie et performances sont en retrait.');
+    return bien('modèle récent, encore adapté.');
+  }
+  return null;
+}
+const DESCRIPTIONS_CONNUES = [
+  [/\bps4\b|playstation 4/, 'Console de salon Sony, très large catalogue de jeux à prix réduit en occasion. Vérifiez si la manette est incluse, ainsi que la capacité du disque et le bruit du ventilateur.'],
+  [/\bps5\b|playstation 5/, 'Console de salon Sony de génération actuelle, jeux récents et chargement rapide. Vérifiez s’il s’agit de la version avec lecteur de disque ou digitale, et si la manette est incluse.'],
+  [/xbox series s/, 'Console Microsoft compacte, pensée pour le dématérialisé et le Game Pass. Sans lecteur de disque : les jeux sont téléchargés.'],
+  [/xbox series x/, 'Console Microsoft la plus puissante de sa génération, avec lecteur de disque. Vérifiez la manette et la capacité de stockage.'],
+  [/switch lite/, 'Nintendo Switch portable uniquement, manettes intégrées. Idéale en voyage, mais sans jeu sur téléviseur.'],
+  [/switch oled/, 'Nintendo Switch avec un écran OLED de meilleure qualité, portable et sur téléviseur. Vérifiez les Joy-Con et le dock.'],
+  [/nintendo switch/, 'Console Nintendo portable et sur téléviseur, très large catalogue familial. Vérifiez les Joy-Con, le dock et l’état de l’écran.'],
+  [/apex pro tkl/, 'Clavier gaming SteelSeries Apex Pro TKL, format compact sans pavé numérique, switches magnétiques OmniPoint réglables. Vérifiez s’il s’agit de la Gen 3 ou de l’ancien modèle 2023, sans fil ou filaire, et la disposition AZERTY ou QWERTY.'],
   [/apex pro/, 'Clavier gaming SteelSeries Apex Pro, switches magnétiques OmniPoint réglables. Vérifiez le format (TKL, Mini ou grand format), la génération et la disposition AZERTY ou QWERTY.'],
   [/g915/, 'Clavier gaming Logitech G915, fin et sans fil. Vérifiez la disposition AZERTY ou QWERTY et l’état de la batterie.'],
   [/soundcore p41i/, 'Écouteurs sans fil Soundcore (Anker) avec boîtier de charge qui peut également servir de chargeur de téléphone, selon les annonces. Bon rapport qualité-prix ; vérifiez l’autonomie et les embouts fournis.'],
@@ -1104,49 +1145,4 @@ function natureExplicite(t, qSans, cherche) {
       && !/\b(avec|inclu|\+)\b[^,]{0,30}\b(abonnement|carte cadeau|gift card)\b/.test(t))
     return 'services';
   // 3.4.0 (test 100000) : nature en suffixe aussi — « PS5 notice
-  // uniquement », « iPhone coque seule », « Switch disque de jeu
-  // uniquement », « service de réparation » après le produit.
-  const qContient = (mot) => new RegExp('\\b' + mot + '\\b').test(qSans);
-  if (cherche !== 'services' && !qContient('reparation')
-      && /\b(service de reparation|depannage a domicile|reparation a domicile|reparation express|prestation a domicile|service apres vente|atelier de reparation)\b/.test(t))
-    return 'services';
-  if (cherche !== 'jeux' && !qContient('jeu') && !qContient('societe') && !qContient('jogo') && !qContient('gra')
-      && (/^jeu\b/.test(tete) && !/^jeu de societe\b/.test(tete)
-        || /\b(jeu|disque de jeu|cartouche de jeu|jogo|gra)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
-        || /^(jogo para|gra na)\b/.test(tete)))
-    return 'jeux';
-  if (cherche !== 'pieces'
-      && /\b(notice|manuel|documentation|livret|emballage|boite|boitier|etui de charge|coque de charge|carton|packaging|estojo|dalle|moteur|ecouteur|carte mere|pieces detachees|cartouche|disque de jeu)\b[^,]{0,35}\b(uniquement|seule?|vide|only|empty|apenas|tylko|sans produit|sans appareil|sans ecouteurs)\b/.test(t)
-      && !/\b(avec|inclus|incluse|fourni|fournie)\b[^,]{0,25}\b(boite|notice|manuel)\b(?![^,]{0,20}\b(vide|uniquement)\b)/.test(t))
-    return 'pieces';
-  if (cherche !== 'accessoires'
-      && (/\b(coque|housse|accessoire|accessoires|chargeur|cable|adaptateur|capa|pokrowiec|sacoche|protection ecran|pochette|support)\b[^,]{0,30}\b(uniquement|seule?|only|apenas|tylko)\b/.test(t)
-        || /^pour\b[^:]{0,40}:\s*(housse|coque|chargeur|cable|etui|protection)\b/.test(tete))
-      && !qContient('coque') && !qContient('housse') && !qContient('chargeur'))
-    return 'accessoires';
-  if (cherche !== 'pieces'
-      && (/^(notice|manuel|mode d emploi|manual|anleitung|libretto|boite vide|boite seule|emballage vide|empty box|leerkarton|caja vacia|scatola vuota|boitier seul|etui seul|nur gehause|solo custodia|piece detachee|pieces detachees|pieces|ecran de remplacement|batterie de remplacement|carte mere|spare part|ersatzteil|repuesto|ricambio|un seul ecouteur|ecouteur droit|ecouteur gauche|right earbud|left earbud|nur rechter kopfhorer|auricular derecho solo|auricular izquierdo solo|auricular esquerdo|auricular direito|sluchawka|caixa vazia|puste pudelko|estojo|instrukcja|peca de reposicao|czesc zamienna|livret|documentation)\b/.test(tete)
-        || /\b(boite|boitier|etui)\b[^,]{0,40}\bsans (produit|ecouteurs|les ecouteurs)\b/.test(t)
-        || /\b(notice|manuel)\b[^,]{0,40}\b(seule?|uniquement|sans produit)\b/.test(t))
-      && qTete !== teteMot)
-    return 'pieces';
-  if (cherche !== 'accessoires' && qTete !== teteMot
-      && /^(coque|housse|etui|protection ecran|film de protection|support|case for|hulle fur|huelle fuer|funda para|custodia per|hoesje|capa para|etui para|pokrowiec|futeral|sacoche|range-cables|chargeur|cable|adaptateur|charger|ladegerat|cargador|caricatore|carregador|ladowarka|bloc chargeur|station de charge|pochette|protege)\b/.test(tete))
-    return 'accessoires';
-  if (cherche !== 'jeux' && /^(jeu pour|jeux pour|disque de jeu|game for|spiel fur)\b/.test(tete))
-    return 'jeux';
-  if (cherche !== 'consommables' && qTete !== 'cartouche'
-      && /^cartouche\b/.test(tete))
-    return 'consommables';
-  // 3.7.0 (1000 recherches thèmes ultra différents) : une représentation
-  // de l'objet n'est pas l'objet. Affiche, miniature, maquette, jouet
-  // imitation, photo encadrée, autocollant, vêtement imprimé, décoration
-  // seule : voisins, sauf si c'est exactement ce qui est cherché.
-  const qRepresentation = /\b(affiche|poster|miniature|maquette|replique|imitation|jouet|autocollant|sticker|decoration|decoratif|photo encadree|t shirt|tee shirt)\b/.test(qSans);
-  if (!qRepresentation && (/^(affiche|poster|photo encadree|miniature|maquette|replique miniature|replique|jouet imitation|jouet|autocollant|sticker|t[- ]shirt imprime|tee[- ]shirt imprime|sweat imprime|mug imprime|tasse imprimee)\b/.test(tete)
-      || /\b(decoration seulement|pour decoration|decoration vitrine|gonflable decoratif|objet decoratif uniquement|replique miniature|miniature de collection)\b/.test(t)
-      || /\b(miniature|maquette|replique|imitation)\b[^,]{0,30}\b(uniquement|seule?|only)\b/.test(t)))
-    return 'voisins';
-  // Service autour de l'objet : expertise, estimation, transport,
-  // location en suffixe, cours. Sauf recherche de ce service.
-  if (cherche !== 'services' && !/\b(location|louer|cours|expertise
+  // uniquemen
