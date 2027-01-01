@@ -1,862 +1,1484 @@
- ce n’est pas un choix fiable ; le prix doit être évalué uniquement comme pièce détachée.`);
-  if (estEchangeRecherche(a.titre, description))
-    sections.Annonce.push('Échange / recherche : le titre ne dit pas que ce produit est à vendre, il est cherché ou proposé en échange. Ne payez rien sur cette base.');
-  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || '')))
-    sections.Annonce.push('Le titre ressemble à un jeu vidéo (nom du jeu + plateforme), pas à la console elle-même.');
-  const nonVerifie = [];
-  let score = 0, alerte = false;
-  if (estHS({ titre: a.titre, description, etat: a.etat || page.etat }).hs) { alerte = true; score -= 5; }
-  if (estEchangeRecherche(a.titre, description)) { alerte = true; score -= 5; }
-  if (estJeuVideo(sansAccents(a.titre || ''), sansAccents(a.url || '')) && !packConsoleAvecJeu(sansAccents(a.titre || ''))) { alerte = true; score -= 4; }
-  const fmt = (n) => n == null ? '?' : Number(n).toLocaleString('fr-FR',
-    { maximumFractionDigits: n % 1 ? 2 : 0 }) + ' €';
-  // Prix vs habituel / moins cher
-  const prix = a.prix ?? page.prix ?? null;
-  const comparables = (contexte.annonces || [])
-    .filter(x => x && x.prix > 0 && !x.hs && !x.statutAchat)
-    .map(x => x.prix).sort((x, y) => x - y);
-  const medianeComp = comparables.length >= 4
-    ? comparables[Math.floor(comparables.length / 2)] : null;
-  const habituel = contexte.prixHabituel ?? a.prixHabituel ?? medianeComp;
-  const moinsCher = contexte.prixLeMoinsCher
-    ?? (comparables.length ? comparables[0] : null);
-  if (prix != null && habituel) {
-    const ecart = Math.round((habituel - prix) / habituel * 100);
-    if (contexte.mefianceSous != null && prix < contexte.mefianceSous) {
-      alerte = true; score -= 4;
-      sections.Prix.push(`${fmt(prix)}, sous le seuil de méfiance (${fmt(contexte.mefianceSous)}) pour un prix habituel de ${fmt(habituel)} : prix anormalement bas : vérifiez tout avant de payer.`);
-    } else if (ecart >= 20) { score += 3;
-      sections.Prix.push(`${fmt(prix)}, soit ${ecart} % sous le prix habituel (${fmt(habituel)}) : réelle bonne affaire si l’état est conforme.`);
-    } else if (ecart >= 5) { score += 2;
-      sections.Prix.push(`${fmt(prix)}, ${ecart} % sous le prix habituel (${fmt(habituel)}).`);
-    } else if (ecart >= -10) { score += 1;
-      sections.Prix.push(`${fmt(prix)}, dans les prix habituels (${fmt(habituel)}).`);
-    } else { score -= 2;
-      sections.Prix.push(`${fmt(prix)}, ${-ecart} % au-dessus du prix habituel (${fmt(habituel)}) : prix élevé : négociez ou renoncez à cet achat.`);
-    }
-    if (moinsCher != null && prix <= moinsCher) sections.Prix.push('C’est l’annonce la moins chère parmi celles du modèle exact trouvées.');
-    else if (moinsCher != null) sections.Prix.push(`Le prix le plus bas trouvé est de ${fmt(moinsCher)}.`);
-  } else nonVerifie.push('prix habituel (annonces comparables insuffisantes)');
-  // Photos
-  if (!photos.length) { score -= 2; alerte = true;
-    sections.Photos.push('Aucune photo lisible : impossible d’évaluer l’état ; demandez des photos réelles avant toute décision.');
-  } else {
-    if (formePhoto.statut === 'contradiction') { alerte = true; score -= 3;
-      sections.Photos.push('' + formePhoto.raison + ' : la photo ne semble pas correspondre au produit annoncé : prudence.');
-    } else if (formePhoto.statut === 'forme-suspecte') { alerte = true; score -= 2;
-      sections.Photos.push('' + formePhoto.raison + ' : vérifiez que la photo montre bien le produit annoncé, pas un téléphone ou une boîte de jeu.');
-    } else if (formePhoto.statut === 'coherent') { score += 1;
-      sections.Photos.push(formePhoto.raison + ' : cohérent avec le titre (forme et type uniquement ; modèle exact non lisible sur la photo).');
-    } else nonVerifie.push('forme du produit sur la photo (' + formePhoto.raison + ')');
-    sections.Photos.push(`${photos.length} photo${photos.length > 1 ? 's' : ''} dans l’annonce, ${analysePhotos.lisibles} examinée${analysePhotos.lisibles > 1 ? 's' : ''} sur l’appareil (netteté, lumière, doublons).`);
-    if (photos.length >= 4) { score += 1; sections.Photos.push('Plusieurs photos : élément positif, le vendeur montre l’objet sous plusieurs angles.'); }
-    if (photos.length === 1) { score -= 1; sections.Photos.push('Une seule photo : demandez les autres faces, l’écran allumé et les défauts en gros plan.'); }
-    if (analysePhotos.floues) { score -= 1; sections.Photos.push(`${analysePhotos.floues} photo(s) floue(s) ou très lisse(s) : l’état réel peut être masqué.`); }
-    if (analysePhotos.sombres) sections.Photos.push(`${analysePhotos.sombres} photo(s) sombre(s) : défauts difficiles à voir.`);
-    if (analysePhotos.petites) sections.Photos.push(`${analysePhotos.petites} photo(s) en basse résolution : agrandissement impossible sur les détails.`);
-    if (analysePhotos.doublons) { score -= 1; sections.Photos.push('Photos en double dans l’annonce.'); }
-    if (!analysePhotos.lisibles) nonVerifie.push('photos (site qui bloque leur lecture) : à vérifier visuellement');
-    else nonVerifie.push('défauts fins sur les photos (rayures, usure) : mesurés uniquement en netteté et lumière, à confirmer visuellement en agrandissant les photos');
+onst out = [];
+  for (const morceau of text.split('product-thumbnail__details-wrapper').slice(1, 41)) {
+    const seg = morceau.slice(0, 14000);
+    const lien = seg.match(/href="(\/[^"]+\/pr-[^"]+)"/);
+    const titre = textePropre((seg.match(/itemprop="brand">([^<]+)<\/strong>\s*([^<]+)/)
+      ? RegExp.$1 + ' ' + RegExp.$2 : '')
+      || (seg.match(/<img alt="([^"]+)"/) || [])[1] || '');
+    const prix = prixFr((seg.match(/itemprop="price" content="([\d.]+)"/) || [])[1]);
+    if (!lien || !titre || !prix) continue;
+    out.push(offreNeuve({ titre, prix, plateforme: 'Auchan', segment: seg,
+      url: 'https://www.auchan.fr' + decode(lien[1]).split('?')[0],
+      photo: (seg.match(/itemprop="image" content="([^"]+)"/) || [])[1]?.replace(/&amp;/g,'&') || null,
+      stock: stockDepuisAvailability(seg) || stockDepuis(seg) }));
   }
-  // Cohérence titre / description / état
-  const motsTitre = tokensTitre(a.titre).filter(w => w.length >= 3 || /\d/.test(w));
-  if (description) {
-    const equivalents = { playstation: ['playstation','ps5','ps4','ps3'], ps5: ['ps5','playstation 5'], ps4: ['ps4','playstation 4'] };
-    const presents = motsTitre.filter(w => descSans.includes(w)
-      || (equivalents[w] || []).some(e => descSans.includes(e)));
-    if (motsTitre.length && presents.length / motsTitre.length < 0.35) {
-      score -= 2; alerte = true;
-      sections.Description.push('La description ne concerne presque pas le produit du titre : copie ou annonce trompeuse possible.');
-    }
-    if (description.length < 60) { score -= 1;
-      sections.Description.push(`Description très courte (${description.length} caractères) : état, défauts et accessoires non précisés : posez vos questions avant de vous déplacer.`);
-    } else if (description.length > 300) { score += 1;
-      sections.Description.push('Description détaillée : le vendeur prend le temps d’expliquer, ce qui est un élément positif.');
-    }
-    const defautBrut = descSans.match(DEFAUTS_MENTIONNES);
-    const defaut = defautBrut && !/(aucun|pas de|sans aucun|zero) [^.,;]{0,20}$/.test(descSans.slice(0, defautBrut.index))
-      ? defautBrut : null;
-    if (defaut) {
-      const etatAnnonce = sansAccents(a.etat || page.etat || '');
-      if (/(comme neuf|parfait|excellent|tres bon)/.test(etatAnnonce + ' ' + descSans.slice(0, 120))) {
-        score -= 2;
-        sections.Description.push(`État annoncé excellent, mais la description mentionne « ${defaut[0]} » : contradiction à éclaircir avec le vendeur.`);
-      } else sections.Description.push(`Défaut signalé dans la description : « ${defaut[0]} ». Vérifiez que le prix en tient compte.`);
-    }
-    for (const [re, libelle] of SIGNAUX_ARNAQUE) {
-      if (re.test(descSans)) { alerte = true; score -= 4;
-        sections.Description.push(`Signal de fraude possible : ${libelle}. Utilisez uniquement le paiement sécurisé de la plateforme.`);
+  return out;
+}
+// Lecture générique honnête : JSON-LD Product, sinon rien d'inventé.
+function parseJsonLdNeuf(text, plateforme, base) {
+  const out = [];
+  const visiter = (n) => {
+    if (!n || typeof n !== 'object' || out.length >= 30) return;
+    if (Array.isArray(n)) { n.forEach(visiter); return; }
+    if (n['@type'] === 'Product' && n.name) {
+      const offres = Array.isArray(n.offers) ? n.offers : (n.offers ? [n.offers] : []);
+      for (const offre of offres) {
+        const prix = prixFr(String(offre?.price ?? offre?.lowPrice ?? ''),
+          offre?.priceCurrency || n.priceCurrency || null);
+        if (!prix) continue;
+        const urlBrute = offre.url || n.url || base;
+        out.push(offreNeuve({ titre: n.name, description: n.description || '',
+          prix, plateforme, deviseDetectee: offre?.priceCurrency || n.priceCurrency || null,
+          url: String(urlBrute).startsWith('http') ? urlBrute : base + urlBrute,
+          photo: Array.isArray(n.image) ? n.image[0] : (n.image || null),
+          stock: stockDepuisAvailability(offre.availability),
+          livraison: true, livraisonTexte: 'Livraison possible' }));
       }
     }
-    if (/facture|garantie|boite d origine|accessoires (complets|inclus)/.test(descSans)) {
-      score += 1; sections.Description.push('Facture, garantie ou accessoires complets mentionnés : demandez à les voir.');
-    }
-  } else nonVerifie.push('description (non lisible sur la page)');
-  // Vendeur
-  const infosVendeur = [];
-  if (vendeur.nom) infosVendeur.push(`« ${vendeur.nom} »`);
-  if (vendeur.type) infosVendeur.push(vendeur.type);
-  if (vendeur.membreDepuis) infosVendeur.push(`membre depuis ${vendeur.membreDepuis}`);
-  if (vendeur.note != null) infosVendeur.push(`note ${String(vendeur.note).replace('.', ',')}/5${vendeur.nbAvis != null ? ` (${vendeur.nbAvis} avis)` : ''}`);
-  if (vendeur.nbAnnonces != null) infosVendeur.push(`${vendeur.nbAnnonces} annonce(s)`);
-  if (infosVendeur.length) {
-    sections.Vendeur.push('Profil lu sur la page : ' + infosVendeur.join(', ') + '.');
-    if (vendeur.note != null && vendeur.nbAvis >= 5 && vendeur.note >= 4.5) { score += 2;
-      sections.Vendeur.push('Vendeur bien noté avec plusieurs avis : élément rassurant.'); }
-    if (vendeur.note != null && vendeur.note < 3.5 && vendeur.nbAvis >= 3) { score -= 2; alerte = true;
-      sections.Vendeur.push('Note du vendeur basse : lisez les avis négatifs avant de conclure.'); }
-    const recent = String(vendeur.membreDepuis || '').match(/^(\d+)\s*(jours?|mois)$/);
-    if (recent && (recent[2].startsWith('jour') && Number(recent[1]) <= 30
-        || recent[2] === 'mois' && Number(recent[1]) <= 1)) { score -= 1;
-      sections.Vendeur.push('Compte vendeur très récent : prudence, vérifiez l’objet en personne et utilisez le paiement sécurisé.'); }
-    if (vendeur.nbAnnonces != null && vendeur.nbAnnonces > 100 && vendeur.type !== 'professionnel')
-      sections.Vendeur.push('Nombreuses annonces pour un particulier : probablement un revendeur ; négociez comme avec un professionnel.');
-  } else nonVerifie.push('profil du vendeur (ancienneté et avis non lisibles sur la page)');
-  // Annonce : date, lieu, livraison, statut, doublons
-  const statut = a.statutAchat || page.statutAchat;
-  if (statut) { alerte = statut !== 'vendu' ? alerte : true; score -= 3;
-    sections.Annonce.push(`Statut sur la plateforme : ${LIBELLES_STATUT_ACHAT[statut] || statut}. ${statut === 'vendu' ? 'Article déjà vendu.' : 'Un autre acheteur est en cours d’achat : décidez rapidement, sans payer hors plateforme.'}`);
-  }
-  const publie = a.publieLe || page.publieLe;
-  if (publie) sections.Annonce.push(`Publiée : ${String(publie).slice(0, 40)}.`);
-  else nonVerifie.push('date de publication');
-  const lieu = a.lieu || page.lieu;
-  if (lieu) sections.Annonce.push(`Lieu : ${lieu}${a.distanceKm != null ? ` (environ ${a.distanceKm} km)` : ''}.`);
-  else nonVerifie.push('lieu / distance');
-  const livraison = a.livraison ?? page.livraison;
-  if (livraison === true) { score += 1; sections.Annonce.push('Livraison possible : utilisez le paiement sécurisé de la plateforme.'); }
-  else if (livraison === false) sections.Annonce.push('Remise en main propre seulement : vérifiez l’objet sur place et payez après l’avoir vu.');
-  else nonVerifie.push('livraison');
-  const autres = (contexte.annonces || []).filter(x => x.url !== a.url);
-  const memePhoto = a.photo ? autres.filter(x => x.photo && x.photo === a.photo) : [];
-  const memePrixTitre = autres.filter(x => x.prix === a.prix && a.prix != null
-    && sansAccents(x.titre).slice(0, 40) === sansAccents(a.titre).slice(0, 40));
-  if (memePhoto.length || memePrixTitre.length) {
-    score -= 2; alerte = true;
-    sections.Annonce.push(`Doublon suspect : ${memePhoto.length ? 'même photo' : 'même titre et même prix'} retrouvée sur ${Math.max(memePhoto.length, memePrixTitre.length)} autre(s) annonce(s) (${[...memePhoto, ...memePrixTitre].map(x => x.plateforme).filter((v, i, t) => t.indexOf(v) === i).join(', ')}) : copie d’annonce possible : prudence.`);
-  }
-  if (lecture.statut !== 'ok' && !page.description)
-    nonVerifie.push(`page de l’annonce (${lecture.note || 'lecture bloquée'}) : analyse fondée uniquement sur les informations de la recherche`);
-  /* 2.3.4 vraie analyse structurée, uniquement depuis les données lues :
-     produit à la base / photos et état visible / prix et revente /
-     vendeur et risques. Inconnu = dit, jamais inventé. */
-  const produit = [];
-  const descProd = descriptionProduit(contexte.recherche || a.titre || '',
-    contexte.annonces || [], 'occasion');
-  if (descProd?.texte) produit.push(descProd.texte);
-  const specsTitre = [];
-  const titreDesc = sansAccents([a.titre, description].filter(Boolean).join(' '));
-  const hzM = titreDesc.match(/\b(60|75|100|120|144|160|165|170|180|200|240|360)\s*hz\b/);
-  if (hzM) specsTitre.push(hzM[1] + ' Hz');
-  if (/\b(4k|uhd|2160p)\b/.test(titreDesc)) specsTitre.push('4K');
-  else if (/\b(qhd|wqhd|1440p|2k)\b/.test(titreDesc)) specsTitre.push('QHD 1440p');
-  else if (/\b(full ?hd|fhd|1080p)\b/.test(titreDesc)) specsTitre.push('Full HD 1080p');
-  if (/\boled\b/.test(titreDesc)) specsTitre.push('dalle OLED');
-  else if (/\bips\b/.test(titreDesc)) specsTitre.push('dalle IPS');
-  else if (/\bva\b/.test(titreDesc)) specsTitre.push('dalle VA');
-  const stockM = titreDesc.match(/\b(128|256|512|825)\s*(go|gb)\b/) || titreDesc.match(/\b(1|2|4)\s*(to|tb)\b/);
-  if (stockM) specsTitre.push(stockM[1] + ' ' + (/to|tb/.test(stockM[2]) ? 'To' : 'Go'));
-  if (specsTitre.length) produit.push('Caractéristiques indiquées dans l’annonce : ' + specsTitre.join(', ') + '.');
-  if (!descProd?.texte && !specsTitre.length) {
-    produit.push('Modèle et performances de base non confirmés par les informations lisibles : il n’est pas possible de déterminer s’il s’agit d’un bon modèle sans le nom exact. Demandez la référence précise au vendeur.');
-    nonVerifie.push('qualité et performances du modèle (référence exacte absente des informations lisibles)');
-  }
-  if (descProd?.ageNiveau === 'tres-vieux') produit.push('Pour qui : collection / rétro ou usage très limité, pas comme produit principal.');
-  else if (descProd?.ageNiveau === 'commence-dater') produit.push('Pour qui : choix intéressant si le prix est bas et l’usage peu exigeant ; si vous souhaitez le modèle le plus récent, privilégiez la génération suivante.');
-  else if (descProd?.ageNiveau === 'encore-bien') produit.push('Pour qui : usage actuel sans être dépassé, c’est le type de modèle qui se revend aussi le plus facilement.');
-  const etatLu = a.etat || page.etat || null;
-  const defautLu = description ? descSans.match(DEFAUTS_MENTIONNES) : null;
-  if (defautLu) sections.Photos.unshift(`État visible ou annoncé : un défaut est mentionné (« ${defautLu[0]} »), donc pas « comme neuf », malgré le titre éventuel. Le prix doit être évalué en tenant compte de ce défaut.`);
-  else if (etatLu) sections.Photos.unshift(`État annoncé : ${etatLu}. Sur les photos examinées localement (${analysePhotos.lisibles}/${photos.length} lisibles, netteté et lumière mesurées), aucun défaut fin ne peut être confirmé ni exclu : les rayures et l’usure restent à vérifier en agrandissant les photos ; l’analyse locale ne permet pas d’identifier le modèle exact sur photo.`);
-  else sections.Photos.unshift('État non précisé dans les informations lisibles, et les défauts fins (rayures, usure) ne sont pas détectables par l’analyse locale : agrandissez les photos et demandez l’écran ou l’objet allumé en gros plan.');
-  const prixNeufBrut = contexte.prixNeuf ?? a.prixNeuf ?? page.prixNeuf ?? null;
-  const controleNeuf = referencePrixFiable(prixNeufBrut, prix, contexte.annonces || []);
-  const prixNeuf = controleNeuf.fiable ? controleNeuf.valeur : null;
-  if (prixNeufBrut && !controleNeuf.fiable)
-    sections.Prix.push('Prix neuf ' + controleNeuf.raison + '. Aucun pourcentage n’est calculé sur cette base.');
-  let ecartPct = null, prixCible = null;
-  if (prix != null && habituel) {
-    ecartPct = Math.round((habituel - prix) / habituel * 100);
-    const margeBrute = Math.round(habituel - prix);
-    if (margeBrute > 0) sections.Prix.push(`Revente possible : autour du prix habituel (${fmt(habituel)}) si l’état est confirmé, soit environ ${fmt(margeBrute)} de marge brute avant frais, envoi et temps. Pas une garantie de vente à ce prix.`);
-    else sections.Prix.push(`Revente : difficile à rentabiliser, vous paieriez déjà le prix habituel (${fmt(habituel)}) ou plus.`);
-    const arrondir5 = (n) => Math.max(5, Math.round(n / 5) * 5);
-    prixCible = ecartPct >= 20 ? arrondir5(prix * 0.95)
-      : arrondir5(Math.min(prix * 0.92, habituel * 0.85));
-  }
-  if (prix != null && prixNeuf) {
-    const ecartNeuf = Math.round((prixNeuf - prix) / prixNeuf * 100);
-    sections.Prix.push(`Prix neuf de référence lu : ${fmt(prixNeuf)}, cette annonce est ${ecartNeuf >= 0 ? ecartNeuf + ' % en dessous' : (-ecartNeuf) + ' % au-dessus'}.`);
-  } else if (prix != null) nonVerifie.push('prix neuf exact (non fourni par les résultats affichés) : comparaison faite sur le prix habituel occasion');
-  const modele = nomModeleExact(a, contexte.recherche || '');
-  let liensAvis = [];
-  const avisSection = [];
-  if (!modele.exact && photos.length && typeof contexte.deduireModelePhoto === 'function') {
-    try {
-      contexte.onEtape?.('Modèle absent du titre : analyse de la photo pour déduire le modèle probable…');
-      const deduit = await contexte.deduireModelePhoto(photos[0]);
-      if (deduit?.nom) produit.push(`Modèle probable d’après la photo : ${deduit.nom} (confiance ${deduit.confiance || 'faible'}${deduit.alternatives?.length ? ', autres possibilités : ' + deduit.alternatives.join(', ') : ''}). Sans certitude : demandez la référence exacte au vendeur.`);
-      else produit.push('Modèle absent du titre et photo insuffisamment explicite pour le déduire de façon fiable : demandez la référence exacte au vendeur.');
-    } catch {
-      produit.push('Modèle absent du titre ; déduction depuis la photo impossible ici (lecture de la photo bloquée ou modèle de reconnaissance non chargé). Demandez la référence exacte au vendeur.');
-    }
-  } else if (!modele.exact && modele.nom) {
-    produit.push(`Référence exacte absente du titre : seule la mention suivante est connue : « ${modele.nom} » (gamme/marque). Les avis ci-dessous portent sur cette gamme, pas forcément ce modèle précis.`);
-  }
-  try {
-    contexte.onEtape?.('Recherche des avis et tests du modèle sur internet…');
-    const resAvis = await chercherAvisModele(modele);
-    liensAvis = resAvis.avis;
-    if (liensAvis.length) {
-      const synthese = synthesePreuves(liensAvis, modele.nom || a.titre);
-      liensAvis = synthese.sources; // 3 sources max, synthèse seulement
-      avisSection.push(synthese.texte);
-      for (const av of synthese.sources.slice(0, 3))
-        avisSection.push(`Preuve retenue — ${av.source}${av.note ? ' (note relevée : ' + av.note + ')' : ''} : ${av.extrait.slice(0, 180)}`);
-    } else if (resAvis.statut === 'bloque') {
-      avisSection.push('Avis et tests non lus : la recherche web est bloquée depuis cette version (le navigateur interdit souvent la lecture des autres sites). Aucune note ni aucun avis n’est donc inventé ; ouvrez les liens de recherche depuis l’extension pour vérifier.');
-      nonVerifie.push('avis/tests internet du modèle (lecture web bloquée)');
-    } else {
-      avisSection.push('Aucun avis ni test fiable trouvé sur internet pour ce modèle exact : aucune note ni aucun avis n’est inventé.');
-      nonVerifie.push('avis/tests internet du modèle (aucun résultat fiable)');
-    }
-  } catch {
-    avisSection.push('Recherche d’avis impossible pour le moment : aucun avis n’est inventé.');
-    nonVerifie.push('avis/tests internet du modèle');
-  }
-  for (const cle of Object.keys(sections))
-    sections[cle] = [...new Set(sections[cle].map(x => String(x).trim()).filter(Boolean))];
-  const sectionsOrdre = {
-    'Le produit à la base': produit,
-    'Avis et tests sur internet': avisSection,
-    'Photos et état visible': sections.Photos,
-    'Prix et revente': sections.Prix,
-    'Vendeur et risques': [...sections.Vendeur, ...sections.Description, ...sections.Annonce],
+    Object.values(n).forEach(visiter);
   };
-  let verdict = alerte || score <= -3 ? 'À éviter'
-    : (score >= 2 && (ecartPct == null || ecartPct >= 5)) ? 'À acheter' : 'À négocier';
-  let resumeIA = null;
-  if (!contexte.sansIA && (contexte.appelIA || iaDisponible('analyse'))) {
-    const statsComp = statistiquesPrix(contexte.annonces || []);
-    const rIA = await appelIA('analyse', {
-      recherche: contexte.recherche || a.titre || '',
-      annonce: { id: idAnnonceIA(a), titre: a.titre || '', prix,
-        plateforme: a.plateforme || '', description: description.slice(0, 800),
-        image: photos[0] || null, etat: etatLu, lieu,
-        vendeur: vendeur.nom ? { nom: vendeur.nom, note: vendeur.note ?? null,
-          nbAvis: vendeur.nbAvis ?? null } : null },
-      contexte: { prixHabituel: habituel, prixLeMoinsCher: moinsCher,
-        prixNeufFiable: prixNeuf, mediane: statsComp?.mediane ?? null,
-        q1: statsComp?.q1 ?? null, q3: statsComp?.q3 ?? null,
-        nbComparables: comparables.length },
-      analyseLocale: { verdict, score, ecartPct },
-    }, contexte);
-    const propreIA = (x) => String(x || '')
-      .replace(/[^.]*\b\d{3,}\s*%[^.]*\./g, '') // aucun % délirant affiché
-      .replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 600);
-    if (rIA && (rIA.texte || rIA.resume || rIA.verdict)) {
-      const lignesIA = [];
-      if (rIA.resume || rIA.texte) resumeIA = propreIA(rIA.resume || rIA.texte);
-      for (const cle of ['raisons', 'risques', 'questions'])
-        if (Array.isArray(rIA[cle]))
-          lignesIA.push(...rIA[cle].slice(0, 4).map(x => propreIA(x)).filter(Boolean));
-      if (['À acheter', 'À négocier', 'À éviter'].includes(rIA.verdict)
-          && !(alerte && rIA.verdict === 'À acheter')) verdict = rIA.verdict;
-      const vetoAnalyse = vetoSanite(a, contexte.recherche || a.titre || '',
-        { annonces: contexte.annonces || [], prixHabituel: habituel, prixNeuf: prixNeufBrut });
-      if (vetoAnalyse.recommandation && (verdict === 'À acheter' || rIA.verdict === 'À acheter')) {
-        verdict = (alerte || vetoAnalyse.classement) ? 'À éviter' : 'À négocier';
-        lignesIA.push('Contrôle de cohérence : ' + vetoAnalyse.raisons.join(' ; ')
-          + '. Le verdict « à acheter » est écarté malgré l’analyse IA.');
-        resumeIA = null;
+  blocsJsonLd(text).forEach(visiter);
+  return out;
+}
+// --- Lecture générique (1.4.0) : tout internet lisible, pas que quelques
+// sites. JSON-LD, __NEXT_DATA__, cartes génériques lien+prix. Jamais de
+// prix inventé : sans prix lu dans la page, pas d'offre.
+function urlAbsolue(href, base) {
+  try { return new URL(decode(href), base).href.split('#')[0]; } catch { return null; }
+}
+function parseNextDataNeuf(text, plateforme, base) {
+  const out = [], vus = new Set();
+  const data = nextData(text);
+  if (!data) return out;
+  const visiter = (n, prof) => {
+    if (!n || typeof n !== 'object' || prof > 12 || out.length >= 30) return;
+    if (Array.isArray(n)) { n.forEach(x => visiter(x, prof + 1)); return; }
+    const titre = n.name || n.title || n.productName || n.label;
+    const prixBrut = n.price ?? n.currentPrice ?? n.salePrice ?? n.priceValue
+      ?? n.offers?.price ?? n.offers?.lowPrice;
+    const deviseN = n.priceCurrency || n.currency || n.currencyCode
+      || n.offers?.priceCurrency || null;
+    const prix = typeof prixBrut === 'number' ? prixBrut
+      : (typeof prixBrut === 'string' ? prixFr(prixBrut, deviseN) : null);
+    const href = n.url || n.href || n.link || n.productUrl || n.permalink;
+    if (titre && prix > 1 && href && typeof titre === 'string' && titre.length > 3) {
+      const url = urlAbsolue(String(href), base);
+      if (url && !vus.has(url)) {
+        vus.add(url);
+        const img = n.image || n.imageUrl || n.thumbnail || n.picture;
+        out.push(offreNeuve({ titre, prix, plateforme, url, deviseDetectee: deviseN,
+          photo: typeof img === 'string' ? img : (img?.url || img?.src || null),
+          segment: JSON.stringify(n).slice(0, 800) }));
       }
-      const cibleIA = Number(rIA.prixCible);
-      if (prix && cibleIA >= prix * 0.5 && cibleIA <= prix * 1.05)
-        prixCible = Math.round(cibleIA);
-      if (lignesIA.length) sectionsOrdre['Analyse Searchee-2'] = lignesIA;
-      if (resumeIA) sectionsOrdre['Analyse Searchee-2'] =
-        [resumeIA, ...(sectionsOrdre['Analyse Searchee-2'] || [])];
     }
+    Object.values(n).forEach(x => visiter(x, prof + 1));
+  };
+  visiter(data, 0);
+  return out;
+}
+function parseGeneriqueNeuf(text, plateforme, base) {
+  const out = [], vus = new Set();
+  // Ancres produit : titre (texte, alt, title) + prix € dans les 2500
+  // caractères qui suivent, dans la même carte.
+  const re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]{0,1200}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(text)) && out.length < 40) {
+    const href = decode(m[1]);
+    if (!href || href.startsWith('#') || href.startsWith('javascript')
+        || /\/(panier|cart|compte|account|login|connexion|aide|help|contact|blog|avis|review)/i.test(href)) continue;
+    const url = urlAbsolue(href, base);
+    if (!url || vus.has(url)) continue;
+    const interieur = m[2];
+    const avant = text.slice(Math.max(0, m.index - 1800), m.index);
+    const titre = textePropre((interieur.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1]
+      || (m[0].match(/\btitle="([^"]{4,})"/) || [])[1]
+      || (m[0].match(/aria-label="([^"]{4,})"/) || [])[1]
+      || interieur
+      || ([...avant.matchAll(/<img[^>]+alt="([^"]{4,})"/g)].pop() || [])[1] || '');
+    if (!titre || titre.length < 4 || titre.length > 180) continue;
+    let titreFinal = titre;
+    if (!/[a-zà-ÿ]{3,}/i.test(titre) || /^[\d\s.,€()]+$/.test(titre)) {
+      const seg = text.slice(m.index, m.index + 3500);
+      titreFinal = textePropre((seg.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+        || (seg.match(/<img[^>]+alt="([^"]{4,})"/) || [])[1] || '');
+      if (!titreFinal || !/[a-zà-ÿ]{3,}/i.test(titreFinal)) continue;
+    }
+    if (/^(voir|acheter|ajouter|en savoir|détails|details|comparer|accueil|menu)/i.test(titre)) continue;
+    const segment = text.slice(m.index, m.index + 6500);
+    const { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(segment);
+    if (!prix || prix < 2) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre: titreFinal, prix, plateforme, url, segment, deviseDetectee,
+      photo: (segment.match(/<img[^>]+(?:src|data-src)="([^"]+)"/) || [])[1]?.replace(/&amp;/g, '&') || null }));
   }
-  const resume = resumeIA || (verdict === 'À acheter'
-    ? `À acheter${prixCible ? `, idéalement autour de ${fmt(prixCible)} si le vendeur accepte une légère baisse` : ''} : le produit, le prix et les signaux relevés sont cohérents. Vérifiez néanmoins l’état en personne avant de payer.`
-    : verdict === 'À éviter'
-      ? 'À éviter en l’état : au moins un signal sérieux est relevé ci-dessous. Ne payez jamais hors plateforme, et n’achetez que si le vendeur lève le doute avec des preuves.'
-      : `À négocier${prixCible ? ` : visez environ ${fmt(prixCible)}` : ''}. Aucun élément rédhibitoire dans les informations lues, mais au prix affiché, l’achat n’est pas évident.`);
-  return { verdict, resume, score, sections: sectionsOrdre, prixCible, ecartPct,
-    modele, liensAvis,
-    nonVerifie: [...new Set(nonVerifie)],
-    lecture: lecture.statut, nbPhotos: photos.length };
+  return out;
 }
-
-/* =====================================================================
-   NOYAU 4.8.0 — architecture de classement refaite A-Z.
-   Pipeline : normalisation de la requête (intention) -> scoring
-   multi-signaux par annonce (titre, description, image URL/alt/
-   dimensions, prix vs médiane/quartiles, plateforme, état, vendeur)
-   -> classification probabiliste avec confiance -> seuls les douteux
-   partent vers l'IA serveur (POST /api/ia, tâche « classement »),
-   en arrière-plan pendant l'affichage, verdicts en cache local,
-   repli local complet si serveur absent ou quota épuisé.
-   Les règles de nature/compatibilité existantes restent UN signal
-   fort du scoring, plus le seul juge : une preuve contraire nette
-   (batterie en tête, écran de marque gaming rangé accessoire, budget
-   explicite) les corrige, et la confiance dit quand demander l'IA.
-   ===================================================================== */
-function normaliserRequete(q, contexte = {}) {
-  const brut = String(q || '').trim();
-  const qSans = sansAccents(brut).replace(/['’]/g, ' ');
-  // Budget explicite seulement : « sous 100 € », « max 100 », « entre 50 et 100 € ».
-  let budgetMax = null, budgetMin = null;
-  const entre = qSans.match(/entre\s*(\d{1,6})\s*(?:€|euros?)?\s*et\s*(\d{1,6})/);
-  if (entre) { budgetMin = +entre[1]; budgetMax = +entre[2]; }
-  const maxM = qSans.match(/(?:sous|moins de|max(?:imum)?|budget(?: de)?|jusqu a|pas plus de)\s*(\d{1,6})\s*(?:€|euros?)?/);
-  if (!budgetMax && maxM) budgetMax = +maxM[1];
-  // Exclusions explicites seulement (-mot, « exclure X », « sauf X »).
-  // « sans manette » est une contrainte de contenu, pas une exclusion
-  // d'annonces citant la manette : on la note sans l'appliquer en tri.
-  const exclusions = [...qSans.matchAll(/(?:^|\s)-([a-z0-9]{3,})/g)].map(m => m[1]);
-  for (const m of qSans.matchAll(/\b(?:exclure|sauf|pas de|aucun[e]?)\s+([a-z0-9]{3,})/g))
-    if (!exclusions.includes(m[1])) exclusions.push(m[1]);
-  const contraintes = [...qSans.matchAll(/\bsans\s+([a-z0-9]{3,})/g)].map(m => 'sans ' + m[1]);
-  // Le budget et les exclusions ne sont pas le produit : « écran gaming
-  // sous 150 € -support » cherche un écran gaming, pas un accessoire 150.
-  const requeteNettoyee = brut
-    .replace(/\bentre\s*\d{1,6}\s*(?:€|euros?)?\s*et\s*\d{1,6}\s*(?:€|euros?)?/gi, ' ')
-    .replace(/\b(?:sous|moins de|max(?:imum)?|budget(?: de)?|jusqu['’]a|pas plus de)\s*\d{1,6}\s*(?:€|euros?)?/gi, ' ')
-    .replace(/(?:^|\s)-[a-z0-9]{3,}/gi, ' ')
-    .replace(/\b(?:exclure|sauf|pas de|aucun[e]?)\s+[a-z0-9]{3,}/gi, ' ')
-    .replace(/\s+/g, ' ').trim() || brut;
-  const idn = identiteRecherche(requeteNettoyee);
-  const plan = planClassement(requeteNettoyee,
-    analyserRequeteSansIntention(requeteNettoyee));
-  const cherche = typeCherche(sansAccents(requeteNettoyee));
-  const tokens = tokensTitre(requeteNettoyee);
-  const variantes = tokens.filter(w => MOTS_VARIANTE.has(w)
-    || /^\d+(hz|go|to|gb|tb|pouces?)$/.test(w)
-    || ['oled','qled','ips','va','tn','azerty','qwerty','slim','digital','lecteur'].includes(w));
-  const typeProduit = plan.type === 'libre'
-    ? (analyserRequeteSansIntention(requeteNettoyee).pepites
-      || MOTS_ART_MOBILIER.test(sansAccents(requeteNettoyee)) ? 'art' : 'generique')
-    : (idn.precise ? 'exact' : 'generique');
-  return { requete: brut, requeteNettoyee, qSans: sansAccents(requeteNettoyee), cherche, plan: plan.type, raisonPlan: plan.raison,
-    typeProduit, precise: idn.precise, generique: idn.generique,
-    categories: idn.categories, marques: idn.marques, codes: idn.codes,
-    modeles: idn.modeles, tokens: idn.tokens, variantes,
-    budgetMax, budgetMin, exclusions, contraintes,
-    confiance: idn.precise ? 0.95 : idn.categories.length ? 0.85 : 0.6 };
+// Filet recherche web : résultats Bing / DuckDuckGo / Qwant avec prix lu
+// dans le titre ou l'extrait. Étiquette « via recherche web », marchand =
+// domaine du résultat. Aucun prix deviné.
+function parseRechercheWeb(text, moteur) {
+  const out = [], vus = new Set();
+  const blocs = text.split(/<li class="b_algo"|<div class="result[^"]*"|<article[^>]*>/).slice(1, 31);
+  for (const bloc of blocs) {
+    const lien = bloc.match(/href="(https?:\/\/[^"]+)"/);
+    if (!lien) continue;
+    let url = decode(lien[1]);
+    const uddg = url.match(/[?&]uddg=([^&]+)/);
+    if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch { /* garde */ } }
+    let hote = '';
+    try { hote = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
+    if (/(bing|duckduckgo|qwant|google|youtube|wikipedia|facebook|instagram|tiktok|pinterest)\./.test(hote)) continue;
+    if (vus.has(url)) continue;
+    const titre = textePropre((bloc.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+      || (bloc.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/) || [])[1] || '');
+    const extrait = textePropre(bloc).slice(0, 600);
+    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(titre + ' ' + extrait);
+    // « kr » seul est ambigu (SEK/DKK/NOK) : le domaine tranche, sinon
+    // on ne publie pas un prix en euros inventé.
+    if (prix && !deviseDetectee && /\bkr\b/i.test(titre + ' ' + extrait)) {
+      deviseDetectee = /\.se$/.test(hote) ? 'SEK' : /\.dk$/.test(hote) ? 'DKK'
+        : /\.no$/.test(hote) ? 'NOK' : null;
+      if (!deviseDetectee) continue;
+    }
+    if (!titre || !prix) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre, description: extrait, prix, url, deviseDetectee,
+      plateforme: hote + ' (via ' + moteur + ')', segment: extrait,
+      livraison: null, livraisonTexte: null, stock: null }));
+  }
+  return out;
 }
-// Évite la récursion analyserRequete -> normaliserRequete -> analyserRequete.
-function analyserRequeteSansIntention(q) {
+function parseAmazon(text, plateforme = 'Amazon France', base = 'https://www.amazon.fr') {
+  const out = [], vus = new Set();
+  for (const morceau of text.split(/data-component-type="s-search-result"/).slice(1, 41)) {
+    const seg = morceau.slice(0, 12000);
+    const lien = seg.match(/href="(\/[^"]*\/dp\/[A-Z0-9]{10}[^"]*)"/)
+      || seg.match(/href="(\/dp\/[A-Z0-9]{10}[^"]*)"/);
+    const titre = textePropre((seg.match(/<h2[^>]*>[\s\S]*?<span[^>]*>([^<]+)<\/span>/) || [])[1]
+      || (seg.match(/<img[^>]+alt="([^"]+)"/) || [])[1] || '');
+    const horsEcran = (seg.match(/class="a-offscreen">([^<]+)</) || [])[1];
+    let { prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(horsEcran || '');
+    if (!prix) {
+      // Prix visuel Amazon : symbole, partie entière, centimes en exposant
+      // (« kr » + « 2,037 » + « 20 ») — jamais le petit prix d'à côté.
+      const entier = (seg.match(/class="a-price-whole">([\d\s.,']+)</) || [])[1];
+      const centimes = (seg.match(/class="a-price-fraction">(\d{1,2})</) || [])[1];
+      const symbole = (seg.match(/class="a-price-symbol">([^<]+)</) || [])[1]?.trim();
+      if (entier) {
+        const basePrix = prixFr(entier, symbole === 'kr' ? 'SEK' : null);
+        prix = basePrix != null ? basePrix + (centimes ? Number(centimes) / 100 : 0) : null;
+        deviseDetectee = DEVISE_SYMBOLE[symbole] ?? null;
+      }
+    }
+    if (!prix) ({ prix, devise: deviseDetectee } = prixEtDeviseDepuisHtml(seg));
+    if (!lien || !titre || !prix) continue;
+    const url = base + decode(lien[1]).split('?')[0].split('/ref=')[0];
+    if (vus.has(url)) continue;
+    vus.add(url);
+    out.push(offreNeuve({ titre, prix, plateforme, url, segment: seg, deviseDetectee,
+      photo: (seg.match(/<img[^>]+src="([^"]+)"/) || [])[1] || null }));
+  }
+  return out;
+}
+const MARCHANDS_NEUF = {
+  // Comparateurs : ils regardent des centaines de marchands d'un coup.
+  idealo: { nom: 'Idealo', visite: true, url: q => `https://www.idealo.fr/prixcomparatif/chercher.html?q=${encodeURIComponent(q)}`, base: 'https://www.idealo.fr' },
+  ledenicheur: { nom: 'LeDénicheur', visite: true, url: q => `https://www.ledenicheur.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.ledenicheur.fr' },
+  kelkoo: { nom: 'Kelkoo', visite: true, url: q => `https://www.kelkoo.fr/search?query=${encodeURIComponent(q)}`, base: 'https://www.kelkoo.fr' },
+  twenga: { nom: 'Twenga', visite: true, url: q => `https://www.twenga.fr/search/?q=${encodeURIComponent(q)}`, base: 'https://www.twenga.fr' },
+  bingshopping: { nom: 'Bing Shopping', url: q => `https://www.bing.com/shop?q=${encodeURIComponent(q)}&setlang=fr&cc=FR`, base: 'https://www.bing.com' },
+  // Grands marchands FR (visite réelle si la lecture directe bloque).
+  amazon: { nom: 'Amazon France', pays: 'France', paysCode: 'FR', visite: true, parse: parseAmazon, url: q => `https://www.amazon.fr/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.fr' },
+  cdiscount: { nom: 'Cdiscount', visite: true, url: q => `https://www.cdiscount.com/search/10/${encodeURIComponent(q)}.html`, base: 'https://www.cdiscount.com' },
+  fnac: { nom: 'Fnac', visite: true, url: q => `https://www.fnac.com/SearchResult/ResultList.aspx?SCat=0%211&Search=${encodeURIComponent(q)}`, base: 'https://www.fnac.com' },
+  darty: { nom: 'Darty', visite: true, url: q => `https://www.darty.com/nav/recherche?text=${encodeURIComponent(q)}`, base: 'https://www.darty.com' },
+  boulanger: { nom: 'Boulanger', visite: true, url: q => `https://www.boulanger.com/resultats?tr=${encodeURIComponent(q)}`, base: 'https://www.boulanger.com' },
+  leclerc: { nom: 'E.Leclerc', visite: true, url: q => `https://www.e.leclerc/recherche?q=${encodeURIComponent(q)}`, base: 'https://www.e.leclerc' },
+  auchan: { nom: 'Auchan', url: q => `https://www.auchan.fr/recherche?text=${encodeURIComponent(q)}`, base: 'https://www.auchan.fr', parse: parseAuchan },
+  manomano: { visite: true, nom: 'ManoMano', url: q => `https://www.manomano.fr/recherche/${encodeURIComponent(q)}`, base: 'https://www.manomano.fr' },
+  leroymerlin: { nom: 'Leroy Merlin', visite: true, url: q => `https://www.leroymerlin.fr/recherche?q=${encodeURIComponent(q)}`, base: 'https://www.leroymerlin.fr' },
+  castorama: { visite: true, nom: 'Castorama', url: q => `https://www.castorama.fr/search?term=${encodeURIComponent(q)}`, base: 'https://www.castorama.fr' },
+  electrodepot: { nom: 'Electro Dépôt', url: q => `https://www.electrodepot.fr/catalogsearch/result/?q=${encodeURIComponent(q)}`, base: 'https://www.electrodepot.fr', parse: parseElectroDepot },
+  rakuten: { nom: 'Rakuten', visite: true, url: q => `https://fr.shopping.rakuten.com/search/${encodeURIComponent(q)}`, base: 'https://fr.shopping.rakuten.com' },
+  // Tech / audio spécialisés.
+  ldlc: { nom: 'LDLC', url: q => `https://www.ldlc.com/recherche/${encodeURIComponent(q)}/`, base: 'https://www.ldlc.com', parse: (t) => parsePdtItem(t, 'LDLC', 'https://www.ldlc.com') },
+  materiel: { nom: 'Materiel.net', url: q => `https://www.materiel.net/recherche/${encodeURIComponent(q)}/`, base: 'https://www.materiel.net', parse: parseMateriel },
+  rueducommerce: { nom: 'Rue du Commerce', url: q => `https://www.rueducommerce.fr/recherche/${encodeURIComponent(q)}`, base: 'https://www.rueducommerce.fr', parse: (t) => parsePdtItem(t, 'Rue du Commerce', 'https://www.rueducommerce.fr') },
+  topachat: { visite: true, nom: 'Top Achat', url: q => `https://www.topachat.com/pages/recherche.php?cat=&cherche=${encodeURIComponent(q)}`, base: 'https://www.topachat.com' },
+  alternate: { visite: true, nom: 'Alternate', url: q => `https://www.alternate.fr/html/search.html?query=${encodeURIComponent(q)}`, base: 'https://www.alternate.fr' },
+  sonvideo: { nom: 'Son-Vidéo', visite: true, url: q => `https://www.son-video.com/recherche?query=${encodeURIComponent(q)}`, base: 'https://www.son-video.com' },
+  cobra: { visite: true, nom: 'Cobra', url: q => `https://www.cobra.fr/recherche?controller=search&s=${encodeURIComponent(q)}`, base: 'https://www.cobra.fr' },
+  cultura: { nom: 'Cultura', visite: true, url: q => `https://www.cultura.com/search?q=${encodeURIComponent(q)}`, base: 'https://www.cultura.com' },
+  decathlon: { nom: 'Decathlon', visite: true, url: q => `https://www.decathlon.fr/search?Ntt=${encodeURIComponent(q)}`, base: 'https://www.decathlon.fr' },
+  // Autres pays : comparer aussi hors France (visite réelle si bloqué).
+  'amazon-de': { nom: 'Amazon Allemagne', pays: 'Allemagne', paysCode: 'DE', visite: true, parse: t => parseAmazon(t, 'Amazon Allemagne', 'https://www.amazon.de'), url: q => `https://www.amazon.de/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.de' },
+  'amazon-es': { nom: 'Amazon Espagne', pays: 'Espagne', paysCode: 'ES', visite: true, parse: t => parseAmazon(t, 'Amazon Espagne', 'https://www.amazon.es'), url: q => `https://www.amazon.es/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.es' },
+  'amazon-it': { nom: 'Amazon Italie', pays: 'Italie', paysCode: 'IT', visite: true, parse: t => parseAmazon(t, 'Amazon Italie', 'https://www.amazon.it'), url: q => `https://www.amazon.it/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.it' },
+  'amazon-nl': { nom: 'Amazon Pays-Bas', pays: 'Pays-Bas', paysCode: 'NL', visite: true, parse: t => parseAmazon(t, 'Amazon Pays-Bas', 'https://www.amazon.nl'), url: q => `https://www.amazon.nl/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.nl' },
+  'amazon-be': { nom: 'Amazon Belgique', pays: 'Belgique', paysCode: 'BE', visite: true, parse: t => parseAmazon(t, 'Amazon Belgique', 'https://www.amazon.com.be'), url: q => `https://www.amazon.com.be/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.com.be' },
+  'amazon-uk': { nom: 'Amazon Royaume-Uni', pays: 'Royaume-Uni', paysCode: 'GB', devise: 'GBP', visite: true, parse: t => parseAmazon(t, 'Amazon Royaume-Uni', 'https://www.amazon.co.uk'), url: q => `https://www.amazon.co.uk/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.co.uk' },
+  'amazon-pl': { nom: 'Amazon Pologne', pays: 'Pologne', paysCode: 'PL', devise: 'PLN', visite: true, parse: t => parseAmazon(t, 'Amazon Pologne', 'https://www.amazon.pl'), url: q => `https://www.amazon.pl/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.pl' },
+  'amazon-se': { nom: 'Amazon Suède', pays: 'Suède', paysCode: 'SE', devise: 'SEK', visite: true, parse: t => parseAmazon(t, 'Amazon Suède', 'https://www.amazon.se'), url: q => `https://www.amazon.se/s?k=${encodeURIComponent(q)}`, base: 'https://www.amazon.se' },
+  'idealo-de': { nom: 'Idealo Allemagne', pays: 'Allemagne', paysCode: 'DE', visite: true, url: q => `https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=${encodeURIComponent(q)}`, base: 'https://www.idealo.de' },
+  'idealo-es': { nom: 'Idealo Espagne', pays: 'Espagne', paysCode: 'ES', visite: true, url: q => `https://www.idealo.es/precios/comparador.html?q=${encodeURIComponent(q)}`, base: 'https://www.idealo.es' },
+  'mediamarkt-de': { nom: 'MediaMarkt Allemagne', pays: 'Allemagne', paysCode: 'DE', visite: true, url: q => `https://www.mediamarkt.de/de/search.html?query=${encodeURIComponent(q)}`, base: 'https://www.mediamarkt.de' },
+  'saturn-de': { nom: 'Saturn Allemagne', pays: 'Allemagne', paysCode: 'DE', visite: true, url: q => `https://www.saturn.de/de/search.html?query=${encodeURIComponent(q)}`, base: 'https://www.saturn.de' },
+  'alternate-de': { nom: 'Alternate Allemagne', pays: 'Allemagne', paysCode: 'DE', visite: true, url: q => `https://www.alternate.de/html/search.html?query=${encodeURIComponent(q)}`, base: 'https://www.alternate.de' },
+  'bol-nl': { nom: 'bol Pays-Bas', pays: 'Pays-Bas', paysCode: 'NL', visite: true, url: q => `https://www.bol.com/nl/nl/s/?searchtext=${encodeURIComponent(q)}`, base: 'https://www.bol.com' },
+  'coolblue-nl': { nom: 'Coolblue Pays-Bas', pays: 'Pays-Bas', paysCode: 'NL', visite: true, url: q => `https://www.coolblue.nl/zoeken?query=${encodeURIComponent(q)}`, base: 'https://www.coolblue.nl' },
+  'pccomponentes-es': { nom: 'PcComponentes Espagne', pays: 'Espagne', paysCode: 'ES', visite: true, url: q => `https://www.pccomponentes.com/buscar/?query=${encodeURIComponent(q)}`, base: 'https://www.pccomponentes.com' },
+  'mediaworld-it': { nom: 'MediaWorld Italie', pays: 'Italie', paysCode: 'IT', visite: true, url: q => `https://www.mediaworld.it/it/search.html?query=${encodeURIComponent(q)}`, base: 'https://www.mediaworld.it' },
+  'currys-uk': { nom: 'Currys Royaume-Uni', pays: 'Royaume-Uni', paysCode: 'GB', devise: 'GBP', visite: true, url: q => `https://www.currys.co.uk/search?q=${encodeURIComponent(q)}`, base: 'https://www.currys.co.uk' },
+  'argos-uk': { nom: 'Argos Royaume-Uni', pays: 'Royaume-Uni', paysCode: 'GB', devise: 'GBP', visite: true, url: q => `https://www.argos.co.uk/search/${encodeURIComponent(q)}/`, base: 'https://www.argos.co.uk' },
+  // Filet tout internet : recherche web publique avec prix.
+  bingweb: { nom: 'Recherche web (Bing)', web: 'Bing', url: q => `https://www.bing.com/search?q=${encodeURIComponent('"' + q + '" acheter prix €')}&setlang=fr&cc=FR`, base: 'https://www.bing.com' },
+  ddgweb: { nom: 'Recherche web (DuckDuckGo)', web: 'DuckDuckGo', url: q => `https://html.duckduckgo.com/html/?q=${encodeURIComponent('"' + q + '" acheter prix')}`, base: 'https://html.duckduckgo.com' },
+  qwantweb: { nom: 'Recherche web (Qwant)', web: 'Qwant', url: q => `https://www.qwant.com/?q=${encodeURIComponent('"' + q + '" acheter prix')}&t=web`, base: 'https://www.qwant.com' },
+};
+// Boutiques officielles des marques, ajoutées quand la marque est cherchée.
+const MARQUES_NEUF = [
+  ['soundcore', 'Soundcore (officiel)', q => `https://fr.soundcore.com/search?q=${encodeURIComponent(q)}`, 'https://fr.soundcore.com'],
+  ['anker', 'Anker (officiel)', q => `https://fr.anker.com/search?q=${encodeURIComponent(q)}`, 'https://fr.anker.com'],
+  ['samsung', 'Samsung (officiel)', q => `https://www.samsung.com/fr/search/?searchvalue=${encodeURIComponent(q)}`, 'https://www.samsung.com'],
+  ['apple', 'Apple (officiel)', q => `https://www.apple.com/fr/search/${encodeURIComponent(q)}`, 'https://www.apple.com'],
+  ['sony', 'Sony (officiel)', q => `https://www.sony.fr/search?query=${encodeURIComponent(q)}`, 'https://www.sony.fr'],
+  ['logitech', 'Logitech (officiel)', q => `https://www.logitech.com/fr-fr/search?q=${encodeURIComponent(q)}`, 'https://www.logitech.com'],
+  ['jbl', 'JBL (officiel)', q => `https://fr.jbl.com/search?q=${encodeURIComponent(q)}`, 'https://fr.jbl.com'],
+  ['bose', 'Bose (officiel)', q => `https://www.bose.fr/fr_fr/search.html?q=${encodeURIComponent(q)}`, 'https://www.bose.fr'],
+  ['dyson', 'Dyson (officiel)', q => `https://www.dyson.fr/search-results?q=${encodeURIComponent(q)}`, 'https://www.dyson.fr'],
+  ['philips', 'Philips (officiel)', q => `https://www.philips.fr/search.html#q=${encodeURIComponent(q)}`, 'https://www.philips.fr'],
+  ['xiaomi', 'Xiaomi (officiel)', q => `https://www.mi.com/fr/search?q=${encodeURIComponent(q)}`, 'https://www.mi.com'],
+  ['honor', 'Honor (officiel)', q => `https://www.hihonor.com/fr/search/?q=${encodeURIComponent(q)}`, 'https://www.hihonor.com'],
+  ['rowenta', 'Rowenta (officiel)', q => `https://www.rowenta.fr/search?q=${encodeURIComponent(q)}`, 'https://www.rowenta.fr'],
+  ['tefal', 'Tefal (officiel)', q => `https://www.tefal.fr/search?q=${encodeURIComponent(q)}`, 'https://www.tefal.fr'],
+  ['moulinex', 'Moulinex (officiel)', q => `https://www.moulinex.fr/search?q=${encodeURIComponent(q)}`, 'https://www.moulinex.fr'],
+  ['garmin', 'Garmin (officiel)', q => `https://www.garmin.com/fr-FR/search/?q=${encodeURIComponent(q)}`, 'https://www.garmin.com'],
+];
+function marchandsPour(q, sites) {
   const qSans = sansAccents(q);
-  const designer = DESIGNERS_PEPITES.find(d => d.cles.some(c => qSans.includes(sansAccents(c))));
-  const vintage = MOTS_VINTAGE.some(m => qSans.includes(sansAccents(m)));
-  const tech = MARQUES_TECH.some(m => new RegExp(`(^|[^a-z0-9])${m.replace(/ /g, '\\s+')}([^a-z0-9]|$)`).test(qSans));
-  let pepites = null;
-  if (designer) pepites = { nom: designer.nom };
-  else if (!tech && vintage) pepites = { nom: String(q || '').trim() };
-  return { tech, vintage, pepites };
+  const liste = Object.entries(MARCHANDS_NEUF)
+    .filter(([id]) => !sites?.length || sites.includes(id))
+    .map(([id, m]) => ({ id, ...m }));
+  if (!sites?.length) {
+    for (const [cle, nom, url, base] of MARQUES_NEUF)
+      if (new RegExp(`(^|[^a-z0-9])${cle}([^a-z0-9]|$)`).test(qSans))
+        liste.push({ id: 'marque-' + cle, nom, url, base, visite: true });
+  }
+  return liste;
 }
-function cleVendeur(a) {
-  const brut = a?.vendeur?.nom || a?.vendeurNom || (typeof a?.vendeur === 'string' ? a.vendeur : '')
-    || a?.seller || '';
-  const propre = sansAccents(nettoyerNomVendeur(brut)).replace(/[^a-z0-9]+/g, ' ').trim();
-  return propre.length >= 3 ? propre : null;
+// Visite réelle (onglet arrière-plan extension / WebView invisible appli),
+// comme Leboncoin : même visite que si ItZzz ouvrait la page. Captcha =
+// bloqué honnête, aucun contournement. Plafond de visites par recherche.
+let visitesNeufRestantes = 0;
+async function visiteReelleNeuf(m, q) {
+  if (visitesNeufRestantes <= 0) return null;
+  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return null;
+  visitesNeufRestantes--;
+  try {
+    const r = await chrome.runtime.sendMessage({
+      type: 'searchee-visite-neuf', url: m.url(q), nom: m.nom, delaiMs: 9000 });
+    if (!r) return null;
+    const annonces = enrichirPays((r.annonces || []).map(a => offreNeuve({
+      titre: a.titre, prix: a.prix, plateforme: a.plateforme || m.nom,
+      url: a.url, photo: a.photo || null, segment: a.segment || '' })), m);
+    return { statut: annonces.length ? 'ok' : (r.statut || 'vide'),
+      code: r.code || null, annonces, note: r.note || null };
+  } catch { return null; }
 }
-const MARQUES_ECRAN = ['iiyama','aoc','benq','viewsonic','lg','samsung','msi','asus','acer','hp','dell','philips','gigabyte','alienware','odyssey','predator','ultragear'];
-const GAMMES_GAMING_ECRAN = /(gaming|gamer|g-master|g master|red eagle|black hawk|odyssey|predator|ultragear|\brog\b|tuf gaming|nitro|omen|legion|alienware|optix|\bmag\d|aoc g\d|samsung g\d|lg g[pnr]\d|zowie|benq xl|viewsonic xg)/;
-/* --- Veto de bon sens (sanity veto) ---
-   Dernière couche, au-dessus des règles, du scoring ET de l'IA
-   serveur : une annonce absurde pour la recherche n'est jamais
-   classée principal, jamais recommandée, jamais « à acheter »,
-   même si l'IA le dit. Deux niveaux :
-   - vetoClassement : nature/catégorie incohérente (batterie pour un
-     écran, dalle de remplacement, accessoire en tête, exclusion,
-     budget explicite dépassé) -> volet forcé hors principal.
-   - vetoRecommandation : prix aberrant vs marché, prix trop beau
-     pour être le produit complet, HS/défaut grave, statut/stock,
-     devise « kr » non convertie, image contradictoire -> l'annonce
-     peut rester visible dans son volet, mais jamais sélection,
-     top 3, reco du chat ni verdict « à acheter ». */
-function vetoSanite(a, q, contexte = {}) {
-  const raisons = [];
-  let voletForce = null, recommandation = false;
-  if (!a) return { veto: true, classement: true, recommandation: true,
-    voletForce: 'exclu', raisons: ['annonce absente'] };
-  const intention = contexte.intention || normaliserRequete(q || '');
-  const t = sansAccents(a.titre || '').replace(/['’]/g, ' ');
-  const tete = t.trim();
-  const qSans = intention.qSans;
-  const chercheEcran = /\b(ecran|moniteur|monitor|display)\b/.test(qSans);
-  const chercheBatterie = /\b(batterie|bateria|batteria|akku|batterij)\b/.test(qSans);
-  if (intention.cherche === 'principal') {
-    if (!chercheBatterie && (/^(batterie|bateria|batteria|battery|akku|batterij)\b/.test(tete)
-        || /\b(batterie|bateria|batteria|akku) (de remplacement|pour|compatible)\b/.test(t)
-          && !/^(ecran|moniteur|console|telephone|smartphone|pc|ordinateur)\b/.test(tete))) {
-      voletForce = 'accessoires';
-      raisons.push('motif d’exclusion : batterie/pièce, pas le produit cherché');
+async function marchandNeuf(m, q, delai = 6000) {
+  let direct = null;
+  try {
+    const { status, text } = await getText(m.url(q), {}, UA, delai);
+    if (status === 200 && text.length >= 500) {
+      let out = m.web ? parseRechercheWeb(text, m.web)
+        : (m.parse ? m.parse(text) : []);
+      if (!out.length && !m.web) out = parseJsonLdNeuf(text, m.nom, m.base);
+      if (!out.length && !m.web) out = parseNextDataNeuf(text, m.nom, m.base);
+      if (!out.length && !m.web) out = parseGeneriqueNeuf(text, m.nom, m.base);
+      if (out.length) return { statut: 'ok', annonces: enrichirPays(out, m) };
+      direct = { statut: 'pas_encore', annonces: [],
+        note: `${m.nom} n’affiche pas ses prix sur la page publique lisible.` };
+    } else {
+      direct = { statut: 'bloque', code: status, annonces: [],
+        note: `${m.nom} bloque temporairement la lecture automatique.` };
     }
-    if (chercheEcran && /^(support|pied|bras|alimentation|bloc alimentation|cable|adaptateur|fixation|dalle)\b/.test(tete)) {
-      voletForce = /^(dalle)\b/.test(tete) ? 'pieces' : 'accessoires';
-      raisons.push('motif d’exclusion : accessoire/pièce d’écran, pas un écran complet');
+  } catch (e) {
+    const expire = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+    direct = { statut: expire ? 'lent' : 'erreur', annonces: [],
+      note: String(e.message || e).slice(0, 120) };
+  }
+  // Lecture directe bloquée/vide : visite réelle si ce marchand le mérite.
+  if (m.visite && !m.web) {
+    const visite = await visiteReelleNeuf(m, q);
+    if (visite?.annonces?.length) return visite;
+    if (visite?.statut === 'bloque') return visite;
+  }
+  return direct;
+}
+// Pertinence neuf : produit exact (P41i = P 41i = P41I), pas les
+// accessoires/consommables seuls.
+const ACCESSOIRES_NEUF = ['cartouche','toner','encre','papier','cable','chargeur','housse','coque','etui','tete d impression','bac a papier','rouleau','tambour','kit de nettoyage','support','adaptateur','batterie','filtre','sac ','aspirateur a main seul','notice','extension de garantie','garantie','installation','location','abonnement','reconditionne','occasion','pour pieces'];
+const compact = (s) => sansAccents(s).replace(/[^a-z0-9]/g, '');
+function filtrerNeuf(offres, q) {
+  const qSans = sansAccents(q);
+  const chercheAccessoire = /(coque|etui|housse|chargeur|cable|cartouche|toner)/.test(qSans);
+  return offres.filter(a => {
+    const titre = sansAccents(a.titre);
+    if (!chercheAccessoire && ACCESSOIRES_NEUF.some(w => titre.startsWith(w))) return false;
+    if (/(reconditionne|occasion|pour pieces)/.test(titre) && !qSans.includes('reconditionne')) return false;
+    if (/cartouche|toner/.test(titre) && !/cartouche|toner/.test(qSans)) return false;
+    return correspondExact(a.titre, q, analyserRequete(q));
+  });
+}
+const cacheNeuf = new Map();
+async function rechercherNeuf(q, { sites = null, prixMax = null, sansCache = false } = {}) {
+  q = (q || '').trim().slice(0, 80);
+  if (!q) throw new Error('Recherche vide');
+  // 1.8.1 : sélection = tous les marchands connus => aucune restriction,
+  // donc aussi boutiques officielles de marques (ajoutées si rien coché).
+  if (sites?.length && Object.keys(MARCHANDS_NEUF).every(id => sites.includes(id))) sites = null;
+  const cle = 'v230|' + q.toLowerCase() + '|' + [...(sites || [])].sort().join(',') + '|' + (prixMax || '') + '|admin:' + signatureAdmin();
+  const hit = cacheNeuf.get(cle);
+  if (!sansCache && hit && Date.now() - hit.t < hit.ttl)
+    return { ...hit.data, cache: true, dureeMs: 0 };
+  const marchands = marchandsPour(q, sites)
+    .filter(m => !plateformeDesactiveeAdmin(m.nom));
+  visitesNeufRestantes = 12; // plafond visites réelles par recherche
+  const debut = Date.now();
+  const resultats = await Promise.all(marchands.map(async m => {
+    const t0 = Date.now();
+    try {
+      if (reseauAdmin() === 'hors-ligne') throw new Error('Hors-ligne forcé (admin)');
+      if (reseauAdmin() === 'lent') await new Promise(r => setTimeout(r, 2500));
+      const r = await marchandNeuf(m, q);
+      return { site: m.nom, statut: r.statut, code: r.code || null,
+        note: r.note || null, nb: r.annonces.length, dureeMs: Date.now() - t0, annonces: r.annonces };
+    } catch (e) {
+      const expire = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      return { site: m.nom, statut: expire ? 'lent' : 'erreur', code: null,
+        note: String(e.message || e).slice(0, 120), nb: 0, dureeMs: Date.now() - t0, annonces: [] };
     }
-    if (chercheEcran && /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t)) {
-      voletForce = 'pieces';
-      raisons.push('motif d’exclusion : dalle de remplacement, pas un écran complet');
+  }));
+  let offres = resultats.flatMap(r => r.annonces);
+  // Déduplication : même URL, ou même marchand + même prix + même titre.
+  const vus = new Set();
+  offres = offres.filter(a => {
+    const k1 = a.url, k2 = a.plateforme + '|' + a.prix + '|' + compact(a.titre).slice(0, 60);
+    if (vus.has(k1) || vus.has(k2)) return false;
+    vus.add(k1); vus.add(k2); return true;
+  });
+  if (prixMax) offres = offres.filter(a => a.prix != null && a.prix <= prixMax);
+  // 1.5.0 : catégories intelligentes aussi en neuf (imprimante d'abord,
+  // cartouches/papier/accessoires en dessous, rien supprimé).
+  const triNeuf = trierEnCategories(offres, q, analyserRequete(q), 'neuf');
+  const trierNeuf = (liste) => liste.sort((a, b) => (a.stock === 'Rupture de stock') - (b.stock === 'Rupture de stock')
+    || (a.prixTotal ?? a.prix ?? 1e9) - (b.prixTotal ?? b.prix ?? 1e9));
+  offres = trierNeuf(triNeuf.principal);
+  triNeuf.categories.forEach(c => trierNeuf(c.annonces));
+  annoterAttributs(offres, q);
+  triNeuf.categories.forEach(c => annoterAttributs(c.annonces, q));
+  const prix = offres.filter(a => a.stock !== 'Rupture de stock').map(a => a.prix).filter(p => p != null);
+  const med = prixForceAdmin(q) ?? (prix.length ? Math.round(mediane(prix)) : null);
+  annoterTropCher(offres, med, 'neuf');
+  triNeuf.categories.forEach(c => annoterTropCher(c.annonces, med, 'neuf'));
+  const dispo = offres.filter(a => a.stock !== 'Rupture de stock' && a.prix != null && !a.hs && !a.tropCher);
+  const data = {
+    recherche: q, mode: 'neuf', cache: false, dureeMs: Date.now() - debut,
+    nbAnnonces: offres.length, nbTotal: triNeuf.nbTotal,
+    categoriePrincipale: triNeuf.labelPrincipal, categories: triNeuf.categories, autresModeles: triNeuf.autresModeles,
+    precise: triNeuf.precise, generique: triNeuf.generique, groupes: triNeuf.groupes,
+    classement: triNeuf.classement,
+    prixHabituel: med,
+    prixLeMoinsCher: dispo[0]?.prix ?? null, mefianceSous: null,
+    sites: resultats.map(({ annonces: _a, ...r }) => r),
+    selection: choisirSelection(dispo,
+      [a => a.stock === 'En stock', a => a.livraison]),
+    annonces: offres,
+    description: descriptionProduit(q, offres, 'neuf'),
+    filtresIntelligents: filtresIntelligents(offres, q, 'neuf'),
+    analyse: { tech: analyserRequete(q).tech, ageTexte: ageProduit(sansAccents(q)) },
+    inclureAussi: [], pepites: [],
+  };
+  noterSanteStats(resultats, offres, med);
+  const partiel = resultats.some(r => ['bloque','lent','erreur','pas_encore'].includes(r.statut));
+  cacheNeuf.set(cle, { t: Date.now(), data, ttl: (partiel ? 3 : 10) * 60 * 1000 }); // cache court
+  return data;
+}
+
+
+// --- Vérification du bon produit par l'image ---
+// Forme de l'objet sur la photo (boîte englobante, proportions) comparée
+// au type attendu. Contradiction nette seulement (clavier attendu, objet
+// vertical type paquet de cartes) : l'offre sort du principal vers
+// rangé à part. Image illisible = non vérifié, jamais de devinette.
+// Pas de modèle de vision : forme/type, pas le modèle exact sur la photo.
+function typeAttenduImage(q){
+  const qs = tokensTitre(q).join(' ');
+  const connu = modeleConnu(q);
+  if (connu) return connu.categorie;
+  if (/\b(ps5|ps4|playstation|xbox|switch|console)\b/.test(qs)) return 'console';
+  if (/\b(clavier|keyboard)\b/.test(qs)) return 'clavier';
+  if (/\b(ecouteurs|airpods|buds)\b/.test(qs)) return 'ecouteurs';
+  if (/\b(casque|headset)\b/.test(qs)) return 'casque';
+  if (/\b(iphone|smartphone|telephone|galaxy|pixel)\b/.test(qs)) return 'telephone';
+  if (/\b(imprimante|printer)\b/.test(qs)) return 'imprimante';
+  if (/\b(canape|sofa)\b/.test(qs)) return 'canape';
+  if (/\b(manette|dualsense|dualshock|joy con)\b/.test(qs)) return 'manette';
+  // 4.7.5 : écran/moniteur/TV — avant, aucun type, donc aucune
+  // vérification d'image pour « écran gaming » (capture ItZzz).
+  if (/\b(ecran|moniteur|monitor|bildschirm|pantalla|ecra|schermo|scherm|televiseur|tv)\b/.test(qs)) return 'ecran';
+  if (/\b(souris|mouse)\b/.test(qs)) return 'souris';
+  return null;
+}
+function classerFormeImage(mesures, type){
+  if (!mesures || !type) return { statut:'non-verifie', raison:'image non lisible ou type inconnu' };
+  const a = mesures.aspectBoite;
+  if (type==='clavier'){
+    if (a < 0.95) return { statut:'contradiction', raison:'photo : objet vertical, pas la forme large d’un clavier (paquet/cartes ?)' };
+    if (a >= 1.7) return { statut:'coherent', raison:'photo : forme large de clavier' };
+    return { statut:'non-verifie', raison:'photo : forme pas assez nette pour conclure' };
+  }
+  if (type==='console'){
+    if (a >= 2.3 && mesures.remplissage < 0.45) return { statut:'contradiction', raison:'photo : forme large et basse, plutôt manette/accessoire que console' };
+    // Objet vertical plein cadre : téléphone ou boîte de jeu possibles.
+    // Pas une preuve seul (console debout), mais avec un prix suspect
+    // ou un titre qui n'affirme pas la console, ça sort du principal.
+    if (a < 0.95 && mesures.remplissage > 0.45) return { statut:'forme-suspecte', raison:'photo : objet vertical plein cadre, plutôt téléphone ou boîte de jeu' };
+    if (a >= 1.1) return { statut:'coherent', raison:'photo : forme compatible avec une console' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  if (type==='ecouteurs'){
+    if (a >= 2.2) return { statut:'contradiction', raison:'photo : objet très large, pas des écouteurs/boîtier' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  if (type==='telephone'){
+    if (a >= 1.5) return { statut:'contradiction', raison:'photo : objet horizontal, pas la forme d’un téléphone' };
+    if (a <= 0.75) return { statut:'coherent', raison:'photo : forme verticale de téléphone' };
+    return { statut:'non-verifie', raison:'photo : forme pas assez nette' };
+  }
+  if (type==='ecran'){
+    // Un écran/moniteur est large. Objet vertical plein cadre =
+    // batterie de téléphone, téléphone, boîte : contradiction nette.
+    if (a < 0.8) return { statut:'contradiction', raison:'photo : objet vertical, pas la forme large d’un écran (batterie/téléphone ?)' };
+    if (a >= 1.25) return { statut:'coherent', raison:'photo : forme large d’écran' };
+    return { statut:'non-verifie', raison:'photo : forme pas assez nette pour conclure' };
+  }
+  if (type==='casque'){
+    if (a >= 2.2) return { statut:'contradiction', raison:'photo : objet très large, pas un casque' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  if (type==='manette'){
+    if (a < 0.8 || a >= 2.8) return { statut:'contradiction', raison:'photo : pas la forme d’une manette' };
+    if (a >= 1.15 && a <= 2.3) return { statut:'coherent', raison:'photo : forme de manette' };
+    return { statut:'non-verifie', raison:'photo : forme pas assez nette' };
+  }
+  if (type==='imprimante'){
+    if (a < 0.75) return { statut:'contradiction', raison:'photo : objet vertical, pas une imprimante' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  if (type==='souris'){
+    if (a >= 1.6) return { statut:'contradiction', raison:'photo : objet horizontal large, pas une souris' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  if (type==='canape'){
+    if (a < 1.1) return { statut:'contradiction', raison:'photo : objet vertical, pas un canapé' };
+    return { statut:'non-verifie', raison:'photo : forme compatible sans certitude' };
+  }
+  return { statut:'non-verifie', raison:'type non classable par la forme' };
+}
+const cacheMesureImage = new Map();
+function mesurerImage(url){
+  if (cacheMesureImage.has(url)) return cacheMesureImage.get(url);
+  const promesse = mesurerImageBrute(url);
+  cacheMesureImage.set(url, promesse);
+  if (cacheMesureImage.size > 300)
+    cacheMesureImage.delete(cacheMesureImage.keys().next().value);
+  return promesse;
+}
+function mesurerImageBrute(url){
+  return new Promise((resolve)=>{
+    if (typeof Image==='undefined' || typeof document==='undefined' || !url) return resolve(null);
+    const img = new Image(); img.crossOrigin='anonymous';
+    const fini = setTimeout(()=>resolve(null), 2500);
+    img.onload = ()=>{
+      clearTimeout(fini);
+      try{
+        const N=64, cv=document.createElement('canvas'); cv.width=N; cv.height=N;
+        const cx=cv.getContext('2d'); cx.drawImage(img,0,0,N,N);
+        const d=cx.getImageData(0,0,N,N).data;
+        const lum=[]; for(let i=0;i<N*N;i++) lum.push((d[i*4]+d[i*4+1]+d[i*4+2])/3);
+        const fond=(lum[0]+lum[N-1]+lum[N*(N-1)]+lum[N*N-1])/4;
+        let minX=N,maxX=0,minY=N,maxY=0,nb=0;
+        for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+          if(Math.abs(lum[y*N+x]-fond)>28){ nb++; if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; }
+        }
+        if(nb<80 || maxX<=minX || maxY<=minY) return resolve(null);
+        const ratioImg=(img.naturalWidth||1)/(img.naturalHeight||1);
+        const aspectBoite=((maxX-minX+1)/(maxY-minY+1))*ratioImg;
+        resolve({ aspectBoite, remplissage:nb/(N*N), largeur:img.naturalWidth, hauteur:img.naturalHeight });
+      }catch(e){ resolve(null); }
+    };
+    img.onerror=()=>{ clearTimeout(fini); resolve(null); };
+    img.src=url;
+  });
+}
+async function verifierImagesPrincipal(data, q, mode = 'occasion') {
+  if (!data?.annonces?.length) return data;
+  const type = typeAttenduImage(q);
+  const analyse = analyserRequete(q);
+  const plan = planClassement(q, analyse); // libre = directs, pas de reclassement produit
+  const prixDe = a => a.prixTotal ?? a.prix ?? null;
+  const prixTri = data.annonces.filter(a=>!a.hs && !a.statutAchat).map(prixDe).filter(p=>p!=null && p>0).sort((x,y)=>x-y);
+  const med = data.prixHabituel || (prixTri.length ? prixTri[Math.floor(prixTri.length/2)] : null);
+  const seuilSuspect = med ? med * 0.35 : null;
+  // 1.9.0 : CHAQUE candidat principal est ré-analysé annonce par annonce
+  // avant sélection / moins cher : titre (jeu ? échange ? autre produit ?),
+  // état et HS (titre + description + état), prix suspect, photo (forme).
+  // Temps plus long accepté par ItZzz ; concurrence limitée pour ne pas
+  // saturer. Ce qui ne tient pas sort du principal, décidé, pas « à vérifier ».
+  const sorties = [];
+  const file = [...data.annonces];
+  async function examiner(a) {
+    const cat = categoriser(a, q, analyse, mode);
+    if (cat !== 'principal') { sorties.push([a, cat]); return; }
+    if (a.hs || estHS(a).hs) { a.hs = true; a.badgeHS = 'Hors service / pour pièces';
+      sorties.push([a, 'hs']); return; }
+    const suspect = !!(seuilSuspect && prixDe(a) != null && prixDe(a) < seuilSuspect);
+    let contradiction = false, formeSuspecte = false;
+    const urlPhoto = sansAccents(a.photo || a.image || '');
+    if (type === 'console' && /(iphone|smartphone|telephone|game-cover|jaquette|pochette|football-manager|cover-art)/.test(urlPhoto))
+      contradiction = true;
+    // 4.7.5 : l'image est vérifiée aussi par son URL/alt quand ils
+    // nomment une pièce (« …/bateria-xiaomi… » pour un écran cherché).
+    const texteImage = sansAccents([a.photo, a.image, a.photoAlt, a.alt].filter(Boolean).join(' '));
+    if (type && type !== 'telephone'
+        && /(bateria|batteria|battery|batterie|akku|batterij)[-_/ ]/.test(texteImage)
+        && !/(batterie|bateria|batteria|akku)/.test(sansAccents(q)))
+      contradiction = true;
+    if (type === 'ecran'
+        && /(smartphone|telephone|iphone|galaxy|pixel)[-_/ ]/.test(texteImage)
+        && !/(telephone|smartphone|iphone)/.test(sansAccents(q)))
+      contradiction = true;
+    if (type && (a.photo || a.image)) {
+      const verdict = classerFormeImage(await mesurerImage(a.photo || a.image).catch(() => null), type);
+      a.imageStatut = verdict.statut; a.imageNote = verdict.raison;
+      contradiction = contradiction || verdict.statut === 'contradiction';
+      formeSuspecte = verdict.statut === 'forme-suspecte';
     }
-    if (intention.budgetMax && a.prix > intention.budgetMax) {
-      voletForce = voletForce || 'voisins';
-      raisons.push('motif d’exclusion : au-dessus du budget explicite de ' + intention.budgetMax + ' €');
+    if (contradiction && plan.type === 'produit') {
+      const t = sansAccents(a.titre || '');
+      sorties.push([a, estJeuVideo(t, sansAccents(a.url || '')) ? 'jeux'
+        : accessoireContextuel(t, sansAccents(q)) ? 'accessoires' : 'voisins']);
+      return;
     }
-    for (const ex of intention.exclusions)
-      if (new RegExp('\\b' + ex + '\\b').test(t)) {
-        voletForce = 'exclu';
-        raisons.push('motif d’exclusion : exclusion demandée « ' + ex + ' » présente');
+    if (suspect) {
+      const txt = sansAccents([a.titre, a.description].filter(Boolean).join(' '));
+      const signaux = SIGNAUX_ARNAQUE.some(([re]) => re.test(txt));
+      // Prix trop alléchant + photo incohérente/illisible/absente ou
+      // signaux d'arnaque : pas le bon produit, ou pas prouvable.
+      // Il ne sera ni moins cher, ni sélection, ni principal.
+      if (plan.type === 'produit' && (signaux || formeSuspecte)) { sorties.push([a, 'voisins']); return; }
+      if (plan.type === 'produit' && a.imageStatut !== 'coherent' && prixDe(a) < med * 0.25) {
+        sorties.push([a, 'voisins']); return;
       }
-  }
-  const texteImage = sansAccents([a.photo, a.image, a.photoAlt, a.alt]
-    .filter(Boolean).join(' '));
-  if (!chercheBatterie && /(bateria|batteria|battery|batterie|akku|batterij)[-_/ ]/.test(texteImage)
-      && intention.cherche === 'principal') {
-    voletForce = voletForce || 'accessoires';
-    raisons.push('motif d’exclusion : la photo nomme une batterie');
-  }
-  if (a.imageStatut === 'contradiction') {
-    recommandation = true;
-    raisons.push('motif d’exclusion de la recommandation : photo contradictoire avec le produit');
-  }
-  if (a.hs || estHS(a).hs || defautGrave(a)) {
-    recommandation = true;
-    raisons.push('motif d’exclusion de la recommandation : hors service ou défaut grave');
-  }
-  if (a.statutAchat || a.stock === 'Rupture de stock') {
-    recommandation = true;
-    raisons.push('motif d’exclusion de la recommandation : indisponible (statut/stock)');
-  }
-  if (a.devise === 'KR' || a.deviseSymbole === 'kr' || !(a.prix > 0)) {
-    recommandation = true;
-    raisons.push('motif d’exclusion de la recommandation : prix absent ou devise non convertie');
-  }
-  const stats = contexte.stats
-    || (contexte.annonces ? statistiquesPrix(contexte.annonces) : null);
-  const reference = contexte.prixHabituel || stats?.mediane || null;
-  if (a.prix > 0 && stats && prixAberrantHaut(a, stats)) {
-    recommandation = true;
-    raisons.push(`motif d’exclusion de la recommandation : prix aberrant ${Math.round(a.prix)} € par rapport à la médiane de ${Math.round(stats.mediane)} € (plafond ${Math.round(stats.plafond)} €)`);
-  } else if (a.prix > 0 && reference && a.prix > reference * 2.2 && stats?.n >= 3) {
-    recommandation = true;
-    raisons.push(`motif d’exclusion de la recommandation : prix incohérent avec la référence (${Math.round(reference)} €)`);
-  }
-  if (a.prix > 0 && reference && stats?.n >= 4 && a.prix < reference * 0.18) {
-    recommandation = true;
-    raisons.push(`motif d’exclusion de la recommandation : prix trop bas pour le produit complet (médiane ${Math.round(reference)} €)`);
-  }
-  if (contexte.prixNeuf != null && a.prix > 0) {
-    const controle = referencePrixFiable(contexte.prixNeuf, a.prix, contexte.annonces || []);
-    if (!controle.fiable)
-      raisons.push('référence neuve incohérente écartée : aucun pourcentage n’est calculé sur cette base');
-  }
-  return { veto: !!(voletForce || recommandation),
-    classement: !!voletForce, recommandation: recommandation || !!voletForce,
-    voletForce, raisons };
-}
-function scorerAnnonce(a, q, analyse, contexte = {}) {
-  analyse = analyse || analyserRequete(q);
-  const intention = contexte.intention || analyse.intention || normaliserRequete(q);
-  const mode = contexte.mode || 'occasion';
-  const voletRegles = contexte.voletRegles || categoriser(a, q, analyse, mode);
-  const t = sansAccents(a?.titre || '').replace(/['’]/g, ' ');
-  const tete = t.trim();
-  const desc = sansAccents(a?.description || '').replace(/['’]/g, ' ');
-  const texteImage = sansAccents([a?.photo, a?.image, a?.photoAlt, a?.alt]
-    .filter(Boolean).join(' '));
-  const qSans = intention.qSans;
-  const chercheEcran = /\b(ecran|moniteur|monitor|display)\b/.test(qSans);
-  const chercheBatterie = /\b(batterie|bateria|batteria|akku|batterij)\b/.test(qSans);
-  const raisons = [];
-  const signaux = { titre: 0, description: 0, image: 0, prix: 0,
-    plateforme: 0, etat: 0, vendeur: 0 };
-  const preuves = { principal: 0, accessoires: 0, pieces: 0, jeux: 0,
-    voisins: 0, hs: 0, services: 0, consommables: 0, lots: 0,
-    echanges: 0, textiles: 0, exclu: 0 };
-  preuves[voletRegles] = (preuves[voletRegles] || 0) + 3; // signal règles
-  let correctionForte = null;
-
-  /* --- Titre : nature en tête, catégorie, marque, code, gaming --- */
-  const batterieTete = /^(batterie|bateria|batteria|battery|akku|batterij)\b/.test(tete)
-    || /\b(batterie|bateria|batteria|akku) (de remplacement|pour|compatible|interne|externe)\b/.test(t)
-      && !/^(ecran|moniteur|console|telephone|smartphone|pc|ordinateur)\b/.test(tete);
-  if (batterieTete && !chercheBatterie) {
-    // « Bateria Xiaomi Mi Note 10 » pour « écran gaming » : jamais le
-    // produit, jamais recommandé, quel que soit le prix ou la photo.
-    preuves.accessoires += 6; preuves.principal -= 6;
-    signaux.titre -= 1; correctionForte = 'accessoires';
-    raisons.push('titre : batterie/pièce en tête, pas le produit cherché');
-  }
-  const accessoireEcranTete = /^(support|pied|bras|alimentation|bloc alimentation|cable|adaptateur|fixation|visserie)\b/.test(tete);
-  if (chercheEcran && accessoireEcranTete) {
-    preuves.accessoires += 5; preuves.principal -= 5;
-    signaux.titre -= 1; correctionForte = correctionForte || 'accessoires';
-    raisons.push('titre : accessoire d’écran en tête (support/pied/alimentation)');
-  }
-  const pieceEcran = /^(dalle|ecran de remplacement|dalle de remplacement|pantalla de repuesto)\b/.test(tete)
-    || /\b(dalle|ecran|pantalla|display)\b[^,]{0,30}\b(de remplacement|replacement|repuesto|ricambio|ersatz)\b/.test(t);
-  if (pieceEcran && intention.cherche === 'principal') {
-    preuves.pieces += 6; preuves.principal -= 6; signaux.titre -= 1;
-    correctionForte = correctionForte || 'pieces';
-    raisons.push('titre : dalle/pièce de remplacement, pas un écran complet');
-  }
-  if (chercheEcran && !batterieTete && !accessoireEcranTete && !pieceEcran) {
-    const marqueEcran = MARQUES_ECRAN.some(m => new RegExp('\\b' + m + '\\b').test(t));
-    const hz = Math.max(0, ...[...t.matchAll(/(\d{2,3})\s*hz/g)].map(m => +m[1]));
-    const specs = hz > 0 || /\b(2[1247]|3[24])\s*(pouces|"|inch)/.test(t)
-      || /\b(qhd|wqhd|1440p|4k|uhd|fhd|1080p|oled|ips|va|dalle)\b/.test(t)
-      || /\b[a-z]{1,4}\d{3,4}[a-z0-9]*\b/.test(t);
-    const motEcran = /\b(ecran|moniteur|monitor|display|pantalla|schermo|scherm)\b/.test(t);
-    const gamingOk = !/(gaming|gamer)/.test(qSans) || hz >= 120 || GAMMES_GAMING_ECRAN.test(t);
-    if ((motEcran || marqueEcran) && specs && gamingOk) {
-      // « iiyama G-Master GB2770QSU 165Hz » EST un écran gaming, même
-      // si un mot du titre a fait croire à un accessoire.
-      preuves.principal += 5; preuves.accessoires -= 4; signaux.titre += 1;
-      if (voletRegles !== 'principal') correctionForte = 'principal';
-      raisons.push('titre : écran de marque avec caractéristiques'
-        + (hz ? ' (' + hz + ' Hz)' : '') + ', produit complet');
-    } else if (motEcran && !gamingOk) {
-      preuves.voisins += 3; preuves.principal -= 3; signaux.titre -= 0.5;
-      raisons.push('titre : écran sans signe gaming réel (Hz/gamme)');
+      if (plan.type === 'produit' && !(a.photo || a.image)) { sorties.push([a, 'voisins']); return; }
+      a.prixSuspectVerifie = true; // titre + photo cohérents : reste, hors sélection/moins cher
+    } else if (plan.type === 'produit' && formeSuspecte && type === 'console'
+        && !/^(console|pack|sony|microsoft|nintendo|playstation|ps[1-5]|xbox|switch)\b/.test(sansAccents(a.titre || '').trim())) {
+      // Photo téléphone/boîte de jeu et titre qui n'affirme pas la console.
+      sorties.push([a, 'voisins']); return;
     }
   }
-  const qTokens = intention.tokens.filter(w => w.length >= 3);
-  const tTokens = tokensTitre(t);
-  const touches = qTokens.filter(w => tTokens.includes(w)).length;
-  if (qTokens.length && touches === qTokens.length) { signaux.titre += 0.6; preuves.principal += 1; }
-  else if (qTokens.length && touches === 0 && voletRegles === 'principal') {
-    signaux.titre -= 0.6; preuves.voisins += 1.5;
-    raisons.push('titre : aucun mot de la recherche');
-  }
-  if (intention.codes.length && intention.codes.every(c => t.replace(/[^a-z0-9]/g, '').includes(c))) {
-    signaux.titre += 0.8; preuves.principal += 1.5;
-    raisons.push('titre : code modèle exact présent');
-  }
-
-  /* --- Description --- */
-  if (desc) {
-    if (/\b(ecran seul|dalle seule|pour pieces|sans (ecran|console|produit)|piece detachee|a reparer)\b/.test(desc)
-        && intention.cherche === 'principal') {
-      preuves.pieces += 3; preuves.principal -= 3; signaux.description -= 0.8;
-      raisons.push('description : pièce seule / à réparer');
-    } else if (/\b(facture|garantie|boite d origine|accessoires inclus|fonctionne parfaitement|teste)\b/.test(desc)) {
-      signaux.description += 0.4; preuves.principal += 0.5;
+  await Promise.all(Array.from({ length: Math.min(12, file.length) }, async () => {
+    while (file.length) await examiner(file.shift());
+  }));
+  if (sorties.length) {
+    const ids = new Set(sorties.map(([a]) => a));
+    data.annonces = data.annonces.filter(a => !ids.has(a));
+    data.categories = data.categories || [];
+    const labels = { accessoires: 'Accessoires', hs: 'Hors service / pour pièces', pieces: 'Pièces / réparation',
+      voisins: plan.type === 'libre' ? 'Autres résultats' : 'Autres modèles',
+      jeux: 'Jeux', echanges: 'Échanges / recherches',
+      consommables: 'Consommables', lots: 'Lots', services: 'Services' };
+    for (const [a, id] of sorties) {
+      if (id === 'voisins') { a.categorie = id;
+        data.autresModeles = [...(data.autresModeles || []), a]; continue; }
+      if (plan.type === 'libre' && !['hs', 'echanges', 'textiles'].includes(id)) continue;
+      a.categorie = id;
+      let cat = data.categories.find(c => c.id === id);
+      if (!cat) { cat = { id, label: labels[id] || id, annonces: [] }; data.categories.push(cat); }
+      if (!cat.annonces.includes(a)) cat.annonces.push(a);
+      cat.nb = cat.annonces.length;
     }
-    if (desc.length >= 120) signaux.description += 0.2;
+    // Ordre des catégories stable, comme à l'affichage.
+    const ordre = CATEGORIES.map(([id]) => id);
+    data.categories.sort((x, y) => ordre.indexOf(x.id) - ordre.indexOf(y.id));
+    data.categories.forEach(c => c.annonces.sort((x, y) =>
+      (prixDe(x) ?? 1e9) - (prixDe(y) ?? 1e9)));
   }
-
-  /* --- Image : URL/alt + dimensions quand connues --- */
-  if (texteImage) {
-    if (/(bateria|batteria|battery|batterie|akku|batterij)[-_/ ]/.test(texteImage) && !chercheBatterie) {
-      preuves.accessoires += 3; preuves.principal -= 3; signaux.image -= 1;
-      raisons.push('image : la photo nomme une batterie');
-      if (voletRegles === 'principal') correctionForte = correctionForte || 'accessoires';
-    } else if (chercheEcran && /(smartphone|telephone|iphone|galaxy|pixel)[-_/ ]/.test(texteImage)) {
-      preuves.voisins += 2.5; preuves.principal -= 2.5; signaux.image -= 0.8;
-      raisons.push('image : photo de téléphone pour un écran cherché');
-    } else if (chercheEcran && /(ecran|monitor|moniteur|display|gaming)[-_/ ]/.test(texteImage)) {
-      signaux.image += 0.6; preuves.principal += 0.8;
-    }
-  }
-  const larg = a?.imageLargeur || a?.dimensionsImage?.largeur || a?.photoLargeur;
-  const haut = a?.imageHauteur || a?.dimensionsImage?.hauteur || a?.photoHauteur;
-  if (larg > 0 && haut > 0) {
-    const ratio = larg / haut;
-    if (chercheEcran && ratio < 0.9) {
-      signaux.image -= 0.7; preuves.voisins += 1.5;
-      raisons.push('image : format portrait, incohérent avec un écran');
-    } else if (chercheEcran && ratio > 1.25) { signaux.image += 0.5; preuves.principal += 0.5; }
-  }
-  if (a?.imageStatut === 'contradiction') { signaux.image -= 1; preuves.voisins += 2; }
-  else if (a?.imageStatut === 'coherent') { signaux.image += 0.5; preuves.principal += 0.5; }
-  if (!(a?.photo || a?.image)) signaux.image -= 0.3;
-
-  /* --- Prix vs marché (médiane/quartiles du principal candidat) --- */
-  const stats = contexte.stats || null;
-  let prixRatio = null;
-  if (stats?.mediane > 0 && a?.prix > 0) {
-    prixRatio = a.prix / stats.mediane;
-    if (prixAberrantHaut(a, stats)) {
-      signaux.prix -= 1;
-      raisons.push(`prix : ${Math.round(a.prix)} € aberrant vs médiane ${Math.round(stats.mediane)} € (plafond ${Math.round(stats.plafond)} €)`);
-    } else if (prixRatio < 0.25) {
-      signaux.prix -= 0.8; preuves.voisins += 1;
-      raisons.push(`prix : ${Math.round(a.prix)} € très sous la médiane ${Math.round(stats.mediane)} €, produit complet douteux`);
-    } else if (prixRatio >= 0.45 && prixRatio <= 1.6) {
-      signaux.prix += 0.5;
-      if (voletRegles === 'principal') preuves.principal += 0.5;
-    }
-  }
-  if (intention.budgetMax && a?.prix > intention.budgetMax
-      && voletRegles === 'principal') {
-    preuves.voisins += 5; preuves.principal -= 5; signaux.prix -= 1;
-    correctionForte = 'voisins'; a.horsBudget = true;
-    raisons.push(`prix : au-dessus du budget explicite de ${intention.budgetMax} €`);
-  }
-  for (const ex of intention.exclusions) {
-    if (new RegExp('\\b' + ex + '\\b').test(t) && voletRegles === 'principal') {
-      preuves.exclu += 6; preuves.principal -= 6; correctionForte = 'exclu';
-      raisons.push('titre : contient l’exclusion demandée « ' + ex + ' »');
-    }
-  }
-
-  /* --- Plateforme, état, vendeur --- */
-  if (a?.type === 'specialise' || a?.type === 'reconditionne') signaux.plateforme += 0.3;
-  if (a?.devise === 'KR' || a?.deviseSymbole === 'kr') {
-    signaux.plateforme -= 0.5;
-    raisons.push('prix en « kr » sans pays connu : devise non convertie');
-  }
-  if (a?.hs || estHS(a || {}).hs) { preuves.hs += 4; signaux.etat -= 1; }
-  else if (/comme neuf|tres bon|excellent/i.test(a?.etat || '')) signaux.etat += 0.4;
-  else if (defautGrave(a || {})) { signaux.etat -= 0.8; preuves.principal -= 1; }
-  const vend = a?.vendeur && typeof a.vendeur === 'object' ? a.vendeur : null;
-  if (vend?.note != null && vend?.nbAvis >= 5 && vend.note >= 4.5) signaux.vendeur += 0.5;
-  if (vend?.note != null && vend.note < 3.5 && vend?.nbAvis >= 3) signaux.vendeur -= 0.6;
-  if (a?.vendeurConfiance) signaux.vendeur += 0.5;
-
-  /* --- Probabilités + confiance --- */
-  const entrees = Object.entries(preuves).sort((x, y) => y[1] - x[1]);
-  const maxPreuve = entrees[0][1];
-  const exps = entrees.map(([id, v]) => [id, Math.exp(Math.max(-8, v - maxPreuve))]);
-  const somme = exps.reduce((n, [, v]) => n + v, 0) || 1;
-  const probabilites = {};
-  for (const [id, v] of exps) probabilites[id] = Math.round((v / somme) * 1000) / 1000;
-  // Le volet règles garde la main sauf correction forte prouvée :
-  // la probabilité sert à mesurer le doute, pas à réinventer le tri.
-  const volet = correctionForte || voletRegles;
-  let confiance = probabilites[volet] ?? 0.5;
-  if (!correctionForte && voletRegles === entrees[0][0])
-    confiance = Math.max(confiance, 0.72);
-  if (correctionForte) confiance = Math.max(confiance, 0.88);
-  const marge = (entrees[0][1] - (entrees[1]?.[1] ?? -8));
-  // Code modèle inconnu sans mot de catégorie : on ne sait pas ce que
-  // c'est (« ZQX-9000 »), même rangé voisins avec assurance par les
-  // règles. C'est exactement le cas à envoyer à l'IA serveur.
-  const codeInconnu = tTokens.some(w => /[a-z]/.test(w) && /\d/.test(w)
-    && w.length >= 4 && !intention.tokens.includes(w)
-    && !/^(ps[1-5]|xbox|iphone|ipad|galaxy|pixel|switch)/.test(w));
-  const categorieDansTitre = intention.categories.some(c =>
-    (SYNONYMES_CATEGORIE[c] || [c]).some(syn => tTokens.includes(syn)))
-    || (chercheEcran && MARQUES_ECRAN.some(m => tTokens.includes(m)));
-  const douteux = !correctionForte && (confiance < 0.72 || marge < 1
-    || (codeInconnu && !categorieDansTitre && intention.plan === 'produit')
-    || (volet === 'principal' && prixRatio != null && prixRatio < 0.3)
-    || a?.imageStatut === 'contradiction'
-    || (tTokens.length <= 2 && volet === 'principal'));
-  const veto = vetoSanite(a, q, { stats, intention });
-  a.vetoSanite = veto;
-  if (veto.raisons.length) raisons.push(...veto.raisons);
-  let voletFinal = volet, confianceFinale = confiance, douteuxFinal = douteux;
-  if (veto.classement && voletFinal === 'principal') {
-    voletFinal = veto.voletForce; confianceFinale = Math.max(confianceFinale, 0.9);
-    douteuxFinal = false;
-  }
-  if (!raisons.length)
-    raisons.push(voletFinal === 'principal'
-      ? 'titre, prix et signaux cohérents avec la recherche'
-      : 'nature/compatibilité : volet ' + voletFinal);
-  return { volet: voletFinal, voletRegles, confiance: Math.min(0.98, Math.round(confianceFinale * 100) / 100),
-    douteux: douteuxFinal, raisons, signaux, probabilites, prixRatio, veto,
-    source: veto.classement ? 'veto-sanite' : correctionForte ? 'scoring-correction' : 'scoring' };
-}
-
-/* --- IA serveur : un seul point d'appel, contrat /api/ia --- */
-const racineMoteur = () => (typeof window !== 'undefined' ? window : globalThis);
-function iaDisponible(tache = 'classement') {
-  const r = racineMoteur();
-  const serveur = r.SearcheeServeur;
-  if (!serveur?.base?.()) return false;
-  if (serveur.fonctionCoupee?.('ia')) return false;
-  // Chat Searchee-2 = Plus. Classement/analyse : serveur configuré
-  // suffit, le serveur applique son quota et rend null si dépassé.
-  if (tache === 'question' && !r.SearcheePlus?.estPlus?.()) return false;
-  return true;
-}
-/* Contrat serveur : {ok,resultat:{...}} -> forme client unique.
-   Le veto de bon sens reste au-dessus : ceci ne fait que traduire. */
-function normaliserReponseIA(tache, brut) {
-  if (!brut || brut.ok === false || brut.ia_indisponible) return null;
-  const r = brut.resultat && typeof brut.resultat === 'object' ? brut.resultat : brut;
-  if (tache === 'classement') {
-    const liste = r.resultats || r.classements || [];
-    return { resultats: liste.map(x => ({ id: x.id,
-      volet: x.volet || x.destination || x.categorie,
-      confiance: x.confiance, raison: x.raison })) };
-  }
-  if (tache === 'question')
-    return { texte: r.texte || r.reponse || r.resume || '',
-      verdict: r.verdict, raisons: r.raisons || [], risques: r.risques || r.limites || [],
-      questions: r.questions || [], sources: r.sources || [],
-      recoId: r.recoId, recoTitre: r.recoTitre, confiance: r.confiance };
-  if (tache === 'analyse')
-    return { verdict: r.verdict, resume: r.resume || r.texte || '',
-      raisons: r.raisons || r.points_forts || [],
-      risques: r.risques || r.points_vigilance || [],
-      questions: r.questions || r.questions_vendeur || [],
-      prixCible: r.prixCible ?? r.prix_cible ?? null, score: r.score,
-      confiance: r.confiance };
-  return r;
-}
-async function appelIA(tache, charge = {}, options = {}) {
-  if (typeof options.appelIA === 'function') {
-    try { return await options.appelIA(tache, charge); } catch { return null; }
-  }
-  if (!iaDisponible(tache)) return null;
-  const r = racineMoteur();
-  const cle = r.SearcheePlus?.cleExtensionActuelle?.() || undefined;
-  try {
-    const brut = await r.SearcheeServeur.appel('/api/ia',
-      { tache, ...charge, ...(cle ? { cle } : {}) }, options.delai || 12000);
-    return normaliserReponseIA(tache, brut);
-  } catch { return null; } // quota/hors-ligne : repli local, jamais bloquant
-}
-const CACHE_IA_CLE = 'searchee-ia-verdicts-v1';
-function cacheIALire() {
-  try { return JSON.parse(localStorage.getItem(CACHE_IA_CLE) || '{}'); } catch { return {}; }
-}
-function cacheIAEcrire(cache) {
-  try {
-    const entrees = Object.entries(cache)
-      .sort((x, y) => (y[1].t || 0) - (x[1].t || 0)).slice(0, 300);
-    localStorage.setItem(CACHE_IA_CLE, JSON.stringify(Object.fromEntries(entrees)));
-  } catch {}
-}
-const idAnnonceIA = (a) => String(a?.url || (a?.titre + '|' + a?.prix + '|' + a?.plateforme));
-const cleVerdictIA = (q, a) => sansAccents(q) + '|' + sansAccents(a?.titre || '')
-  + '|' + (a?.prix ?? '') + '|' + sansAccents(a?.plateforme || '');
-const VOLETS_IA = new Set(CATEGORIES.map(([id]) => id));
-function recalculerApresReclassement(data, q, mode) {
-  const prixDe = a => a.prixTotal ?? a.prix ?? 1e9;
-  const serieux = a => !a.hs && !a.statutAchat && a.stock !== 'Rupture de stock'
-    && !a.prixSuspectVerifie && a.prix != null
-    && (data.mefianceSous == null || mode === 'neuf' || a.prix >= data.mefianceSous);
-  data.annonces = (data.annonces || []).sort((x, y) =>
-    (!serieux(x) - !serieux(y)) || prixDe(x) - prixDe(y));
+  // Moins cher = moins cher SÉRIEUX : suspect/HS/statut après les sérieux,
+  // jamais en tête, jamais en sélection.
+  const serieux = a => !a.hs && !a.statutAchat && a.stock !== 'Rupture de stock' && !a.prixSuspectVerifie
+    && prixDe(a) != null && (data.mefianceSous == null || mode === 'neuf' || a.prix >= data.mefianceSous);
+  data.annonces.sort((x, y) => (!serieux(x) - !serieux(y))
+    || (!!x.statutAchat - !!y.statutAchat)
+    || (prixDe(x) ?? 1e9) - (prixDe(y) ?? 1e9));
   data.nbAnnonces = data.annonces.length;
-  data.categories = (data.categories || []).filter(c => c.annonces?.length);
-  const ordre = CATEGORIES.map(([id]) => id);
-  data.categories.sort((x, y) => ordre.indexOf(x.id) - ordre.indexOf(y.id));
-  data.categories.forEach(c => { c.nb = c.annonces.length;
-    c.annonces.sort((x, y) => prixDe(x) - prixDe(y)); });
   const dispo = data.annonces.filter(serieux);
   data.prixLeMoinsCher = prixReferenceMarche(dispo, mode).moinsCher;
-  if (data.selection && typeof data.selection === 'object')
-    data.selection = choisirSelection([...dispo].sort((x, y) => prixDe(x) - prixDe(y)),
+  if (data.selection && typeof data.selection === 'object') {
+    const parPrix = [...dispo].sort((x, y) => prixDe(x) - prixDe(y));
+    data.selection = choisirSelection(parPrix,
       [a => a.type !== 'particuliers' && a.livraison,
        a => a.stock === 'En stock', a => a.livraison]);
+  }
   if (data.groupes?.length) data.groupes = grouperParModele(data.annonces, q);
   return data;
 }
-/* Reclassement progressif : appelé en arrière-plan (verifierCategories-
-   Profond, déjà différé par l'app) après le premier affichage. Seules
-   les annonces douteuses partent, par lots de 12, cache d'abord. */
-async function classerAvecIA(data, q, mode = 'occasion', options = {}) {
-  const stats = { envoyes: 0, deplaces: 0, depuisCache: 0,
-    indisponible: false, examines: 0, vetoes: 0 };
-  if (!data || planClassement(q, analyserRequete(q)).type === 'libre') return stats;
-  const listes = [{ id: 'principal', annonces: data.annonces || [] },
-    ...(data.categories || []).map(c => ({ id: c.id, annonces: c.annonces || [] })),
-    { id: 'voisins', annonces: data.autresModeles || [] }];
-  const douteuses = [];
-  for (const { id, annonces } of listes)
-    for (const a of annonces) {
-      if (['hs', 'echanges', 'textiles'].includes(id) || a.hs) continue;
-      const doute = a.douteux !== undefined ? a.douteux
-        : (annonceDouteuse(a, q, id)
-          || (id === 'principal' && annonceDouteusePrincipal(a, q)));
-      if (doute) douteuses.push({ a, de: id });
-    }
-  const aExaminer = douteuses.slice(0, options.limite || 24);
-  if (!aExaminer.length) return stats;
-  const cache = cacheIALire();
-  const TTL = 30 * 24 * 3600 * 1000;
-  const verdicts = new Map();
-  const aEnvoyer = [];
-  for (const item of aExaminer) {
-    const enCache = cache[cleVerdictIA(q, item.a)];
-    if (enCache && Date.now() - (enCache.t || 0) < TTL && VOLETS_IA.has(enCache.volet)) {
-      verdicts.set(item.a, enCache); stats.depuisCache++;
-    } else aEnvoyer.push(item);
+
+
+// --- 2.3.9 : vérification approfondie des volets, en arrière-plan ---
+// ItZzz : la sélection s'affiche vite, puis les catégories triées à
+// part sont revérifiées annonce par annonce pendant qu'il regarde les
+// premiers résultats. Quand le titre ne dit pas clairement ce que c'est
+// (nom de produit inconnu, code modèle, volet sans signal fort), on
+// cherche sur le web ce que c'est et à quoi ça sert, puis on reclasse
+// ou on exclut. Honnête : règles + preuves web, pas un serveur IA —
+// en cas de preuve faible ou de blocage, on ne bouge rien.
+function noyauProduit(titre, q) {
+  const qTokens = new Set(tokensTitre(q || ''));
+  const vus = new Set();
+  // Codes modèle gardés entiers (« ZQX-9000 », pas « zqx 9000 ») :
+  // c'est eux qu'on cherche sur le web.
+  return (sansAccents(titre || '').match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [])
+    .filter(w => w.length >= 3 && !qTokens.has(w) && !vus.has(w) && vus.add(w))
+    .slice(0, 7).join(' ');
+}
+function annonceDouteuse(a, q, catId) {
+  if (!a || ['hs', 'echanges', 'textiles'].includes(catId)) return false;
+  const t = sansAccents(a.titre || '').replace(/['’]/g, ' ');
+  const qSans = sansAccents(q || '');
+  const tokens = tokensTitre(t);
+  const plateformes = detecterPlateformes(t);
+  const codeInconnu = tokens.some(w => /[a-z]/.test(w) && /\d/.test(w)
+    && w.length >= 4 && !tokensTitre(qSans).includes(w)
+    && !/^(ps[1-5]|xbox|iphone|ipad|galaxy|pixel|switch)/.test(w));
+  const signalJeu = estJeuVideo(t, sansAccents(a.url || ''))
+    || /\b(jeu|jeux|game|spiel|juego|gioco|spel)\b/.test(t);
+  const signalAccessoire = !!accessoireContextuel(t, qSans);
+  // Volet sans le signal qui le justifie : douteux.
+  if (catId === 'jeux' && !signalJeu) return true;
+  if (catId === 'accessoires' && !signalAccessoire && !plateformes.length) return true;
+  // 2.4.1 : élargi — code inconnu même avec plateforme citée (souvent
+  // bourrée dans le titre), titre sans aucun mot de la recherche,
+  // prix/photo suspects : on vérifie sur le web au lieu de deviner.
+  if (codeInconnu) return true;
+  const qTokens = tokensTitre(qSans);
+  if (qTokens.length && !qTokens.some(w => tokens.includes(w)) && !plateformes.length) return true;
+  if (a.prixSuspectVerifie || a.imageStatut === 'forme-suspecte'
+      || a.imageStatut === 'contradiction') return true;
+  if (tokens.length <= 3 && !plateformes.length && !signalJeu && !signalAccessoire) return true;
+  return false;
+}
+// 2.4.1 : le PRINCIPAL et la sélection aussi sont revérifiés. Une
+// annonce principale douteuse (accessoire/jeu déguisé, autre plateforme,
+// code inconnu, titre qui ne rattache à rien, prix/photo suspects) part
+// en vérification web ; preuve nette = déplacée/exclue, sélection et
+// moins cher recalculés. C'est là que « n'importe quoi » faisait mal.
+function annonceDouteusePrincipal(a, q) {
+  if (!a || a.hs || a.statutAchat) return false;
+  const t = sansAccents(a.titre || '').replace(/['’]/g, ' ');
+  const qSans = sansAccents(q || '');
+  const cherche = typeCherche(qSans);
+  if (cherche !== 'accessoires' && accessoireContextuel(t, qSans)) return true;
+  if (cherche !== 'jeux' && estJeuVideo(t, sansAccents(a.url || ''))) return true;
+  const cherches = detecterPlateformes(qSans);
+  const marqueurs = detecterPlateformes(t);
+  if (cherches.length && marqueurs.length
+      && !marqueurs.some(m => cherches.some(c => plateformesCompatibles(c, m)))) return true;
+  if (a.prixSuspectVerifie || a.imageStatut === 'forme-suspecte'
+      || a.imageStatut === 'contradiction') return true;
+  return annonceDouteuse(a, q, 'principal');
+}
+const MOTIFS_NATURE_WEB = {
+  jeux: /\b(jeu video|jeux video|video game|videogame|spiel fur|juego para|gioco per|game for|edition (standard|deluxe|collector)|disque de jeu|cartouche de jeu)\b/g,
+  accessoires: /\b(accessoire|accessoires|accessory|accessories|zubehor|accesorio|accessorio|coque|housse|etui|support|chargeur|manette|controller|casque|headset|protection|protege|adaptateur|station de charge)\b/g,
+  services: /\b(reparation|repair|installation|depannage|location|abonnement|subscription|service de|prestation)\b/g,
+  pieces: /\b(piece detachee|pieces detachees|spare part|replacement part|ersatzteil|carte mere|ecran de remplacement|batterie de remplacement)\b/g,
+  consommables: /\b(consommable|cartouche d encre|toner|recharge|filtre de remplacement|consommables)\b/g,
+};
+const MOTIF_PRODUIT_PRINCIPAL = /\b(console de jeux|console ps[1-5]|smartphone|telephone portable|ordinateur portable|pc portable|television|tv oled|ecran gaming|moniteur gaming|aspirateur|machine a laver|refrigerateur|velo electrique|trottinette electrique|appareil photo|imprimante|canapé|fauteuil|table basse)\b/g;
+function interpreterPreuveWeb(a, q, catId, texteWeb) {
+  // 2.4.1 : consensus entre sources. Les preuves peuvent venir de deux
+  // moteurs (séparées par ---SOURCE---) : une nature n'est retenue que
+  // si elle est nette, et si les deux sources sont là, si elles ne se
+  // contredisent pas. Preuve faible = on ne bouge rien.
+  const sources = String(texteWeb || '').split('\n---SOURCE---\n')
+    .map(s => sansAccents(s).replace(/['’]/g, ' ')).filter(s => s.length >= 40);
+  const preuves = sources.join(' ');
+  if (preuves.length < 80) return null;
+  const qSans = sansAccents(q || '');
+  const cherches = detecterPlateformes(qSans);
+  if (cherches.length) {
+    const marqueurs = detecterPlateformes(preuves);
+    const compatibles = marqueurs.filter(m =>
+      cherches.some(c => plateformesCompatibles(c, m)));
+    const autres = marqueurs.filter(m => !compatibles.includes(m));
+    // Autre plateforme partout, jamais la cherchée, dans chaque source.
+    const autrePartout = sources.every(s => {
+      const ms = detecterPlateformes(s);
+      return ms.length && !ms.some(m => cherches.some(c => plateformesCompatibles(c, m)));
+    });
+    if (autres.length && !compatibles.length && (sources.length < 2 || autrePartout))
+      return { categorie: 'exclu', raison: 'autre plateforme selon le web' };
   }
-  if (aEnvoyer.length) {
-    if (!options.appelIA && !iaDisponible('classement')) {
-      stats.indisponible = true;
-    } else {
-      for (let i = 0; i < aEnvoyer.length; i += 12) {
-        const lot = aEnvoyer.slice(i, i + 12);
-        const reponse = await appelIA('classement', {
-          recherche: q,
-          annonces: lot.map(({ a }) => ({ id: idAnnonceIA(a),
-            titre: a.titre || '', prix: a.prix ?? null,
-            plateforme: a.plateforme || '', description: (a.description || '').slice(0, 400),
-            image: a.photo || a.image || null })),
-        }, options);
-        if (!reponse?.resultats?.length) { stats.indisponible = true; break; }
-        stats.envoyes += lot.length;
-        const parId = new Map(lot.map(({ a }) => [idAnnonceIA(a), a]));
-        for (const r of reponse.resultats) {
-          const a = parId.get(String(r.id));
-          const volet = r.volet || r.categorie;
-          if (!a || !VOLETS_IA.has(volet)) continue;
-          const verdict = { volet, confiance: Number(r.confiance) || 0,
-            raison: String(r.raison || '').slice(0, 200), t: Date.now() };
-          verdicts.set(a, verdict);
-          cache[cleVerdictIA(q, a)] = verdict;
+  const scoresParSource = sources.map(s => {
+    const sc = {};
+    for (const [id, re] of Object.entries(MOTIFS_NATURE_WEB))
+      sc[id] = (s.match(re) || []).length;
+    return sc;
+  });
+  const scores = {};
+  for (const id of Object.keys(MOTIFS_NATURE_WEB))
+    scores[id] = scoresParSource.reduce((n, sc) => n + (sc[id] || 0), 0);
+  const classement = Object.entries(scores).sort((x, y) => y[1] - x[1]);
+  const [nature, score] = classement[0] || [null, 0];
+  const second = classement[1]?.[1] || 0;
+  const sourcesDaccord = scoresParSource.filter(sc => (sc[nature] || 0) >= 1).length;
+  const consensus = sources.length < 2
+    ? score >= 2 && score > (scores[catId] || 0) + 1
+    : score >= 3 && sourcesDaccord >= 2 && score >= second + 2;
+  if (nature && nature !== catId && consensus) {
+    if (nature === 'jeux'
+        && !/\b(ps[1-5]|playstation|xbox|switch|nintendo|game ?boy|gamecube|console|steam ?deck|quest)\b/.test(qSans))
+      return { categorie: 'exclu', raison: 'jeu hors console cherchée' };
+    // Si ItZzz cherche cet accessoire/jeu lui-même, il reste principal.
+    if (catId === 'principal' && typeCherche(qSans) === nature) return null;
+    // Casque/manette/clavier cherchés eux-mêmes : le web les décrit
+    // comme « accessoires », ce n'est pas une raison de les déplacer.
+    if (nature === 'accessoires'
+        && /\b(casque|headset|manette|controller|clavier|keyboard|souris|mouse|chargeur|support|coque|housse|etui)\b/.test(qSans)
+        && new RegExp('\\b(' + qSans.split(/\s+/).filter(w => w.length >= 4).join('|') + ')\\b').test(sansAccents(a?.titre || '')))
+      return null;
+    return { categorie: nature, raison: 'nature confirmée par le web : ' + nature };
+  }
+  // Sauvetage : un volet contient en fait le produit principal cherché
+  // (preuve produit nette, aucune nature accessoire/jeu dominante,
+  // titre rattaché à la recherche) -> retour au principal.
+  if (catId !== 'principal' && catId !== 'hs' && catId !== 'echanges') {
+    const produit = (preuves.match(MOTIF_PRODUIT_PRINCIPAL) || []).length;
+    const qTokens = tokensTitre(qSans);
+    const tTokens = tokensTitre(sansAccents(a?.titre || ''));
+    if (produit >= 2 && score < 2 && qTokens.some(w => tTokens.includes(w)))
+      return { categorie: 'principal', raison: 'produit principal confirmé par le web' };
+  }
+  return null;
+}
+function extraitsWeb(html) {
+  const blocs = String(html || '')
+    .split(/<li class="b_algo"|<div class="result[^"]*"|<div class="g[ "]|<div class="MjjYud"/)
+    .slice(1, 11);
+  const texte = blocs.map(b => textePropre(b).slice(0, 420)).join(' ');
+  return texte.length >= 80 ? texte : textePropre(html).slice(0, 3000);
+}
+
+/* 3.0.2 : recherche web multi-sources pour l'IA de Searchee.
+   Google + Bing + DuckDuckGo en parallèle, consensus ensuite.
+   Honnête : Google répond souvent par une coquille JS, un consentement
+   ou un captcha en lecture directe. Dans ce cas on tente, seulement
+   sur demande explicite de l'utilisateur (avis, question), une lecture
+   rendue en arrière-plan (onglet inactif extension / WebView invisible
+   Android, fermée aussitôt). Si c'est bloqué, la source est comptée
+   bloquée et on continue avec les autres : on ne prétend jamais
+   qu'une source a répondu si elle n'a rien donné. Aucun nom de moteur
+   n'est affiché dans l'interface. */
+const MOTEURS_WEB = [
+  ['google', q => 'https://www.google.com/search?q=' + encodeURIComponent(q)
+    + '&hl=fr&gl=FR&num=10'],
+  ['bing', q => 'https://www.bing.com/search?q=' + encodeURIComponent(q)
+    + '&setlang=fr&cc=FR'],
+  ['duckduckgo', q => 'https://html.duckduckgo.com/html/?q='
+    + encodeURIComponent(q)],
+];
+function pageWebBloquee(html) {
+  const s = sansAccents(String(html || '').slice(0, 20000));
+  return /captcha|unusual traffic|trafic inhabituel|avant de continuer|before you continue|consent\.google|enablejs|httpservice\/retry/.test(s);
+}
+function resultatsDepuisHtml(html) {
+  // Résultats structurés {titre,url,extrait} depuis Bing/DDG/Google.
+  const out = [], vus = new Set();
+  const blocs = String(html || '')
+    .split(/<li class="b_algo"|<div class="result[^"]*"|<div class="g[ "]|<div class="MjjYud"|<article[^>]*>/)
+    .slice(1, 31);
+  for (const bloc of blocs) {
+    const liens = [...bloc.matchAll(/href="(https?:\/\/[^"]+)"/g)]
+      .map(m => decode(m[1]));
+    let url = null;
+    for (let u of liens) {
+      const uddg = u.match(/[?&]uddg=([^&]+)/);
+      if (uddg) { try { u = decodeURIComponent(uddg[1]); } catch {} }
+      const g = u.match(/google\.[a-z.]+\/url\?q=([^&]+)/);
+      if (g) { try { u = decodeURIComponent(g[1]); } catch {} }
+      let hote = '';
+      try { hote = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; }
+      if (/(bing|duckduckgo|qwant|google|youtube|wikipedia|facebook|instagram|tiktok|pinterest)\./.test(hote)) continue;
+      url = u; break;
+    }
+    if (!url || vus.has(url)) continue;
+    const titre = textePropre((bloc.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+      || (bloc.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/) || [])[1] || '');
+    if (!titre) continue;
+    vus.add(url);
+    let source = '';
+    try { source = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+    out.push({ titre, url, source,
+      extrait: textePropre(bloc).replace(/^[>\s]+/, '').slice(0, 420) });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+const cacheRechercheWeb = new Map();
+async function rechercheWebIA(requete, { onglet = false, delai = 7000 } = {}) {
+  const cle = sansAccents(requete) + '|' + (onglet ? 'onglet' : 'direct');
+  if (cacheRechercheWeb.has(cle)) return cacheRechercheWeb.get(cle);
+  const promesse = (async () => {
+    const sources = [];
+    const bloquees = [];
+    await Promise.all(MOTEURS_WEB.map(async ([moteur, fabrique]) => {
+      if (HOTES_WEB_BLOQUES.has(moteur)) { bloquees.push(moteur); return; }
+      try {
+        const { status, text } = await getText(fabrique(requete), {}, UA, delai);
+        if (status === 403 || status === 429) {
+          HOTES_WEB_BLOQUES.add(moteur); bloquees.push(moteur); return;
         }
-        options.surProgres?.(Math.min(i + 12, aEnvoyer.length), aEnvoyer.length, stats);
-      }
-      cacheIAEcrire(cache);
+        if (status === 200 && text.length > 200 && !pageWebBloquee(text)) {
+          const resultats = resultatsDepuisHtml(text);
+          const extraits = extraitsWeb(text);
+          if (resultats.length || extraits.length >= 80) {
+            sources.push({ moteur, resultats, extraits });
+            return;
+          }
+        }
+        // Coquille JS / consentement / vide : source muette, pas un succès.
+        if (moteur !== 'google') bloquees.push(moteur);
+      } catch { if (moteur !== 'google') bloquees.push(moteur); }
+      // Google muet en direct : lecture rendue en arrière-plan, seulement
+      // si l'utilisateur a demandé (avis/question), jamais en boucle.
+      if (moteur === 'google' && onglet
+          && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          const r = await chrome.runtime.sendMessage({
+            type: 'searchee-recherche-web',
+            url: fabrique(requete), delaiMs: 12000 });
+          if (r?.bloque) { HOTES_WEB_BLOQUES.add('google'); bloquees.push('google'); }
+          else if (r?.resultats?.length) {
+            sources.push({ moteur, resultats: r.resultats,
+              extraits: r.resultats.map(x => x.titre + ' ' + (x.extrait || '')).join(' ') });
+          } else bloquees.push('google');
+        } catch { bloquees.push('google'); }
+      } else if (moteur === 'google') bloquees.push('google');
+    }));
+    // Ordre stable : google, bing, duckduckgo (consensus lisible).
+    sources.sort((a, b) => MOTEURS_WEB.findIndex(m => m[0] === a.moteur)
+      - MOTEURS_WEB.findIndex(m => m[0] === b.moteur));
+    return { sources, bloquees,
+      resultats: sources.flatMap(s => s.resultats),
+      extraitsParSource: sources.map(s => s.extraits).filter(x => x.length >= 40) };
+  })();
+  cacheRechercheWeb.set(cle, promesse);
+  if (cacheRechercheWeb.size > 60)
+    cacheRechercheWeb.delete(cacheRechercheWeb.keys().next().value);
+  return promesse;
+}
+const CACHE_VERIF_CLE = 'searchee-verif-web';
+function cacheVerifLire() {
+  try { return JSON.parse(localStorage.getItem(CACHE_VERIF_CLE) || '{}'); }
+  catch { return {}; }
+}
+function cacheVerifEcrire(cache) {
+  try {
+    const entrees = Object.entries(cache)
+      .sort((x, y) => (y[1].t || 0) - (x[1].t || 0)).slice(0, 200);
+    localStorage.setItem(CACHE_VERIF_CLE, JSON.stringify(Object.fromEntries(entrees)));
+  } catch { /* stockage plein/indisponible : tant pis */ }
+}
+const HOTES_WEB_BLOQUES = new Set(); // 403/429 : on n'insiste plus de la session
+async function preuveWebProduit(noyau) {
+  // 3.0.2 : Google + Bing + DuckDuckGo en parallèle (lecture directe,
+  // pas d'onglet dans la boucle de filtrage : trop visible/lent).
+  // Consensus ensuite : interpreterPreuveWeb exige l'accord des sources.
+  const r = await rechercheWebIA('"' + noyau + '"', { onglet: false });
+  return r.extraitsParSource.length
+    ? r.extraitsParSource.join('\n---SOURCE---\n') : null;
+}
+const prixDeAnnonce = a => a.prixTotal ?? a.prix ?? null;
+async function verifierCategoriesProfond(data, q, mode = 'occasion',
+    { surProgres = null, limite = 60 } = {}) {
+  const stats = { examines: 0, deplaces: 0, exclus: 0, depuisCache: 0,
+    bloques: 0, principalExamines: 0, principalDeplaces: 0, webAppels: 0 };
+  if (!data || (!data.categories?.length && !data.annonces?.length)) return stats;
+  if (planClassement(q, analyserRequete(q)).type === 'libre') return stats;
+  // IA serveur d'abord (douteux seulement, cache local, lots de 12) :
+  // ce qu'elle tranche ne part pas en vérification web. Sans serveur
+  // ou quota épuisé, le chemin web historique prend le relais.
+  try {
+    const ia = await classerAvecIA(data, q, mode, { surProgres, limite });
+    stats.ia = ia;
+    if (ia.deplaces) stats.deplaces += ia.deplaces;
+  } catch { stats.ia = { indisponible: true }; }
+  data.categories = data.categories || [];
+  data.annonces = data.annonces || [];
+  // File prioritaire : sélection d'abord, puis principal douteux du
+  // moins cher au plus cher, puis les volets. C'est ce que ItZzz voit.
+  const urlsSelection = new Set(Object.values(data.selection || {})
+    .filter(Boolean).map(a => a.url));
+  const file = [];
+  const principalTrie = [...data.annonces]
+    .sort((x, y) => (prixDeAnnonce(x) ?? 1e9) - (prixDeAnnonce(y) ?? 1e9));
+  principalTrie.forEach((a, i) => {
+    if (!a.classementIA && annonceDouteusePrincipal(a, q))
+      file.push({ a, catId: 'principal',
+        priorite: urlsSelection.has(a.url) ? 0 : i < 10 ? 1 : 2 });
+  });
+  for (const cat of data.categories)
+    for (const a of cat.annonces || [])
+      if (!a.classementIA && annonceDouteuse(a, q, cat.id)) file.push({ a, catId: cat.id, priorite: 3 });
+  file.sort((x, y) => x.priorite - y.priorite);
+  const aExaminer = file.slice(0, limite);
+  const totalAExaminer = aExaminer.length;
+  if (!aExaminer.length) { data.verifProfonde = stats; return stats; }
+  const cache = cacheVerifLire();
+  const TTL = 30 * 24 * 3600 * 1000;
+  let fait = 0;
+  const mouvements = [];
+  const preuvesEnCours = new Map(); // même produit : un seul appel web
+  const preuvesMemoire = new Map();
+  async function preuvesPour(noyau) {
+    const cleN = sansAccents(noyau);
+    if (preuvesMemoire.has(cleN)) return preuvesMemoire.get(cleN);
+    if (!preuvesEnCours.has(cleN)) {
+      stats.webAppels++;
+      preuvesEnCours.set(cleN, preuveWebProduit(noyau)
+        .then(p => { preuvesMemoire.set(cleN, p); return p; }));
     }
+    return preuvesEnCours.get(cleN);
   }
-  // Application : confiance IA >= 0,55 pour déplacer, sinon on ne bouge pas.
-  const labels = Object.fromEntries(CATEGORIES);
-  labels.accessoires = 'Accessoires';
-  for (const { a, de } of aExaminer) {
-    const verdict = verdicts.get(a);
-    if (!verdict) continue;
+  async function examiner({ a, catId }) {
+    const noyau = noyauProduit(a.titre, q);
+    if (noyau.length < 4) { fait++; surProgres?.(fait, totalAExaminer, stats); return; }
+    const cle = sansAccents(noyau) + '|' + sansAccents(q) + '|' + catId;
+    let verdict = null;
+    const enCache = cache[cle];
+    if (enCache && Date.now() - (enCache.t || 0) < TTL) {
+      verdict = enCache.verdict; stats.depuisCache++;
+    } else {
+      const preuves = await preuvesPour(noyau);
+      if (preuves == null) stats.bloques++;
+      else verdict = interpreterPreuveWeb(a, q, catId, preuves);
+      // Ne pas mettre en cache un échec de blocage : réessayer plus tard.
+      if (preuves != null) cache[cle] = { t: Date.now(), verdict };
+      await new Promise(r => setTimeout(r, 80)); // rythme doux anti-blocage
+    }
     stats.examines++;
-    a.classementIA = { volet: verdict.volet, confiance: verdict.confiance,
-      raison: verdict.raison || '' };
-    // Contrôle de cohérence : l'IA ne peut pas promouvoir un absurde.
-    const vetoIA = vetoSanite(a, q, { annonces: data.annonces });
-    a.vetoSanite = vetoIA;
-    if (verdict.volet === 'principal' && vetoIA.classement) {
-      a.vetoIA = vetoIA.raisons; stats.vetoes++;
-      if (de === 'principal') { /* déjà là : le veto le sortira au prochain tri */ }
-      continue;
+    if (catId === 'principal') stats.principalExamines++;
+    if (verdict && verdict.categorie !== catId) {
+      a.verifWeb = verdict.raison;
+      mouvements.push([a, catId, verdict.categorie]);
     }
-    if (verdict.volet === de || verdict.confiance < 0.55) {
-      if (verdict.volet === de) { a.douteux = false;
-        a.confianceClassement = Math.max(a.confianceClassement || 0, verdict.confiance); }
-      continue;
-    }
-    if (de === 'principal') data.annonces = data.annonces.filter(x => x !== a);
-    else if (de === 'voisins') data.autresModeles = (data.autresModeles || []).filter(x => x !== a);
-    else { const src = (data.categories || []).find(c => c.id === de);
-      if (src) src.annonces = src.annonces.filter(x => x !== a); }
-    a.categorie = verdict.volet; a.douteux = false;
-    a.confianceClassement = verdict.confiance;
-    if (verdict.volet === 'principal') data.annonces.push(a);
-    else if (verdict.volet === 'voisins') data.autresModeles = [...(data.autresModeles || []), a];
-    else if (verdict.volet !== 'exclu') {
-      data.categories = data.categories || [];
-      let cible = data.categories.find(c => c.id === verdict.volet);
-      if (!cible) { cible = { id: verdict.volet,
-        label: labels[verdict.volet] || verdict.volet, annonces: [] };
-        data.categories.push(cible); }
-      if (!cible.annonces.includes(a)) cible.annonces.push(a);
-    }
-    stats.deplaces++;
+    fait++; surProgres?.(fait, totalAExaminer, stats);
   }
-  if (stats.deplaces) recalculerApresReclassement(data, q, mode);
-  data.classementIA = stats;
+  await Promise.all(Array.from({ length: Math.min(3, aExaminer.length) }, async () => {
+    while (aExaminer.length) await examiner(aExaminer.shift());
+  }));
+  cacheVerifEcrire(cache);
+  if (mouvements.length) {
+    const labels = Object.fromEntries(CATEGORIES);
+    labels.accessoires = 'Accessoires';
+    for (const [a, de, vers] of mouvements) {
+      if (de === 'principal') {
+        data.annonces = data.annonces.filter(x => x !== a);
+        stats.principalDeplaces++;
+      } else {
+        const source = data.categories.find(c => c.id === de);
+        if (source) source.annonces = source.annonces.filter(x => x !== a);
+      }
+      if (vers === 'exclu') { stats.exclus++; continue; }
+      if (vers === 'voisins') {
+        data.autresModeles = [...(data.autresModeles || []), a]; continue;
+      }
+      if (vers === 'principal') {
+        a.categorie = 'principal';
+        if (!data.annonces.includes(a)) data.annonces.push(a);
+        stats.deplaces++;
+        continue;
+      }
+      a.categorie = vers;
+      let cible = data.categories.find(c => c.id === vers);
+      if (!cible) {
+        cible = { id: vers, label: labels[vers] || vers, annonces: [] };
+        data.categories.push(cible);
+      }
+      if (!cible.annonces.includes(a)) cible.annonces.push(a);
+      stats.deplaces++;
+    }
+    const ordre = CATEGORIES.map(([id]) => id);
+    data.categories = data.categories.filter(c => c.annonces.length);
+    data.categories.sort((x, y) => ordre.indexOf(x.id) - ordre.indexOf(y.id));
+    data.categories.forEach(c => { c.nb = c.annonces.length; });
+    // Principal touché : tri, moins cher et sélection recalculés.
+    const serieux = a => !a.hs && !a.statutAchat && a.stock !== 'Rupture de stock'
+      && !a.prixSuspectVerifie && prixDeAnnonce(a) != null
+      && (data.mefianceSous == null || mode === 'neuf' || a.prix >= data.mefianceSous);
+    data.annonces.sort((x, y) => (!serieux(x) - !serieux(y))
+      || (!!x.statutAchat - !!y.statutAchat)
+      || (prixDeAnnonce(x) ?? 1e9) - (prixDeAnnonce(y) ?? 1e9));
+    data.nbAnnonces = data.annonces.length;
+    const dispo = data.annonces.filter(serieux);
+    data.prixLeMoinsCher = prixReferenceMarche(dispo, mode).moinsCher;
+    if (data.selection && typeof data.selection === 'object') {
+      const parPrix = [...dispo].sort((x, y) => prixDeAnnonce(x) - prixDeAnnonce(y));
+      data.selection = choisirSelection(parPrix,
+        [a => a.type !== 'particuliers' && a.livraison,
+         a => a.stock === 'En stock', a => a.livraison]);
+    }
+    if (data.groupes?.length) data.groupes = grouperParModele(data.annonces, q);
+  }
+  data.verifProfonde = stats;
   return stats;
 }
 
-window.SearcheeMoteur = { rechercher, rechercherNeuf, MARCHANDS_NEUF, filtrerNeuf, parseGeneriqueNeuf, parseRechercheWeb, marchandsPour, SOURCES, statutDepuisTexte, statutDepuisObjet, LIBELLES_STATUT_ACHAT, analyserRequete, analyserVariantes, appliquerVariante, descriptionProduit, etatElectronique, extraireAttributs, filtresIntelligents, categorieTaille, POINTURES_STANDARD, TAILLES_STANDARD, filtrerPertinence, correspondExact, compatiblePour, identiteRecherche, grouperParModele, categoriser, trierEnCategories, planClassement, scoreRessemblance, analyserRessemblance, profilDesigner, referencesDesigner, requetesPoussee, analyserPhotoPepite, analyserAnnonce, chercherAvisModele, nomModeleExact, parseAvisWeb, lireAnnonce, extraireAnnonceHtml, analyserPhotosAnnonce, verifierImagesPrincipal, verifierCategoriesProfond, rechercheWebIA, resultatsDepuisHtml, pageWebBloquee, verifierDisponibilite, disponibiliteDepuisHtml, stockDepuis, stockDepuisAvailability, annonceDouteuse, annonceDouteusePrincipal, interpreterPreuveWeb, noyauProduit, classerFormeImage, typeAttenduImage, modeleConnu, estHS, estEchangeRecherche, estJeuVideo, reglesApprises, correctionMatch, correctionClassement, expliquerClassement, adminRegleAuto, prixForceAdmin, plateformeDesactiveeAdmin, reseauAdmin, flagAdmin, alerteAdmin, nettoyerPhoto, normaliserPhotos, pastillesEtat, choisirSelection, statistiquesPrix, prixAberrantHaut, scoreValeur, topRapportQualitePrix, nettoyerNomVendeur, referencePrixFiable, raisonnerPrix, prixReferenceMarche, synthesePreuves, prixFr, prixEtDeviseDepuisHtml, TAUX_APPROX, offreNeuve, defautGrave, nettoyerTitreAnnonce, pieceSeule, annoterTropCher, normaliserRequete, scorerAnnonce, vetoSanite, cleVendeur, iaDisponible, appelIA, classerAvecIA, recalculerApresReclassement };
+
+// --- 2.4.0 : disponibilité revérifiée pendant l'affichage ---
+// ItZzz : « vérifie toutes les 30 secondes le stock », neuf ET occasion.
+// Honnête et léger : on ne re-sonde PAS toutes les annonces de tous les
+// sites toutes les 30 s (martelage = blocages/captchas). On revérifie
+// seulement ce qui est mis en avant (sélection + haut de liste, 8 max),
+// page par page, 2 à la fois. Un site qui répond 403/429 ou un captcha
+// n'est plus interrogé de la session. Leboncoin/Facebook exclus : leur
+// lecture passe par une visite réelle (onglet/WebView), la répéter
+// toutes les 30 s serait visible et agressif ; leur statut vient des
+// données de la recherche. Preuve nette seulement : en cas de doute,
+// on ne change rien.
+function disponibiliteDepuisHtml(html, url = '') {
+  const texte = String(html || '');
+  if (texte.length < 80) return { etat: null, preuve: null };
+  // 1) JSON-LD : disponibilité de l'offre principale.
+  const stocksLd = [];
+  const visiterLd = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visiterLd); return; }
+    const offres = Array.isArray(n.offers) ? n.offers : (n.offers ? [n.offers] : []);
+    for (const o of offres) {
+      const s = stockDepuisAvailability(o?.availability);
+      if (s) stocksLd.push(s);
+    }
+    Object.values(n).forEach(visiterLd);
+  };
+  blocsJsonLd(texte).forEach(visiterLd);
+  if (stocksLd.length) {
+    if (stocksLd.includes('En stock')) return { etat: 'disponible', preuve: 'données du marchand : en stock' };
+    if (stocksLd.includes('Stock limité')) return { etat: 'limite', preuve: 'données du marchand : stock limité' };
+    if (stocksLd.includes('Précommande')) return { etat: 'precommande', preuve: 'données du marchand : précommande' };
+    return { etat: 'rupture', preuve: 'données du marchand : rupture de stock' };
+  }
+  // 2) Meta disponibilité produit.
+  const meta = metaHtml(texte, 'product:availability') || metaHtml(texte, 'og:availability');
+  const stockMeta = stockDepuisAvailability(meta) || stockDepuis(meta || '');
+  if (stockMeta === 'Rupture de stock') return { etat: 'rupture', preuve: 'page du marchand : rupture de stock' };
+  if (stockMeta === 'En stock') return { etat: 'disponible', preuve: 'page du marchand : en stock' };
+  if (stockMeta === 'Précommande') return { etat: 'precommande', preuve: 'page du marchand : précommande' };
+  if (stockMeta === 'Stock limité') return { etat: 'limite', preuve: 'page du marchand : stock limité' };
+  // 3) Données structurées de la page (__NEXT_DATA__ : Vinted, marchands…).
+  const nd = nextData(texte);
+  if (nd) {
+    const st = statutDepuisObjet(nd);
+    if (st) return { etat: st, preuve: 'statut donné par la plateforme' };
+    const dispoNd = [...JSON.stringify(nd).matchAll(/"availability"\s*:\s*"([^"]+)"/g)]
+      .map(m => stockDepuisAvailability(m[1])).filter(Boolean);
+    if (dispoNd.length && !dispoNd.includes('En stock'))
+      return { etat: 'rupture', preuve: 'données de la page : rupture de stock' };
+    if (dispoNd.includes('En stock'))
+      return { etat: 'disponible', preuve: 'données de la page : en stock' };
+  }
+  // 4) Badge visible (« Réservé », « Vendu », « Out of stock »…).
+  const badge = statutDepuisTexte(texte);
+  if (badge === 'vendu'
+      && /out of stock|rupture de stock|email me when|notify me when/.test(
+        sansAccents(texteVisibleHtml(texte)).replace(/['’]/g, ' ')))
+    return { etat: 'rupture', preuve: 'page du marchand : rupture de stock' };
+  if (badge) return { etat: badge, preuve: 'badge affiché sur la page' };
+  // 5) Phrase nette dans le texte visible, sans bouton d'achat :
+  //    « Out of stock. Email me when it's back in stock. » (capture ItZzz).
+  const visible = sansAccents(texteVisibleHtml(texte)).replace(/['’]/g, ' ');
+  const achatPossible = /ajouter au panier|add to (cart|basket)|acheter maintenant|buy now|commander|in den warenkorb|anadir al carrito|aggiungi al carrello/.test(visible);
+  const stockTexte = stockDepuis(visible.slice(0, 20000));
+  if (stockTexte === 'Rupture de stock' && !achatPossible)
+    return { etat: 'rupture', preuve: 'page du marchand : rupture de stock' };
+  if (stockTexte === 'Précommande' && !/en stock|in stock/.test(visible.slice(0, 20000)))
+    return { etat: 'precommande', preuve: 'page du marchand : précommande' };
+  if (stockTexte === 'En stock' && achatPossible)
+    return { etat: 'disponible', preuve: 'page du marchand : en stock' };
+  return { etat: null, preuve: null };
+}
+const HOTES_DISPO_BLOQUES = new Set(); // 403/429/captcha : on n'insiste plus
+const HOTES_DISPO_EXCLUS = /(^|\.)(leboncoin\.fr|facebook\.com)$/;
+async function verifierDisponibilite(annonces, { limite = 8, lirePage = null } = {}) {
+  const stats = { verifiees: 0, changements: [], bloques: 0, ignores: 0 };
+  const vues = new Set();
+  const file = [];
+  for (const a of annonces || []) {
+    if (!a?.url || !/^https:\/\//.test(a.url) || vues.has(a.url)) continue;
+    vues.add(a.url);
+    if (a.statutAchat === 'vendu' || a.stock === 'Rupture de stock') { stats.ignores++; continue; }
+    let hote = '';
+    try { hote = new URL(a.url).hostname; } catch { continue; }
+    if (HOTES_DISPO_EXCLUS.test(hote) || HOTES_DISPO_BLOQUES.has(hote)) { stats.ignores++; continue; }
+    file.push([a, hote]);
+    if (file.length >= limite) break;
+  }
+  const lire = lirePage || ((url) => getText(url, {}, UA, 6000));
+  async function examiner([a, hote]) {
+    if (HOTES_DISPO_BLOQUES.has(hote)) { stats.ignores++; return; }
+    let reponse;
+    try { reponse = await lire(a.url); }
+    catch { stats.bloques++; return; } // réseau/CORS : on ne conclut rien
+    const { status, text } = reponse || {};
+    if (status === 403 || status === 429) {
+      HOTES_DISPO_BLOQUES.add(hote); stats.bloques++; return;
+    }
+    const avant = a.statutAchat || a.stock || null;
+    let verdict = { etat: null, preuve: null };
+    if (status === 404 || status === 410)
+      verdict = { etat: a.neuf ? 'rupture' : 'vendu', preuve: 'page introuvable sur le site source' };
+    else if (status === 200 && text) {
+      verdict = disponibiliteDepuisHtml(text, a.url);
+      if (!verdict.etat
+          && /captcha|are you a robot|verify you are human|acces refuse|access denied|pardon our interruption/i.test(text)) {
+        HOTES_DISPO_BLOQUES.add(hote); stats.bloques++; return;
+      }
+    } else { stats.bloques++; return; }
+    stats.verifiees++;
+    a.disponibiliteVerifieeLe = Date.now();
+    if (!verdict.etat) return;
+    if (verdict.etat === 'rupture') a.stock = 'Rupture de stock';
+    else if (verdict.etat === 'precommande') a.stock = 'Précommande';
+    else if (verdict.etat === 'limite') a.stock = 'Stock limité';
+    else if (verdict.etat === 'disponible') {
+      if (a.neuf) a.stock = 'En stock';
+      if (a.statutAchat) { a.statutAchat = null; a.libelleStatut = null; }
+    } else { // vendu | reserve | achat_en_cours
+      a.statutAchat = verdict.etat;
+      a.libelleStatut = LIBELLES_STATUT_ACHAT[verdict.etat] || null;
+    }
+    a.disponibilitePreuve = verdict.preuve;
+    const apres = a.statutAchat || a.stock || null;
+    if (apres !== avant)
+      stats.changements.push({ url: a.url, titre: a.titre, avant, apres, preuve: verdict.preuve });
+  }
+  await Promise.all(Array.from({ length: Math.min(2, file.length) }, async () => {
+    while (file.length) await examiner(file.shift());
+  }));
+  return stats;
+}
+
+// --- 1.7.0 : « Analyser l'annonce » (occasion) ---
+// Analyse profonde, sur clic seulement : page de l'annonce lue en visite
+// réelle si la lecture directe bloque (extension : onglet arrière-plan,
+// appli : WebView invisible), photos examinées sur l'appareil, profil
+// vendeur si lisible, prix comparé, description scrutée, doublons cherchés.
+// Verdict Bien / Pas bien / Méfiance avec raisons concrètes. Ce qui n'a
+// pas pu être lu est dit « non vérifié », jamais inventé.
+function texteVisibleHtml(html) {
+  return decode(String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+function metaHtml(html, prop) {
+  const m = String(html).match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i'))
+    || String(html).match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`, 'i'));
+  return m ? decode(m[1]) : null;
+}
+function chercherProfond(noeud, cles, profondeur = 0, trouves = {}) {
+  if (!noeud || typeof noeud !== 'object' || profondeur > 12) return trouves;
+  if (Array.isArray(noeud)) { noeud.forEach(x => chercherProfond(x, cles, profondeur + 1, trouves)); return trouves; }
+  for (const [cle, valeur] of Object.entries(noeud)) {
+    const k = sansAccents(cle).replace(/[^a-z]/g, '');
+    for (const [champ, motifs] of Object.entries(cles)) {
+      if (trouves[champ] != null) continue;
+      if (motifs.some(m => k === m || k.includes(m))
+          && (typeof valeur === 'string' || typeof valeur === 'number')
+          && String(valeur).trim().length >= 2)
+        trouves[champ] = valeur;
+    }
+    if (valeur && typeof valeur === 'object')
+      chercherProfond(valeur, cles, profondeur + 1, trouves);
+  }
+  return trouves;
+}
+function extraireAnnonceHtml(html, url = '') {
+  const texte = texteVisibleHtml(html).slice(0, 60000);
+  const tSans = sansAccents(texte);
+  const out = { url, titre: metaHtml(html, 'og:title') || null,
+    description: metaHtml(html, 'og:description') || null,
+    photos: [], vendeur: {}, prix: null, lieu: null, publieLe: null,
+    livraison: null, etat: null, statutAchat: statutDepuisTexte(texte.slice(0, 4000), true) };
+  const ogImg = metaHtml(html, 'og:image');
+  if (ogImg && !/(logo|icon|sprite|placeholder|osm\.|static\/\?center)/i.test(ogImg)) out.photos.push(ogImg);
+  // JSON-LD
+  for (const bloc of blocsJsonLd(html)) {
+    const noeuds = Array.isArray(bloc) ? bloc : [bloc, ...(bloc['@graph'] || [])];
+    for (const n of noeuds) {
+      if (!n || typeof n !== 'object') continue;
+      if (n.description && String(n.description).length > (out.description || '').length)
+        out.description = decode(String(n.description)).slice(0, 4000);
+      const imgs = Array.isArray(n.image) ? n.image : n.image ? [n.image] : [];
+      for (const im of imgs) {
+        const u = typeof im === 'string' ? im : im?.url;
+        if (u && /^https?:/.test(u)) out.photos.push(u);
+      }
+      const offre = Array.isArray(n.offers) ? n.offers[0] : n.offers;
+      if (offre?.price != null) {
+        const brut = prixFr(String(offre.price), offre.priceCurrency || null);
+        const taux = TAUX_APPROX[offre.priceCurrency || 'EUR'];
+        if (brut && taux != null) out.prix = Math.round(brut * taux * 100) / 100;
+      }
+      const vendeur = offre?.seller || n.seller;
+      if (vendeur?.name) out.vendeur.nom = String(vendeur.name);
+      const note = n.aggregateRating || vendeur?.aggregateRating;
+      if (note?.ratingValue != null) out.vendeur.note = Number(note.ratingValue);
+      if (note?.reviewCount != null) out.vendeur.nbAvis = Number(note.reviewCount);
+    }
+  }
+  // __NEXT_DATA__ (Leboncoin, Vinted web, marchands…)
+  const nd = nextData(html);
+  if (nd) {
+    const trouves = chercherProfond(nd, {
+      description: ['description', 'body', 'desc'],
+      vendeurNom: ['ownername', 'sellername', 'username', 'login', 'storename', 'shopname'],
+      membreDepuis: ['membersince', 'createdat', 'registrationdate', 'joinedat', 'inscription'],
+      note: ['rating', 'score', 'note'],
+      nbAvis: ['reviewcount', 'reviews_count', 'nbavis', 'feedbackcount'],
+      nbAnnonces: ['adcount', 'listingcount', 'itemcount', 'nbannonces', 'totalads'],
+      lieu: ['city', 'ville', 'location'],
+      publieLe: ['firstpublicationdate', 'publicationdate', 'createdat', 'indexdate'],
+    });
+    if (trouves.description && String(trouves.description).length > (out.description || '').length)
+      out.description = decode(String(trouves.description)).slice(0, 4000);
+    if (trouves.vendeurNom) out.vendeur.nom = String(trouves.vendeurNom);
+    if (trouves.membreDepuis) out.vendeur.membreDepuis = String(trouves.membreDepuis);
+    if (trouves.note != null && Number(trouves.note) <= 5) out.vendeur.note = Number(trouves.note);
+    if (trouves.nbAvis != null) out.vendeur.nbAvis = Number(trouves.nbAvis);
+    if (trouves.nbAnnonces != null) out.vendeur.nbAnnonces = Number(trouves.nbAnnonces);
+    if (trouves.lieu && String(trouves.lieu).length < 60) out.lieu = String(trouves.lieu);
+    if (trouves.publieLe) out.publieLe = String(trouves.publieLe);
+    // URLs d'images dans le JSON
+    for (const m of JSON.stringify(nd).matchAll(/https?:\\?\/\\?\/[^"\\ ]+\.(?:jpe?g|png|webp)[^"\\ ]*/gi)) {
+      const u = m[0].replace(/\\\//g, '/');
+      if (!/(avatar|logo|icon|sprite|placeholder)/i.test(u)) out.photos.push(u);
+      if (out.photos.length >= 16) break;
+    }
+  }
+  // Images du HTML
+  for (const m of String(html).matchAll(/<img[^>]+(?:src|data-src)=["'](https?:[^"']+)["']/gi)) {
+    if (!/(avatar|logo|icon|sprite|placeholder|tracking|osm\.|static\/\?center)/i.test(m[1])) out.photos.push(decode(m[1]));
+    if (out.photos.length >= 16) break;
+  }
+  out.photos = [...new Set(out.photos)].slice(0, 12);
+  // Signaux vendeur dans le texte visible
+  const membre = tSans.match(/(?:membre depuis|inscrit(?:e)? depuis|sur (?:leboncoin|vinted|ebay) depuis|member since)\s*:?\s*([a-z]+ \d{4}|\d{4}|\d{1,2}[\/.-]\d{2,4})/);
+  if (membre && !out.vendeur.membreDepuis) out.vendeur.membreDepuis = membre[1];
+  const avis = tSans.match(/(\d+(?:[,.]\d)?)\s*\/\s*5[^.]{0,30}?(\d+)\s*avis/)
+    || tSans.match(/(\d+)\s*avis[^.]{0,30}?(\d+(?:[,.]\d)?)\s*\/\s*5/);
+  if (avis) {
+    const a1 = parseFloat(avis[1].replace(',', '.')), a2 = parseFloat(avis[2].replace(',', '.'));
+    if (out.vendeur.note == null) out.vendeur.note = a1 <= 5 ? a1 : a2;
+    if (out.vendeur.nbAvis == null) out.vendeur.nbAvis = a1 <= 5 ? Math.round(a2) : Math.round(a1);
+  }
+  const nbAnn = tSans.match(/(\d+)\s*annonces?\s*(?:en ligne|actives?|publiees?)?\b/);
+  if (nbAnn && out.vendeur.nbAnnonces == null) out.vendeur.nbAnnonces = Number(nbAnn[1]);
+  if (/\bvendeur professionnel\b|\bcompte professionnel\b|\bboutique\b/.test(tSans)) out.vendeur.type = 'professionnel';
+  else if (/\bparticulier\b/.test(tSans)) out.vendeur.type = 'particulier';
+  if (/livraison (possible|disponible|offerte|gratuite)|envoi possible|expedition/.test(tSans)) out.livraison = true;
+  else if (/remise en main propre (uniquement|seulement)|pas d envoi|aucun envoi/.test(tSans)) out.livraison = false;
+  const dateM = tSans.match(/(?:publie(?:e)? le|mise en ligne le|deposee le)\s*:?\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{1,2} [a-z]+ \d{4})/);
+  if (dateM && !out.publieLe) out.publieLe = dateM[1];
+  if (!out.description || out.description.length < 80
+      || /achetez et vendez gratuitement|petites annonces gratuites/i.test(out.description)) {
+    const phrases = texte.split(/(?<=[.!?])\s+/)
+      .map(x => x.trim()).filter(x => x.length >= 40 && x.length <= 600
+        && !/(rechercher|deposer une annonce|nos conseils|favoris|partager|consentement|cookies|mentions legales)/i.test(sansAccents(x)));
+    const bonjour = texte.match(/(bonjour[\s\S]{40,900}?)(?:\d[\d\s]*€|caracteristiques|reference\s)/i);
+    if (bonjour) out.description = bonjour[1].replace(/\s+/g, ' ').trim().slice(0, 2000);
+    else {
+      const utiles = phrases.filter(x => /(bonjour|je vends|a vendre|etat|manette|facture|garantie|emballe|negociable|contacter)/i.test(sansAccents(x)));
+      if (utiles.length) out.description = utiles.slice(0, 4).join(' ').slice(0, 2000);
+    }
+  }
+  const membreJours = tSans.match(/membre (?:de [a-z.]+ )?depuis (\d+ (?:jours?|mois|ans?))/);
+  if (membreJours && !out.vendeur.membreDepuis) out.vendeur.membreDepuis = membreJours[1];
+  const nomVendeur = texte.match(/([A-Z][a-zà-ÿ]+ [A-Z]\.?|\b[A-Z][a-zà-ÿ]{2,}\b)\s+Membre (?:de|depuis)/);
+  if (nomVendeur && !out.vendeur.nom) out.vendeur.nom = nomVendeur[1];
+  const dateTexte = texte.match(/\b(\d{1,2}\/\d{1,2}\/\d{4})\s*(?:à|a)\s*\d{1,2}h\d{2}/);
+  if (dateTexte && !out.publieLe) out.publieLe = dateTexte[1];
+  out.texteExtrait = texte.slice(0, 3000);
+  return out;
+}
+async function lireAnnonce(a) {
+  const url = a?.url || '';
+  if (!/^https:\/\//.test(url)) return { statut: 'erreur', annonce: null, note: 'Lien illisible.' };
+  const visiteReelle = async () => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return null;
+    try {
+      const r = await chrome.runtime.sendMessage(
+        { type: 'searchee-visite-annonce', url, delaiMs: 12000 });
+      return r || null;
+    } catch { return null; }
+  };
+  // Leboncoin bloque la lecture directe : visite réelle d'emblée.
+  if (/leboncoin\.fr/.test(url)) {
+    const r = await visiteReelle();
+    if (r?.annonce) return r;
+    return r || { statut: 'bloque', annonce: null, note: 'Page Leboncoin non lisible pour le moment.' };
+  }
+  try {
+    const { status, text } = await getText(url, {}, UA, 7000);
+    if (status === 200 && text.length > 200) {
+      const annonce = extraireAnnonceHtml(text, url);
+      if (annonce.description || annonce.photos.length || annonce.vendeur.nom)
+        return { statut: 'ok', annonce };
+    }
+  } catch { /* repli visite réelle */ }
+  const r = await visiteReelle();
+  if (r?.annonce) return r;
+  return r || { statut: 'bloque', annonce: null,
+    note: 'Page de l’annonce non lisible (site qui bloque ou demande une connexion).' };
+}
+// Photos examinées sur l'appareil : nombre, netteté, lumière, doublons.
+// On ne prétend pas « voir » un défaut fin sans modèle de vision : ce qui
+// est mesuré est dit, le reste est « à vérifier à l'œil » avec les photos.
+async function analyserPhotosAnnonce(photos) {
+  const res = { nb: photos.length, lisibles: 0, floues: 0, sombres: 0,
+    petites: 0, doublons: 0, hashes: [] };
+  if (typeof Image === 'undefined' || typeof document === 'undefined')
+    return { ...res, nonVerifie: 'Photos non examinables dans cet environnement.' };
+  const hashes = new Set();
+  await Promise.all(photos.slice(0, 8).map(async (url) => {
+    try {
+      const img = await Promise.race([
+        new Promise((ok, ko) => { const i = new Image();
+          i.crossOrigin = 'anonymous'; i.referrerPolicy = 'no-referrer';
+          i.onload = () => ok(i); i.onerror = ko; i.src = url; }),
+        new Promise((_, ko) => setTimeout(ko, 2500)),
+      ]);
+      const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 32, 32);
+      const d = ctx.getImageData(0, 0, 32, 32).data; // lève si CORS bloque
+      res.lisibles++;
+      if (Math.min(img.naturalWidth, img.naturalHeight) < 400) res.petites++;
+      let somme = 0; const gris = [];
+      for (let i = 0; i < d.length; i += 4) {
+        const g = 0.3 * d[i] + 0.59 * d[i+1] + 0.11 * d[i+2];
+        gris.push(g); somme += g;
+      }
+      const moy = somme / gris.length;
+      if (moy < 45) res.sombres++;
+      let variance = 0;
+      for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) {
+        const idx = y * 32 + x;
+        variance += Math.abs(gris[idx] - gris[idx-1]) + Math.abs(gris[idx] - gris[idx-32]);
+      }
+      if (variance / 900 < 6) res.floues++;
+      const hash = gris.filter((_, i) => i % 16 === 0)
+        .map(g => g > moy ? '1' : '0').join('');
+      if (hashes.has(hash)) res.doublons++; else hashes.add(hash);
+      res.hashes.push(hash);
+    } catch { /* photo non lisible : comptée dans nb, pas dans lisibles */ }
+  }));
+  return res;
+}
+const SIGNAUX_ARNAQUE = [
+  [/whatsapp|telegram|signal\b/, 'contact hors plateforme (WhatsApp/Telegram) demandé'],
+  [/virement (bancaire|instantane)|western union|moneygram|carte cadeau|coupon|pcs\b|transcash/, 'paiement hors plateforme demandé (virement, carte cadeau…)'],
+  [/paiement (hors|en dehors)|hors (du )?site|sans passer par (le site|la plateforme)/, 'paiement hors plateforme proposé'],
+  [/je suis (actuellement )?(a l etranger|en deplacement|en mission)|envoi depuis l etranger|colis (deja )?envoye/, 'vendeur « à l’étranger », envoi promis après paiement'],
+  [/urgent|premier arrive|prix (tres )?bas car|depart (immediat|urgent)|vente urgente/, 'pression à l’urgence dans le texte'],
+  [/contactez[- ]moi (par|via) (mail|e-?mail)|mon (mail|e-?mail) ?:/, 'contact par e-mail direct demandé'],
+  [/frais de (livraison|transport) a (avancer|payer) (avant|d avance)/, 'frais à avancer avant réception'],
+];
+const DEFAUTS_MENTIONNES = /\b(rayures?|rayee?s?|fissures?|fissuree?s?|cassee?s?|ecran (casse|fissure|raye)|batterie (faible|fatiguee|a changer|hs)|ne (fonctionne|marche) (pas|plus)|en panne|pour pieces|taches?|trous?|dechiree?s?|usee?s?|usure|jaunie?s?|oxydee?s?|rouille|a reparer|hs)\b|\bsans (chargeur|boite|accessoires?)\b/;
+
+/* 2.3.4 avis/tests web du modèle exact + déduction modèle.
+   Sources : recherche web publique Bing/DuckDuckGo (déjà utilisées pour
+   le neuf), extraits lus tels quels, liens cliquables rendus à l'UI.
+   Aucune note/avis inventé : si rien de fiable, on le dit. En version
+   web, CORS peut bloquer la lecture : dit honnêtement. */
+function nomModeleExact(a, recherche = '') {
+  const titre = String(a?.titre || '');
+  const idn = identiteRecherche(titre);
+  const tokens = tokensTitre(titre);
+  const utiles = tokens.filter(w => !MOTS_CATEGORIE.has(w) && !MOTS_DESCRIPTIFS.has(w)
+    && !['vends','vend','occasion','etat','bon','tres','comme','neuf','neuve','avec','pour','prix','urgent','affaire'].includes(w));
+  const nom = utiles.slice(0, 5).join(' ').trim();
+  const exact = idn.codes.length > 0 || /ps[1-5]|xbox series|switch|iphone \d/.test(sansAccents(titre));
+  return { nom: nom || String(recherche || '').trim(), exact,
+    codes: idn.codes, marques: idn.marques };
+}
+const HOTE_AVIS = /(lesnumeriques|01net|clubic|frandroid|numerama|tomshardware|rtings|displayninja|pcworld|techradar|idealo|ledenicheur|kelkoo|hardwarecooking|cowcotland|guru3d|techpowerup|tftcentral|monitors\.unboxed|versus\.com|kimovil|gsmarena)/;
+function parseAvisWeb(text, modele) {
+  const out = [], vus = new Set();
+  const codes = (modele.codes || []).map(c => sansAccents(c));
+  const blocs = String(text).split(/<li class="b_algo"|<div class="result[^"]*"|<article[^>]*>/).slice(1, 31);
+  for (const bloc of blocs) {
+    const lien = bloc.match(/href="(https?:\/\/[^"]+)"/);
+    if (!lien) continue;
+    let url = decode(lien[1]);
+    const uddg = url.match(/[?&]uddg=([^&]+)/);
+    if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch {} }
+    let hote = '';
+    try { hote = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
+    if (/(bing|duckduckgo|qwant|google|youtube|wikipedia|facebook|instagram|tiktok|pinterest|leboncoin|vinted|ebay)\./.test(hote)) continue;
+    if (vus.has(url)) continue;
+    const titre = textePropre((bloc.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1]
+      || (bloc.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/) || [])[1] || '');
+    const extrait = textePropre(bloc).replace(/^[>\s]+/, '').slice(0, 420);
+    if (!titre) continue;
+    const tout = sansAccents(titre + ' ' + extrait);
+    if (codes.length && !codes.some(c => tout.replace(/[^a-z0-9]/g, '').includes(c.replace(/[^a-z0-9]/g, '')))) continue;
+    const avis = HOTE_AVIS.test(hote) || /\b(test|avis|review|comparatif|benchmark)\b/.test(tout);
+    if (!avis) continue;
+    const noteM = (titre + ' ' + extrait).match(/(\d(?:[.,]\d)?)\s*\/\s*(5|10)\b/);
+    vus.add(url);
+    out.push({ titre, url, source: hote, extrait,
+      note: noteM ? noteM[1].replace('.', ',') + '/' + noteM[2] : null,
+      priorite: HOTE_AVIS.test(hote) ? 0 : 1 });
+  }
+  return out.sort((x, y) => x.priorite - y.priorite).slice(0, 4);
+}
+const cacheAvis = new Map();
+async function chercherAvisModele(modele) {
+  if (!modele?.nom) return { avis: [], statut: 'sans-modele', sourcesLues: 0 };
+  const cle = sansAccents(modele.nom);
+  if (cacheAvis.has(cle)) return cacheAvis.get(cle);
+  const q = '"' + modele.nom + '" test avis';
+  // 3.0.2 : Google + Bing + DuckDuckGo, lecture rendue en arrière-plan
+  // si Google est muet en direct (demande explicite : Analyser).
+  const web = await rechercheWebIA(q, { onglet: true });
+  const codes = (modele.codes || []).map(c => sansAccents(c));
+  const vus = new Set(), avis = [];
+  for (const a of web.resultats) {
+    if (vus.has(a.url)) continue;
+    const tout = sansAccents(a.titre + ' ' + a.extrait);
+    if (codes.length && !codes.some(c =>
+      tout.replace(/[^a-z0-9]/g, '').includes(c.replace(/[^a-z0-9]/g, '')))) continue;
+    if (!HOTE_AVIS.test(a.source)
+        && !/\b(test|avis|review|comparatif|benchmark)\b/.test(tout)) continue;
+    const noteM = (a.titre + ' ' + a.extrait).match(/(\d(?:[.,]\d)?)\s*\/\s*(5|10)\b/);
+    vus.add(a.url);
+    avis.push({ ...a, note: noteM ? noteM[1].replace('.', ',') + '/' + noteM[2] : null,
+      priorite: HOTE_AVIS.test(a.source) ? 0 : 1 });
+  }
+  avis.sort((x, y) => x.priorite - y.priorite);
+  const res = { avis: avis.slice(0, 4),
+    statut: web.sources.length ? 'lu' : 'bloque',
+    sourcesLues: web.sources.length, sourcesBloquees: web.bloqu
